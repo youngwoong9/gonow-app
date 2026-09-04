@@ -3,11 +3,12 @@ import MiniCalendar from '@/src/components/common/MiniCalendar';
 import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
 import AlarmListCard from '@/src/components/common/AlarmListCard';
+import AlarmCardSkeleton from '@/src/components/common/AlarmCardSkeleton';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { createAppointmentsApi } from '@/src/api/appointments';
 import { alarmService } from '@/src/services/alarmService';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
-import RouteCandidatesSheet from '@/src/screens/alarmManage/RouteCandidatesSheet';
+import RouteCandidatesView from '@/src/screens/alarmManage/RouteCandidatesView';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
 import { toTransportMode, canNavigateAlarm, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
 import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
@@ -120,6 +121,13 @@ interface Props {
   onClose: () => void;
   onArrivalPress?: (alarm: GroupAlarm) => void;
   initialEditId?: number;
+  // 그룹 초대 유니버설 링크로 들어온 경우(MainCalendarScreen이 소비해서 넘겨줌) — 참여 화면을
+  // 초대코드가 이미 채워진 채로 바로 연다(2026-09-05, 이전엔 날짜별 오버레이를 거쳐서 취소 시
+  // 그날 날짜별 목록이라는 엉뚱한 화면에 남는 문제가 있었음 — 그룹 탭이 훨씬 자연스럽다).
+  initialInviteCode?: string;
+  // initialInviteCode를 소비했음을 부모에게 알린다 — 부모가 즉시 지워야, 이 시트를 나중에
+  // (초대와 무관하게) 다시 열었을 때 같은 코드로 join 뷰가 또 자동으로 뜨지 않는다.
+  onInviteCodeConsumed?: () => void;
 }
 
 
@@ -134,14 +142,14 @@ const DEFAULT_ALARM: GroupAlarm = {
   departureAlarmTime: null,
 };
 
-type ViewType = 'list' | 'edit' | 'place' | 'join' | 'date';
+type ViewType = 'list' | 'edit' | 'place' | 'join' | 'date' | 'candidates';
 
 // 뒤로가기 시 각 view가 되돌아갈 상위 view — 각 헤더의 "‹" 버튼이 이미 정의해둔 관계와 동일.
 const GROUP_BACK_VIEW: Partial<Record<ViewType, ViewType>> = {
-  edit: 'list', join: 'list', place: 'edit', date: 'edit',
+  edit: 'list', join: 'list', place: 'edit', date: 'edit', candidates: 'list',
 };
 
-export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEditId }: Props) {
+export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEditId, initialInviteCode, onInviteCodeConsumed }: Props) {
   const bottomSheetRef = useRef<BottomSheet>(null);
   const insets = useSafeAreaInsets();
   const snapPoints = useMemo(() => ['88%'], []);
@@ -153,6 +161,9 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
   useEffect(() => { loadPlaces().catch(() => {}); }, [loadPlaces]);
   const [view, setView] = useState<ViewType>('list');
   const [alarms, setAlarms] = useState<GroupAlarm[]>([]);
+  // 시트는 터치 즉시 열고, 카드 목록 API 응답을 기다리는 동안엔 AlarmCardSkeleton으로
+  // 대체한다(응답 도착 시 그 자리에 실제 카드로 교체) — loaded는 그 전환 시점만 표시.
+  const [loaded, setLoaded] = useState(false);
   // 후보 알림 카드(2026-09-04) — Personal/HomeAllAlarmSheet와 동일한 패턴을 그룹에도 적용.
   const [candidatesSheet, setCandidatesSheet] = useState<{ appointmentId: number; destination: string; myStatus?: string } | null>(null);
 
@@ -188,7 +199,10 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
       );
       if (loadGenRef.current !== gen) return;
       setAlarms(resolved);
-    } catch {}
+    } catch {
+    } finally {
+      setLoaded(true);
+    }
   }, []);
 
   useEffect(() => { loadAlarms(); }, [loadAlarms, alarmVersion]);
@@ -243,6 +257,14 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
   const [inviteError, setInviteError] = useState('');
   const [joinTransport, setJoinTransport] = useState<Transport>('public');
   const isEditMode = !!editAlarm.id;
+
+  useEffect(() => {
+    if (!initialInviteCode) return;
+    setInviteCode(initialInviteCode);
+    setView('join');
+    onInviteCodeConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialInviteCode]);
 
   const handleSheetChange = useCallback((index: number) => {
     if (index === -1) onClose();
@@ -574,7 +596,6 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
   };
 
   return (
-    <>
     <BottomSheet
       ref={bottomSheetRef}
       index={0}
@@ -606,7 +627,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
           </View>
 
           <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-            {[...alarms].sort((a, b) => {
+            {!loaded ? <AlarmCardSkeleton /> : [...alarms].sort((a, b) => {
               if (!a.date) return 1;
               if (!b.date) return -1;
               return a.date.localeCompare(b.date);
@@ -660,8 +681,11 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                     : <FontAwesome5 name="car-side" size={13} color={ALARM_TYPE_META.group.color} />}
                   onPress={() => {
                     // 후보 알림 카드(2026-09-04) — Personal/HomeAllAlarmSheet와 동일하게 메인
-                    // 영역 탭은 경로 후보 확인, 수정은 우측 연필 아이콘으로 이동.
-                    alarm.appointmentId && setCandidatesSheet({ appointmentId: alarm.appointmentId, destination: alarm.place, myStatus: alarm.myStatus });
+                    // 영역 탭은 경로 후보 확인, 수정은 우측 연필 아이콘으로 이동. 이중
+                    // 바텀시트 방지(2026-09-05) — 별도 시트 대신 같은 시트 내부 view 전환.
+                    if (!alarm.appointmentId) return;
+                    setCandidatesSheet({ appointmentId: alarm.appointmentId, destination: alarm.place, myStatus: alarm.myStatus });
+                    setView('candidates');
                   }}
                   onEditPress={() => {
                     if (alarm.isArrivalActive) {
@@ -934,16 +958,17 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
           />
         </>
       )}
+
+      {/* ── 경로 후보(2026-09-05, 이중 바텀시트 방지로 같은 시트 내부 view로 전환) ── */}
+      {view === 'candidates' && candidatesSheet && (
+        <RouteCandidatesView
+          onBack={() => setView('list')}
+          appointmentId={candidatesSheet.appointmentId}
+          destination={candidatesSheet.destination}
+          myStatus={candidatesSheet.myStatus}
+        />
+      )}
     </BottomSheet>
-    {candidatesSheet && (
-      <RouteCandidatesSheet
-        onClose={() => setCandidatesSheet(null)}
-        appointmentId={candidatesSheet.appointmentId}
-        destination={candidatesSheet.destination}
-        myStatus={candidatesSheet.myStatus}
-      />
-    )}
-    </>
   );
 }
 

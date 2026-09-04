@@ -3,17 +3,18 @@ import GroupAllAlarmSheet from '@/src/screens/allAlarmManage/GroupAllAlarmSheet'
 import HomeAllAlarmSheet from '@/src/screens/allAlarmManage/HomeAllAlarmSheet';
 import PersonalAllAlarmSheet from '@/src/screens/allAlarmManage/PersonalAllAlarmSheet';
 import AlarmSettingsSheet from '@/src/screens/main/AlarmSettingsSheet';
+import DailyAlarmOverlay from '@/src/screens/main/DailyAlarmOverlay';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { targetTimeToAmpmHourMinute } from '@/src/api/journeys';
 import { AlarmCardType, ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
+import { consumePendingInviteCode, useInviteCodeVersion } from '@/src/utils/inviteDeepLink';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useDoubleBackToExit } from '@/src/hooks/useDoubleBackToExit';
 import { Feather, Ionicons } from '@expo/vector-icons';
-import { useRouter, type Href } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
-  InteractionManager,
   LayoutChangeEvent,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -231,6 +232,11 @@ export default function MainCalendarScreen() {
   const [showHomeSheet, setShowHomeSheet] = useState(false);
   const [showArrivalSheet, setShowArrivalSheet] = useState(false);
   const [selectedGroupAlarm, setSelectedGroupAlarm] = useState<any>(null);
+  const [showDailyAlarm, setShowDailyAlarm] = useState(false);
+  // 탭 시점에 동기적으로 아는 날짜를 그대로 넘긴다 — DailyAlarmScreen.tsx의 initialDate 주석 참고.
+  const [dailyAlarmDate, setDailyAlarmDate] = useState<string>(todayStr);
+  const [dailyAlarmAutoEdit, setDailyAlarmAutoEdit] = useState<{ kind: AlarmKind; id: number } | null>(null);
+  const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
   const [events, setEvents] = useState<EventMap>({});
   const [alarmCounts, setAlarmCounts] = useState<AlarmCountMap>({});
   const [upcoming, setUpcoming] = useState<UpcomingItem[]>([]);
@@ -507,7 +513,9 @@ export default function MainCalendarScreen() {
 
   const goToToday = useCallback(() => {
     if (isAtTodayRef.current) {
-      router.push('/daily-alarm');
+      setDailyAlarmDate(todayStr);
+      setDailyAlarmAutoEdit(null);
+      setShowDailyAlarm(true);
     } else {
       setYearMonth(today.getFullYear(), today.getMonth() + 1);
       setSelectedDate(todayStr);
@@ -515,12 +523,40 @@ export default function MainCalendarScreen() {
     }
   }, [todayStr]);
 
+  // 그룹 초대 유니버설 링크(app/_layout.tsx가 AsyncStorage에 저장해둠)로 들어온 경우 그룹 탭을
+  // 참여 화면이 이미 열린 채로 띄운다(2026-09-05 — 이전엔 날짜별 오버레이를 거쳤는데, 참여를
+  // 취소하면 "오늘 날짜"라는 맥락에 안 맞는 화면에 남는 문제가 있었다. 그룹 탭이면 취소해도
+  // 자연스럽게 내 그룹 목록에 남는다). daily-alarm이 별도 라우트였을 때는 그 화면이 매번 새로
+  // 마운트되며 소비했는데, 지금은 이 화면이 계속 떠 있으므로 마운트 1회가 아니라 focus될
+  // 때마다(콜드/웜스타트 둘 다 포함) 확인해야 같은 효과를 낸다 — consumePendingInviteCode()
+  // 자체가 1회성 소비라 이미 처리된 뒤엔 매번 호출해도 아무 일도 안 일어나 안전하다.
+  const checkPendingInvite = useCallback(() => {
+    consumePendingInviteCode().then((code) => {
+      if (code) {
+        setPendingInviteCode(code);
+        setShowGroupSheet(true);
+      }
+    });
+  }, []);
+
+  useFocusEffect(useCallback(() => { checkPendingInvite(); }, [checkPendingInvite]));
+
+  // 위 useFocusEffect만으로는 놓치는 경우가 있다 — 이미 (tabs)에 포커스가 가 있는 상태에서
+  // 웜스타트 딥링크를 타면 _layout.tsx가 dismissAll() + replace('/(tabs)')로 이동해도 이미
+  // 같은 화면이라 새 focus 이벤트가 안 생길 수 있다(daily-alarm이 별도 라우트였을 때는 항상
+  // 새로 마운트되는 화면이라 이 문제 자체가 없었음). setPendingInviteCode 호출 시마다 올라가는
+  // 카운터를 구독해서 포커스 여부와 무관하게 즉시 확인한다.
+  const inviteCodeVersion = useInviteCodeVersion();
+  useEffect(() => { checkPendingInvite(); }, [inviteCodeVersion, checkPendingInvite]);
+
   // 하단바(개인/그룹/귀가/설정) 버튼은 새 화면으로 이동하는 게 아니라 이 화면 위에 바텀시트를
   // 띄우는 것뿐이라 내비게이션 스택은 그대로다 — 그래서 시트가 열려있는 채로 뒤로가기를 누르면
   // (시트를 안 닫고) 곧장 종료 안내가 뜨는 게 비직관적이었다(2026-08-25 발견). 열린 시트가
   // 있으면 그 시트부터 닫고, 아무 시트도 없을 때만 종료 안내 로직(useDoubleBackToExit)을 탄다.
   // 가장 위에 겹쳐 뜨는 도착 대시보드(그룹 시트 위)부터 먼저 검사해야 한 번 누를 때마다 가장
-  // 바깥 레이어부터 닫힌다.
+  // 바깥 레이어부터 닫힌다. 날짜별 오버레이(showDailyAlarm)는 자기 내부 BackHandler가 나중에
+  // 등록되어(LIFO) 먼저 처리되므로, 여기까지 이벤트가 넘어온다는 건 그 오버레이 내부에 열린
+  // 하위 시트가 없다는 뜻 — 그때만 오버레이 자체를 닫는다.
   useDoubleBackToExit({
     onBackPressed: useCallback(() => {
       if (showArrivalSheet) { setShowArrivalSheet(false); return true; }
@@ -528,8 +564,9 @@ export default function MainCalendarScreen() {
       if (showPersonalSheet) { setShowPersonalSheet(false); return true; }
       if (showGroupSheet) { setShowGroupSheet(false); return true; }
       if (showHomeSheet) { setShowHomeSheet(false); return true; }
+      if (showDailyAlarm) { setShowDailyAlarm(false); setDailyAlarmAutoEdit(null); return true; }
       return false;
-    }, [showArrivalSheet, showSettings, showPersonalSheet, showGroupSheet, showHomeSheet]),
+    }, [showArrivalSheet, showSettings, showPersonalSheet, showGroupSheet, showHomeSheet, showDailyAlarm]),
   });
 
   const renderItem = useCallback(({ item }: { item: number }) => {
@@ -542,12 +579,15 @@ export default function MainCalendarScreen() {
         selectedDate={selectedDate}
         onSelectDate={setSelectedDate}
         onDayPress={(date) => {
-          // 상태 갱신과 네비게이션을 같은 틱에서 동시에 실행하면 전환 애니메이션 도중 두 화면이
-          // 동시에 리렌더링되면서 Fabric이 크래시할 수 있다("View already has a parent",
-          // daily-alarm 쪽 뒤로가기 버튼에서 실기기로 확인된 것과 동일한 패턴) — 네비게이션을
-          // 먼저 보내고 상태 갱신은 전환이 끝난 뒤로 미룬다.
-          router.push('/daily-alarm');
-          InteractionManager.runAfterInteractions(() => setSelectedDate(date));
+          // 오버레이 자체는 탭한 날짜를 initialDate prop으로 바로 받아서 정확한 날짜를
+          // 보여준다(DailyAlarmScreen.tsx의 initialDate 주석 참고). 예전엔 router.push(진짜
+          // 화면 전환)와 상태 갱신을 같은 틱에 실행하면 Fabric이 크래시했었는데(daily-alarm이
+          // 별도 라우트였던 시절, "View already has a parent"), 지금은 라우트 전환 자체가 없는
+          // 오버레이 방식이라 그 지연이 더 이상 필요 없다 — 실기기 확인 후 제거(2026-09-05).
+          setDailyAlarmDate(date);
+          setDailyAlarmAutoEdit(null);
+          setShowDailyAlarm(true);
+          setSelectedDate(date);
         }}
         containerHeight={containerHeight}
         events={events}
@@ -647,13 +687,16 @@ export default function MainCalendarScreen() {
                 style={styles.upcomingCard}
                 activeOpacity={0.7}
                 onPress={() => {
-                  // 전체 관리 리스트로 바로 점프하는 대신 날짜별 리스트를 거쳐 수정 화면으로
+                  // 전체 관리 리스트로 바로 점프하는 대신 날짜별 오버레이를 거쳐 수정 화면으로
                   // 이동한다 — 그 날의 다른 알람도 같이 보여주고, 카드 탭과 동일한 수정 시트
                   // 경로를 재사용해서 전체 관리 리스트가 잠깐 보였다 사라지는 깜빡임도 없앤다.
-                  // 네비게이션과 상태 갱신을 같은 틱에 함께 실행하면 Fabric 크래시 위험이 있어
-                  // (daily-alarm.tsx 뒤로가기 버튼과 동일 패턴) 순서를 분리한다.
-                  router.push({ pathname: '/daily-alarm', params: { editKind: u.kind, editId: String(u.targetId) } } as Href);
-                  InteractionManager.runAfterInteractions(() => setSelectedDate(u.dateKey));
+                  // 오버레이는 u.dateKey를 initialDate로 바로 받아 정확한 날짜를 보여준다
+                  // (DailyAlarmScreen.tsx의 initialDate 주석 참고). 라우트 전환이 없는 오버레이
+                  // 방식이라 selectedDate 갱신을 지연할 이유가 없다 — 실기기 확인 후 제거(2026-09-05).
+                  setDailyAlarmDate(u.dateKey);
+                  setDailyAlarmAutoEdit({ kind: u.kind, id: u.targetId });
+                  setShowDailyAlarm(true);
+                  setSelectedDate(u.dateKey);
                 }}
               >
                 <View style={[styles.upcomingIconChip, { backgroundColor: u.bg }]}>
@@ -717,6 +760,8 @@ export default function MainCalendarScreen() {
             setSelectedGroupAlarm(alarm);
             setShowArrivalSheet(true);
           }}
+          initialInviteCode={pendingInviteCode ?? undefined}
+          onInviteCodeConsumed={() => setPendingInviteCode(null)}
         />
       )}
       {showHomeSheet && (
@@ -728,6 +773,14 @@ export default function MainCalendarScreen() {
         <ArrivalDashboardSheet
           onClose={() => setShowArrivalSheet(false)}
           appointmentId={selectedGroupAlarm.appointmentId}
+        />
+      )}
+      {showDailyAlarm && (
+        <DailyAlarmOverlay
+          onClose={() => { setShowDailyAlarm(false); setDailyAlarmAutoEdit(null); }}
+          initialDate={dailyAlarmDate}
+          autoEditKind={dailyAlarmAutoEdit?.kind}
+          autoEditId={dailyAlarmAutoEdit?.id}
         />
       )}
     </SafeAreaView>

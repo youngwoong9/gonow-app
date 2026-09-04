@@ -15,7 +15,7 @@ import { Entypo, Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vec
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { Picker } from '@react-native-picker/picker';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, BackHandler, Platform, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, BackHandler, Platform, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
@@ -36,10 +36,9 @@ interface GroupAlarm {
 
 interface Props {
   onClose: () => void;
-  initialMode: 'create' | 'edit' | 'join';
+  initialMode: 'create' | 'edit';
   editAppointmentId?: number;
   initialAlarm?: any;
-  initialInviteCode?: string;
 }
 
 const appointmentsApi = createAppointmentsApi();
@@ -59,9 +58,9 @@ const DEFAULT_ALARM: GroupAlarm = {
   transport: 'public' as Transport,
 };
 
-type ViewType = 'edit' | 'place' | 'join';
+type ViewType = 'edit' | 'place';
 
-export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentId, initialAlarm, initialInviteCode }: Props) {
+export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentId, initialAlarm }: Props) {
   const bottomSheetRef = useRef<BottomSheet>(null);
   const snapPoints = useMemo(() => ['88%'], []);
   const { selectedDate, bumpAlarmVersion } = useCalendarStore();
@@ -69,7 +68,7 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
 
   const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces('DEST');
 
-  const [view, setView] = useState<ViewType>(initialMode === 'join' ? 'join' : 'edit');
+  const [view, setView] = useState<ViewType>('edit');
   const [editAlarm, setEditAlarm] = useState<GroupAlarm>(() => {
     if (initialMode === 'edit' && editAppointmentId && initialAlarm) {
       return { ...DEFAULT_ALARM, id: String(editAppointmentId), appointmentId: editAppointmentId, dest_name: initialAlarm.place, ampm: initialAlarm.ampm, hour: initialAlarm.time?.split(':')[0] ?? '7', minute: initialAlarm.time?.split(':')[1] ?? '00', transport: initialAlarm.transport };
@@ -77,16 +76,12 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
     return { ...DEFAULT_ALARM, ...targetTimeToAmpmHourMinute(new Date().toISOString()), minute: '00' };
   });
   const [tempPlace, setTempPlace] = useState<SearchResult | null>(null);
-  const [inviteCode, setInviteCode] = useState(initialInviteCode ?? '');
-  const [inviteError, setInviteError] = useState('');
-  const [joinTransport, setJoinTransport] = useState<Transport>('public');
   const isEditMode = !!editAlarm.id;
 
   // place 화면에서 뒤로가기(스와이프 포함)를 하면 상위(edit)로 안 돌아가고 이 시트 전체가
-  // 닫혀버리는 문제 방지(2026-08-26, daily-alarm.tsx의 시트 전체 닫기 핸들러와 같은 유형) —
-  // place에서는 이 핸들러가 먼저 소비해서 한 단계만 되돌리고, edit/join(이 컴포넌트의
-  // 최상위 화면)에서 누르면 소비하지 않고 넘겨서 상위(daily-alarm.tsx)가 시트 전체를
-  // 닫도록 한다.
+  // 닫혀버리는 문제 방지(2026-08-26, DailyAlarmOverlay의 시트 전체 닫기 핸들러와 같은 유형) —
+  // place에서는 이 핸들러가 먼저 소비해서 한 단계만 되돌리고, edit(이 컴포넌트의 최상위
+  // 화면)에서 누르면 소비하지 않고 넘겨서 상위(DailyAlarmOverlay)가 시트 전체를 닫도록 한다.
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -111,40 +106,6 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
   }, []);
 
   const handleSheetChange = useCallback((index: number) => { if (index === -1) onClose(); }, [onClose]);
-  const handleJoin = async () => {
-    if (inviteCode.trim().length === 0) { setInviteError('초대코드를 입력해주세요.'); return; }
-    if (!(await checkCoreAlarmPermissions())) return;
-    try {
-      const res = await appointmentsApi.joinAppointment(
-        inviteCode.trim(),
-        joinTransport === 'public' ? 'TRANSIT' : 'DRIVING',
-      );
-      if (res.success && res.data) {
-        if (res.data.participant_status === 'READY') {
-          const detail = await appointmentsApi.getAppointment(res.data.appointment_id);
-          if (detail.data) {
-            alarmService.start({ alarmType: 'group', destination: detail.data.dest_name, appointmentId: res.data.appointment_id, destLat: detail.data.dest_lat, destLng: detail.data.dest_lng, transportMode: toTransportMode(joinTransport === 'car') });
-          }
-        }
-        setInviteCode('');
-        setInviteError('');
-        setJoinTransport('public');
-        bumpAlarmVersion();
-        onClose();
-      } else {
-        setInviteError(res.message ?? '참여에 실패했습니다.');
-      }
-    } catch (e: any) {
-      let message = '네트워크 오류가 발생했습니다.';
-      try {
-        const parsed = JSON.parse(e?.message ?? '');
-        if (parsed?.message) message = parsed.message;
-      } catch {
-        // e.message가 JSON이 아니면 실제 네트워크 단절 등 — 기본 문구 유지
-      }
-      setInviteError(message);
-    }
-  };
   const openEdit = async (alarm: GroupAlarm) => {
     setEditAlarm(alarm);
     setView('edit');
@@ -503,52 +464,6 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
         </>
       )}
 
-      {/* ── 초대코드 참여 화면 ── */}
-      {view === 'join' && (
-        <>
-          <View style={styles.header}>
-            <TouchableOpacity style={styles.headerBtn} onPress={onClose}>
-              <Feather name="x" size={22} color="#1A1A1A" />
-            </TouchableOpacity>
-            <Text style={styles.title}>초대코드로 참여</Text>
-            <TouchableOpacity style={styles.saveBtn} onPress={handleJoin}>
-              <Feather name="check" size={20} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
-          <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-            <Text style={styles.joinLabel}>초대코드 입력</Text>
-            <View style={[styles.inviteInputBox, inviteError ? styles.inviteInputBoxError : null]}>
-              <TextInput
-                style={styles.inviteInput}
-                placeholder="초대코드를 입력하세요"
-                placeholderTextColor="#BBBBBB"
-                value={inviteCode}
-                onChangeText={(t) => { setInviteCode(t); setInviteError(''); }}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-            </View>
-            {inviteError !== '' && (
-              <Text style={styles.inviteError}>{inviteError}</Text>
-            )}
-            <Text style={styles.joinDesc}>방장에게 받은 8자리 초대코드를 입력해주세요.</Text>
-
-            <Text style={[styles.joinLabel, { marginTop: 24 }]}>이동수단</Text>
-            <View style={styles.optionBox}>
-              <TouchableOpacity style={styles.optionRow} onPress={() => setJoinTransport('public')}>
-                <Text style={styles.optionLabel}>대중교통</Text>
-                {joinTransport === 'public' && <Feather name="check" size={18} color={ALARM_TYPE_META.group.color} />}
-              </TouchableOpacity>
-              <View style={styles.separator} />
-              <TouchableOpacity style={styles.optionRow} onPress={() => setJoinTransport('car')}>
-                <Text style={styles.optionLabel}>자가용</Text>
-                {joinTransport === 'car' && <Feather name="check" size={18} color={ALARM_TYPE_META.group.color} />}
-              </TouchableOpacity>
-            </View>
-          </BottomSheetScrollView>
-        </>
-      )}
-
       {/* ── 목적지 선택 화면 ── */}
       {view === 'place' && (
         <>
@@ -605,11 +520,4 @@ const styles = StyleSheet.create({
   deleteContainer: { alignItems: 'center', marginTop: 8 },
   deleteButton: { backgroundColor: '#FF453A', borderRadius: 24, paddingVertical: 14, paddingHorizontal: 48 },
   deleteButtonText: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
-
-  joinLabel: { fontSize: 13, fontWeight: '600', color: '#888888', marginBottom: 8 },
-  inviteInputBox: { backgroundColor: '#F5F5F5', borderRadius: 12, paddingHorizontal: 16, height: 52, justifyContent: 'center', borderWidth: 1.5, borderColor: 'transparent' },
-  inviteInputBoxError: { borderColor: '#FF453A' },
-  inviteInput: { fontSize: 16, color: '#1A1A1A', letterSpacing: 2 },
-  inviteError: { fontSize: 12, color: '#FF453A', marginTop: 6 },
-  joinDesc: { fontSize: 13, color: '#AAAAAA', marginTop: 12, textAlign: 'center' },
 });

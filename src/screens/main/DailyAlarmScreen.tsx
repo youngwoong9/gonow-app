@@ -9,23 +9,25 @@ import { toTransportMode, canNavigateAlarm, handleNavigateAlarm } from '@/src/ut
 import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
 import AlarmListCard from '@/src/components/common/AlarmListCard';
+import AlarmCardSkeleton from '@/src/components/common/AlarmCardSkeleton';
+import RouteCandidatesView from '@/src/screens/alarmManage/RouteCandidatesView';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
+import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  BackHandler,
   InteractionManager,
   Platform,
-  ScrollView,
   StyleSheet,
   Text,
   ToastAndroid,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
 const alarmsApi = createAlarmsApi();
@@ -80,6 +82,13 @@ function toAlarmCard(item: AlarmItem): AlarmCard {
 }
 
 interface Props {
+  onClose: () => void;
+  // 이 시트가 보여줄 날짜. MainCalendarScreen이 탭 시점에 동기적으로 아는 값을 그대로 넘긴다 —
+  // useCalendarStore().selectedDate는 Fabric 크래시 회피를 위해 InteractionManager로 갱신이
+  // 지연되어 있어서(2026-08-24), 그 값을 그대로 쓰면 시트가 뜨는 첫 프레임에 직전에 보고 있던
+  // 날짜의 카드가 잠깐 보였다가 방금 탭한 날짜로 바뀌는 깜빡임이 있었다(2026-09-05 발견). 이
+  // 시트는 store의 selectedDate와 별개로 이 prop으로 시드된 자기 날짜만 본다.
+  initialDate: string;
   onPersonalAdd: () => void;
   onPersonalEdit: (journeyId: number, alarm: AlarmCard) => void;
   onGroupAdd: () => void;
@@ -87,29 +96,59 @@ interface Props {
   onHomeAdd: () => void;
   onHomeEdit: (journeyId: number, alarm: AlarmCard) => void;
   onArrivalPress: (appointmentId: number) => void;
-  // 후보 알림 카드(2026-09-02 착수) — 개인/귀가 카드 메인 영역을 탭하면 수정화면 대신 이걸
-  // 연다(수정은 카드 우측의 별도 연필 아이콘으로 이동).
-  onCandidatesPress: (journeyId: number, alarm: AlarmCard) => void;
-  // 그룹 전용 버전(2026-09-04 확장) — onArrivalPress(도착 대시보드)와는 별개 진입점이라
-  // appointmentId 기반으로 분리했다.
-  onGroupCandidatesPress: (appointmentId: number, alarm: AlarmCard) => void;
   // "다가오는 일정" 카드 탭 등 외부에서 특정 알람의 수정 화면으로 바로 이어서 열고 싶을 때
   // 사용 — 이 날짜의 알람 목록이 로드되면 해당 id를 찾아 카드 탭과 동일한 경로로 수정 시트를 연다.
   autoEditKind?: 'personal' | 'group' | 'home';
   autoEditId?: number;
 }
 
-export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGroupAdd, onGroupEdit, onHomeAdd, onHomeEdit, onArrivalPress, onCandidatesPress, onGroupCandidatesPress, autoEditKind, autoEditId }: Props) {
+export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, onPersonalEdit, onGroupAdd, onGroupEdit, onHomeAdd, onHomeEdit, onArrivalPress, autoEditKind, autoEditId }: Props) {
   const router = useRouter();
-  const { selectedDate, selectedMonth, setSelectedDate, alarmVersion, bumpAlarmVersion } = useCalendarStore();
+  const { selectedMonth, setSelectedDate, alarmVersion, bumpAlarmVersion } = useCalendarStore();
+  // 이 시트 안에서 보여줄 날짜 — initialDate로 한 번만 시드하고, 캘린더 쪽 store의 selectedDate
+  // 갱신(지연됨)과는 완전히 독립적으로 움직인다.
+  const [viewDate] = useState(initialDate);
   const today = new Date();
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+  // 분류별 시트(PersonalAllAlarmSheet 등)와 동일한 바텀시트 셸 — 88% 스냅포인트 하나로 시작하고
+  // 스와이프로 내리면 onChange(index -1)에서 onClose()를 불러 오버레이 자체를 닫는다. 터치
+  // 즉시 시트부터 올리고, 카드 목록 로딩 중엔 AlarmCardSkeleton으로 대체한다(아래 loaded 참고).
+  const bottomSheetRef = useRef<BottomSheet>(null);
+  const snapPoints = useMemo(() => ['88%'], []);
+  const handleSheetChange = useCallback((index: number) => { if (index === -1) onClose(); }, [onClose]);
+
+  // 후보 알림 카드(2026-09-02 착수) — 개인/귀가/그룹 카드 메인 영역을 탭하면 수정화면 대신 이걸
+  // 연다(수정은 카드 우측의 별도 연필 아이콘으로 이동). 이중 바텀시트 방지(2026-09-05) —
+  // 별도 시트를 새로 띄우는 대신 이 시트 안에서 view만 'list'↔'candidates'로 전환한다.
+  type ViewType = 'list' | 'candidates';
+  const [view, setView] = useState<ViewType>('list');
+  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId?: number; appointmentId?: number; destination: string; myStatus?: string } | null>(null);
+  const openCandidates = (target: { journeyId?: number; appointmentId?: number; destination: string; myStatus?: string }) => {
+    setCandidatesSheet(target);
+    setView('candidates');
+  };
+
+  // list에서 곧장 진입하는 뷰라 뒤로가기(스와이프 포함)는 항상 list로 한 단계만 되돌린다 —
+  // AllAlarmSheet류의 view 스택 되돌리기 패턴과 동일(2026-08-26).
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (view === 'list') return false;
+      setView('list');
+      return true;
+    });
+    return () => sub.remove();
+  }, [view]);
 
   const [personal, setPersonal] = useState<AlarmCard[]>([]);
   const [group, setGroup] = useState<AlarmCard[]>([]);
   const [home, setHome] = useState<AlarmCard[]>([]);
+  // 시트는 터치 즉시 열고, 카드 목록 API 응답을 기다리는 동안엔 AlarmCardSkeleton으로
+  // 대체한다(응답 도착 시 그 자리에 실제 카드로 교체) — loaded는 그 전환 시점만 표시.
+  const [loaded, setLoaded] = useState(false);
 
-  const dateObj = new Date(selectedDate);
+  const dateObj = new Date(viewDate);
   const month = dateObj.getMonth() + 1;
   const date = dateObj.getDate();
   const dayName = DAY_NAMES[dateObj.getDay()];
@@ -124,17 +163,20 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
   const loadAlarms = useCallback(async () => {
     const gen = ++loadGenRef.current;
     try {
-      const res = await alarmsApi.getAlarms(selectedDate);
+      const res = await alarmsApi.getAlarms(viewDate);
       if (loadGenRef.current !== gen) return;
       // 서버 조회 쿼리(findAllByPlanDate)가 반복 요일만 보고 매칭해서, 그 여정이 생성되기
       // 전(=앵커 plan_date보다 이른) 날짜를 조회해도 유령처럼 매칭되는 버그가 있다(2026-08-24
       // 발견). 조회한 날짜가 여정 앵커보다 이르면 클라이언트에서 걸러낸다.
-      const data = (res.data ?? []).filter((a) => selectedDate >= a.plan_date.split('T')[0]);
+      const data = (res.data ?? []).filter((a) => viewDate >= a.plan_date.split('T')[0]);
       setPersonal(data.filter((a) => a.alarm_type === 'PERSONAL').map(toAlarmCard));
       setGroup(data.filter((a) => a.alarm_type === 'GROUP').map(toAlarmCard));
       setHome(data.filter((a) => a.alarm_type === 'HOME').map(toAlarmCard));
-    } catch {}
-  }, [selectedDate, alarmVersion]);
+    } catch {
+    } finally {
+      setLoaded(true);
+    }
+  }, [viewDate, alarmVersion]);
 
   useEffect(() => {
     loadAlarms();
@@ -163,12 +205,11 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
   }, []);
 
   // "다가오는 일정" 카드 탭으로 진입한 경우, 이 날짜의 목록이 로드되면 해당 알람을 찾아 카드
-  // 탭과 동일한 경로로 시트를 자동으로 연다. selectedDate가 아직 목표 날짜로 안 바뀐
-  // 시점(라우팅 직후)엔 못 찾는 게 정상이고, 그러면 아무 것도 안 하고 다음 로드를 기다린다
-  // (setSelectedDate 반영 후 loadAlarms가 다시 돌면서 personal/group/home이 갱신되어 재시도됨).
-  // 개인/귀가는 후보 알림 카드(2026-09-02 착수)로 바뀌면서 카드 메인 탭과 동일하게
-  // onCandidatesPress로 연결(수정 화면 진입은 이제 카드 우측 연필 아이콘 전용) — MOVING이어도
-  // 후보 확인은 막을 이유가 없어 그 가드도 함께 뺐다. 그룹은 이번 범위 밖이라 그대로 유지.
+  // 탭과 동일한 경로(후보 알림 카드)로 시트를 자동으로 연다. viewDate가 initialDate로 첫
+  // 렌더부터 정확한 값이라 보통 첫 로드에서 바로 찾지만, API 응답이 늦을 수 있으니 못 찾으면
+  // 다음 로드를 기다리는 방어 로직은 유지한다. 개인/귀가/그룹 전부 카드 메인 탭과 동일하게
+  // openCandidates로 연결한다(수정 화면 진입은 카드 우측 연필 아이콘 전용) — 그룹도
+  // 2026-09-05부터 개인/귀가와 동일하게 통일(이전엔 WAITING일 때만 수정 화면으로 갔었음).
   const consumedAutoEditRef = useRef(false);
   useEffect(() => {
     if (!autoEditKind || autoEditId == null || consumedAutoEditRef.current) return;
@@ -176,19 +217,20 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
       const alarm = personal.find((a) => a.journeyId === autoEditId);
       if (!alarm) return;
       consumedAutoEditRef.current = true;
-      onCandidatesPress(autoEditId, alarm);
+      openCandidates({ journeyId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus });
     } else if (autoEditKind === 'home') {
       const alarm = home.find((a) => a.journeyId === autoEditId);
       if (!alarm) return;
       consumedAutoEditRef.current = true;
-      onCandidatesPress(autoEditId, alarm);
+      openCandidates({ journeyId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus });
     } else if (autoEditKind === 'group') {
       const alarm = group.find((a) => a.appointmentId === autoEditId);
       if (!alarm) return;
       consumedAutoEditRef.current = true;
-      if (alarm.appointmentStatus === 'WAITING') onGroupEdit(autoEditId, alarm);
+      openCandidates({ appointmentId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus });
     }
-  }, [autoEditKind, autoEditId, personal, home, group, onCandidatesPress, onGroupEdit]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoEditKind, autoEditId, personal, home, group]);
 
   // alarmType은 isLastMode(막차 모드 여부)로 유추하면 안 된다 — HOME 여정도 데드라인 모드
   // (is_last_mode=false)면 PERSONAL로 잘못 판정된다. 호출부가 이미 personal/home 중 어느
@@ -230,16 +272,18 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <BottomSheet ref={bottomSheetRef} index={0} snapPoints={snapPoints} onChange={handleSheetChange}
+      onClose={onClose} enablePanDownToClose enableDynamicSizing={false}
+      handleIndicatorStyle={styles.indicator} backgroundStyle={styles.background}>
+      {view === 'list' && (
+      <>
       {/* 헤더 */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={() => {
-          // setSelectedDate와 router.back()을 같은 틱에서 동시에 실행하면, 전환 애니메이션
-          // 도중 이 화면과 캘린더 화면이 동시에 같은 selectedDate를 보고 리렌더링되면서
-          // Fabric이 뷰를 두 부모에 동시에 붙이려다 크래시하는 경우가 있었다(2026-08-24,
-          // "View already has a parent" IllegalStateException 실기기 로그로 확인). 네비게이션을
-          // 먼저 보내고, 상태 갱신은 전환이 끝난 뒤로 미룬다.
-          router.back();
+          // 오버레이를 먼저 닫고, 캘린더 쪽 selectedDate 갱신은 전환(오버레이 unmount)이 끝난
+          // 뒤로 미룬다 — 라우트였던 시절 같은 틱에 실행하면 Fabric 크래시가 있었던 지점이라
+          // (2026-08-24, "View already has a parent") 오버레이 전환으로 바뀐 뒤에도 보수적으로 유지.
+          onClose();
           InteractionManager.runAfterInteractions(() => setSelectedDate(todayStr));
         }}>
           <Feather name="chevron-left" size={20} color="#1A1A1A" />
@@ -255,7 +299,7 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
       {/* 날짜 */}
       <Text style={styles.dateTitle}>{month}월 {date}일 {dayName}요일</Text>
 
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+      <BottomSheetScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         {/* 개인 섹션 */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
@@ -264,7 +308,7 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
               <Feather name="plus" size={18} color={ALARM_TYPE_META.personal.color} />
             </TouchableOpacity>
           </View>
-          {personal.map((alarm) => (
+          {!loaded ? <AlarmCardSkeleton /> : personal.map((alarm) => (
             <SwipeableAlarmCard key={alarm.id} onDelete={async () => {
               if (!alarm.journeyId) return;
               try {
@@ -281,13 +325,13 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
               <AlarmListCard
                 type="personal"
                 place={alarm.place}
-                dimmed={selectedDate < todayStr || (alarm.myStatus === 'ARRIVED' && selectedDate === todayStr)}
+                dimmed={viewDate < todayStr || (alarm.myStatus === 'ARRIVED' && viewDate === todayStr)}
                 display={getAlarmTimeDisplay({
                   targetAmpm: alarm.ampm,
                   targetHour: alarm.time.split(':')[0],
                   targetMinute: alarm.time.split(':')[1],
                   departureAlarmTime: alarm.departureAlarmTime,
-                  planDate: selectedDate,
+                  planDate: viewDate,
                   myStatus: alarm.myStatus,
                 })}
                 trailing={<>
@@ -301,7 +345,8 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
                 onPress={() => {
                   // 후보 알림 카드(2026-09-02 착수) — 메인 영역 탭은 이제 수정이 아니라 경로
                   // 후보 확인. 수정은 우측 연필 아이콘으로 이동(아래 onEditPress).
-                  alarm.journeyId && onCandidatesPress(alarm.journeyId, alarm);
+                  if (!alarm.journeyId) return;
+                  openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus });
                 }}
                 onEditPress={() => {
                   if (alarm.myStatus === 'MOVING') {
@@ -330,7 +375,7 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
               <Feather name="plus" size={18} color={ALARM_TYPE_META.group.color} />
             </TouchableOpacity>
           </View>
-          {group.map((alarm) => {
+          {!loaded ? <AlarmCardSkeleton /> : group.map((alarm) => {
             const isGroupActive = alarm.appointmentStatus !== 'WAITING';
             return (
             <SwipeableAlarmCard key={alarm.id} onDelete={async () => {
@@ -367,7 +412,7 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
                   targetHour: alarm.time.split(':')[0],
                   targetMinute: alarm.time.split(':')[1],
                   departureAlarmTime: alarm.departureAlarmTime,
-                  planDate: selectedDate,
+                  planDate: viewDate,
                   myStatus: alarm.myStatus,
                 })}
                 trailing={alarm.transport === 'public'
@@ -376,9 +421,10 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
                 onPress={() => {
                   // 후보 알림 카드(2026-09-04) — 개인/귀가와 동일하게 메인 영역 탭은 경로 후보
                   // 확인으로 바뀐다(수정은 우측 연필 아이콘으로 이동). 진행 중이어도 조회 자체는
-                  // 막을 이유가 없으므로(RouteCandidatesSheet가 상태 기반으로 자체 read-only
+                  // 막을 이유가 없으므로(RouteCandidatesView가 상태 기반으로 자체 read-only
                   // 처리함) isGroupActive 가드는 onEditPress 쪽으로만 둔다.
-                  alarm.appointmentId && onGroupCandidatesPress(alarm.appointmentId, alarm);
+                  if (!alarm.appointmentId) return;
+                  openCandidates({ appointmentId: alarm.appointmentId, destination: alarm.place, myStatus: alarm.myStatus });
                 }}
                 onEditPress={() => {
                   if (isGroupActive) {
@@ -410,7 +456,7 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
               <Feather name="plus" size={18} color={ALARM_TYPE_META.home.color} />
             </TouchableOpacity>
           </View>
-          {home.map((alarm) => (
+          {!loaded ? <AlarmCardSkeleton /> : home.map((alarm) => (
             <SwipeableAlarmCard key={alarm.id} onDelete={async () => {
               if (!alarm.journeyId) return;
               try {
@@ -427,13 +473,13 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
               <AlarmListCard
                 type="home"
                 place={alarm.place}
-                dimmed={selectedDate < todayStr || (alarm.myStatus === 'ARRIVED' && selectedDate === todayStr)}
+                dimmed={viewDate < todayStr || (alarm.myStatus === 'ARRIVED' && viewDate === todayStr)}
                 display={getAlarmTimeDisplay({
                   targetAmpm: alarm.ampm,
                   targetHour: alarm.time.split(':')[0],
                   targetMinute: alarm.time.split(':')[1],
                   departureAlarmTime: alarm.departureAlarmTime,
-                  planDate: selectedDate,
+                  planDate: viewDate,
                   isLastMode: alarm.isLastMode,
                   hasTargetTime: alarm.targetTimeKnown,
                   isRepeating: !!alarm.repeatDays,
@@ -450,7 +496,8 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
                 onPress={() => {
                   // 후보 알림 카드(2026-09-02 착수) — 개인 섹션과 동일하게 메인 탭은 경로
                   // 후보 확인, 수정은 우측 연필 아이콘으로 이동.
-                  alarm.journeyId && onCandidatesPress(alarm.journeyId, alarm);
+                  if (!alarm.journeyId) return;
+                  openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus });
                 }}
                 onEditPress={() => {
                   if (alarm.myStatus === 'MOVING') {
@@ -470,16 +517,27 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
             </SwipeableAlarmCard>
           ))}
         </View>
-      </ScrollView>
-    </SafeAreaView>
+      </BottomSheetScrollView>
+      </>
+      )}
+
+      {/* ── 경로 후보(2026-09-05, 이중 바텀시트 방지로 같은 시트 내부 view로 전환) ── */}
+      {view === 'candidates' && candidatesSheet && (
+        <RouteCandidatesView
+          onBack={() => setView('list')}
+          journeyId={candidatesSheet.journeyId}
+          appointmentId={candidatesSheet.appointmentId}
+          destination={candidatesSheet.destination}
+          myStatus={candidatesSheet.myStatus}
+        />
+      )}
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
+  indicator: { backgroundColor: '#DDDDDD', width: 40 },
+  background: { backgroundColor: '#FFFFFF', borderRadius: 20 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

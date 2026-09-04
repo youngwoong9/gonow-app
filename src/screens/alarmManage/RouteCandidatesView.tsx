@@ -5,8 +5,8 @@ import { alarmService } from '@/src/services/alarmService';
 import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import { getSubwayLineColor } from '@/src/utils/subwayLineColors';
 import { Feather } from '@expo/vector-icons';
-import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 const journeysApi = createJourneysApi();
@@ -202,7 +202,9 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: {
 }
 
 interface Props {
-  onClose: () => void;
+  // 이 뷰가 속한 부모 시트의 목록 화면으로 돌아간다 — 예전엔 이 컴포넌트가 자기 BottomSheet를
+  // 따로 띄워서 "시트 전체 닫기"였지만, 지금은 부모 시트 내부의 view 전환이라 "한 단계 뒤로"다.
+  onBack: () => void;
   // journeyId(개인/귀가) 또는 appointmentId(그룹) 중 정확히 하나만 넘긴다 — alarmService.ts의
   // key(journeyId, appointmentId) 관례와 동일.
   journeyId?: number;
@@ -213,9 +215,7 @@ interface Props {
   myStatus?: string;
 }
 
-export default function RouteCandidatesSheet({ onClose, journeyId, appointmentId, destination, myStatus }: Props) {
-  const bottomSheetRef = useRef<BottomSheet>(null);
-  const snapPoints = useMemo(() => ['85%'], []);
+export default function RouteCandidatesView({ onBack, journeyId, appointmentId, destination, myStatus }: Props) {
   // routeCandidatesStore/alarmService의 키 규약과 동일한 문자열 키 — journeyId와 appointmentId는
   // 서로 독립된 시퀀스라 숫자만으로는 충돌 위험이 있다(store 파일 주석 참고).
   const storeKey = journeyId != null ? `j_${journeyId}` : `a_${appointmentId}`;
@@ -239,10 +239,6 @@ export default function RouteCandidatesSheet({ onClose, journeyId, appointmentId
   // 탭한 카드 인덱스만 스피너 표시용으로 잠깐 들고 있는다 — 실제 override 저장은 즉시 끝나고
   // pollNow()의 서버 왕복은 백그라운드에서 진행되므로, 응답이 오면(store 갱신) 자동으로 사라짐.
   const [selectingIndex, setSelectingIndex] = useState<number | null>(null);
-
-  const handleSheetChange = (index: number) => {
-    if (index === -1) onClose();
-  };
 
   // 카드 탭 → 대표 경로 교체. candidate엔 이미 확정된 departure_alarm_time/which_station이
   // 다 있으므로, 플라스크를 다시 부를 필요 없이 그 값을 그대로 서버에 반영하고
@@ -268,24 +264,10 @@ export default function RouteCandidatesSheet({ onClose, journeyId, appointmentId
   };
 
   return (
-    <BottomSheet
-      ref={bottomSheetRef}
-      index={0}
-      snapPoints={snapPoints}
-      onChange={handleSheetChange}
-      onClose={onClose}
-      enablePanDownToClose
-      enableDynamicSizing={false}
-      // 콘텐츠 팬 제스처를 꺼서 드래그는 핸들(상단 인디케이터)에서만 반응하고, 카드 목록
-      // 스크롤과 시트 드래그가 충돌하지 않게 분리한다.
-      enableContentPanningGesture={false}
-      handleStyle={styles.handleContainer}
-      handleIndicatorStyle={styles.indicator}
-      backgroundStyle={styles.background}
-    >
+    <View style={{ flex: 1 }}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={onClose}>
-          <Feather name="x" size={22} color="#1A1A1A" />
+        <TouchableOpacity style={styles.headerBtn} onPress={onBack}>
+          <Feather name="chevron-left" size={22} color="#1A1A1A" />
         </TouchableOpacity>
         <Text style={styles.title} numberOfLines={1}>{destination} 경로</Text>
         <TouchableOpacity
@@ -325,15 +307,11 @@ export default function RouteCandidatesSheet({ onClose, journeyId, appointmentId
           )}
         </BottomSheetScrollView>
       )}
-    </BottomSheet>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  // 옅은 테두리로 시트 영역을 화면 배경과 시각적으로 구분한다.
-  background: { backgroundColor: '#FFFFFF', borderRadius: 20, borderWidth: 1, borderColor: '#E2E2E5' },
-  handleContainer: { paddingTop: 10, paddingBottom: 20, alignItems: 'center', justifyContent: 'center' },
-  indicator: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#DDDDDD' },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 20, paddingVertical: 16,

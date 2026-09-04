@@ -580,15 +580,23 @@ export default function RootLayout() {
   // 그룹 초대 유니버설 링크(https://gonow-api.uk/join?code=...) 처리 — 콜드스타트(앱 종료 상태에서
   // 링크 탭)와 웜스타트(백그라운드에서 링크 탭) 양쪽 다 커버해야 해서 getInitialURL + 'url' 이벤트
   // 둘 다 등록한다. 로그인 전에 링크를 탔을 수도 있어 코드는 일단 AsyncStorage에 저장해두고,
-  // /daily-alarm 화면이 마운트될 때 소비한다(consumePendingInviteCode) — 그래야 로그인 흐름과
-  // 경쟁하지 않는다.
+  // MainCalendarScreen이 focus될 때 소비한다(consumePendingInviteCode) — 그래야 로그인 흐름과
+  // 경쟁하지 않는다. dismissAll() + replace를 함께 쓴다(2026-09-05, app/join.tsx와 동일 이유) —
+  // 다른 화면(예: profile-settings)을 보고 있는 상태에서 이 링크를 타면 그 화면 밑에 이미
+  // (tabs)가 깔려있는데, replace만으로는 지금 보고 있는 화면 하나만 (tabs)로 바꿔치기할 뿐 그
+  // 아래 원래 있던 (tabs) 인스턴스는 그대로 남아 스택에 2개가 쌓인다 — 그러면 뒤로가기를
+  // 눌러도 "또 다른 (tabs) 인스턴스"가 나와 앱이 안 꺼지는 것처럼 보인다. dismissTo만으로는
+  // 콜드스타트(백그라운드에서 프로세스가 이미 죽은 채로 이 딥링크로 새로 뜨는 경우) 타이밍에
+  // 따라 스택에 (tabs)가 아직 없어 실패하는 경우가 실기기 반복 재현으로 확인됐다 — dismissAll()로
+  // 스택 맨 밑까지 무조건 걷어낸 뒤 replace로 그 자리를 (tabs)로 확정하면 항상 하나만 남는다.
   useEffect(() => {
     const handleUrl = (url: string | null) => {
       const code = url ? extractInviteCodeFromUrl(url) : null;
       if (!code) return;
       dlog('FOREGROUND', `[inviteDeepLink] 초대코드 감지: ${code}`);
       setPendingInviteCode(code).finally(() => {
-        router.push('/daily-alarm');
+        router.dismissAll();
+        router.replace('/(tabs)');
       });
     };
 
@@ -610,7 +618,6 @@ export default function RootLayout() {
           <Stack.Screen name="profile-settings" />
           <Stack.Screen name="change-nickname" />
           <Stack.Screen name="change-password" />
-          <Stack.Screen name="daily-alarm" />
           <Stack.Screen name="permission-setup" />
           <Stack.Screen name="alarm-test" options={{ animation: 'slide_from_bottom' }} />
         </Stack>

@@ -3,12 +3,13 @@ import MiniCalendar from '@/src/components/common/MiniCalendar';
 import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
 import AlarmListCard from '@/src/components/common/AlarmListCard';
+import AlarmCardSkeleton from '@/src/components/common/AlarmCardSkeleton';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { createJourneysApi, ensureFutureDateTime, getRepeatLabel, HomeJourneyPayload, JourneyDetail, maskToRepeatDays, nextOccurrenceDate, repeatDaysToMask, targetTimeToAmpmHourMinute, toTargetTime } from '@/src/api/journeys';
 import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { alarmService } from '@/src/services/alarmService';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
-import RouteCandidatesSheet from '@/src/screens/alarmManage/RouteCandidatesSheet';
+import RouteCandidatesView from '@/src/screens/alarmManage/RouteCandidatesView';
 import { extractApiErrorMessage } from '@/src/utils/notifications';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
 import { toTransportMode, canNavigateAlarm, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
@@ -47,7 +48,7 @@ function addDaysStr(dateStr: string, days: number): string {
 
 type AlarmMode = 'lastTrain' | 'deadline';
 type Transport = 'public' | 'car';
-type ViewType = 'list' | 'edit' | 'homePlace' | 'date';
+type ViewType = 'list' | 'edit' | 'homePlace' | 'date' | 'candidates';
 
 interface HomeAlarm {
   id: string;
@@ -153,6 +154,9 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
 
   const [view, setView] = useState<ViewType>('list');
   const [alarms, setAlarms] = useState<HomeAlarm[]>([]);
+  // 시트는 터치 즉시 열고, 카드 목록 API 응답을 기다리는 동안엔 AlarmCardSkeleton으로
+  // 대체한다(응답 도착 시 그 자리에 실제 카드로 교체) — loaded는 그 전환 시점만 표시.
+  const [loaded, setLoaded] = useState(false);
   const [editAlarm, setEditAlarm] = useState<HomeAlarm>(DEFAULT_ALARM);
   const [tempPlace, setTempPlace] = useState<SearchResult | null>(null);
   const [saving, setSaving] = useState(false);
@@ -175,7 +179,10 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
       const res = await alarmsApi.getAlarmsByType('HOME');
       if (loadGenRef.current !== gen) return;
       setAlarms((res.data ?? []).map(fromAlarmItem));
-    } catch {}
+    } catch {
+    } finally {
+      setLoaded(true);
+    }
     // alarmVersion 의존 이유: alarmService가 GPS 응답을 받을 때마다(target_time 등 로컬 패치로는
     // 못 따라잡는 값 포함) 이 값을 올려서 여기서도 다시 불러오게 한다.
   }, [alarmVersion]);
@@ -206,7 +213,8 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (view === 'list') return false;
-      setView(view === 'edit' ? 'list' : 'edit');
+      // candidates는 list에서 곧장 진입하므로 edit이 아니라 list로 되돌린다.
+      setView(view === 'edit' || view === 'candidates' ? 'list' : 'edit');
       return true;
     });
     return () => sub.remove();
@@ -225,6 +233,7 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
   }, [initialEditId, alarms]);
 
   const handleSheetChange = useCallback((index: number) => { if (index === -1) onClose(); }, [onClose]);
+
   const openAdd = () => {
     setEditAlarm({ ...DEFAULT_ALARM, ...targetTimeToAmpmHourMinute(new Date().toISOString()), minute: '00', date: getTodayStr() });
     setView('edit');
@@ -429,7 +438,6 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
   };
 
   return (
-    <>
     <BottomSheet ref={bottomSheetRef} index={0} snapPoints={snapPoints} onChange={handleSheetChange}
       onClose={onClose} enablePanDownToClose enableDynamicSizing={false}
       handleIndicatorStyle={styles.indicator} backgroundStyle={styles.background}>
@@ -446,7 +454,7 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
             <View style={styles.datePill}><Text style={styles.datePillText}>전체</Text></View>
           </View>
           <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-            {[...alarms].sort((a, b) => {
+            {!loaded ? <AlarmCardSkeleton /> : [...alarms].sort((a, b) => {
               if (!a.date) return 1; if (!b.date) return -1;
               return a.date.localeCompare(b.date);
             }).map((alarm) => {
@@ -493,8 +501,11 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
                   </>}
                   onPress={() => {
                     // 후보 알림 카드(2026-09-04) — DailyAlarmScreen과 동일하게 메인 영역
-                    // 탭은 수정 대신 경로 후보 확인. 수정은 우측 연필 아이콘으로 이동.
-                    alarm.journeyId && setCandidatesSheet({ journeyId: alarm.journeyId, destination: alarm.home_name, myStatus: alarm.myStatus });
+                    // 탭은 수정 대신 경로 후보 확인. 수정은 우측 연필 아이콘으로 이동. 이중
+                    // 바텀시트 방지(2026-09-05) — 별도 시트 대신 같은 시트 내부 view 전환.
+                    if (!alarm.journeyId) return;
+                    setCandidatesSheet({ journeyId: alarm.journeyId, destination: alarm.home_name, myStatus: alarm.myStatus });
+                    setView('candidates');
                   }}
                   onEditPress={() => {
                     if (alarm.isActive) {
@@ -658,16 +669,17 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
           />
         </>
       )}
+
+      {/* ── 경로 후보(2026-09-05, 이중 바텀시트 방지로 같은 시트 내부 view로 전환) ── */}
+      {view === 'candidates' && candidatesSheet && (
+        <RouteCandidatesView
+          onBack={() => setView('list')}
+          journeyId={candidatesSheet.journeyId}
+          destination={candidatesSheet.destination}
+          myStatus={candidatesSheet.myStatus}
+        />
+      )}
     </BottomSheet>
-    {candidatesSheet && (
-      <RouteCandidatesSheet
-        onClose={() => setCandidatesSheet(null)}
-        journeyId={candidatesSheet.journeyId}
-        destination={candidatesSheet.destination}
-        myStatus={candidatesSheet.myStatus}
-      />
-    )}
-    </>
   );
 }
 

@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { create } from 'zustand';
 
 // https://gonow-api.uk/join?code=... 형태의 그룹 초대 링크 파싱 + 로그인 전(콜드스타트)에
 // 받아도 잃어버리지 않도록 잠깐 보관하는 용도(안드로이드 App Links로 앱이 직접 가로챔 —
@@ -28,8 +29,25 @@ export function extractInviteCodeFromUrl(url: string): string | null {
   }
 }
 
+// MainCalendarScreen이 AsyncStorage를 "언제" 다시 확인할지의 신호로 쓰는 순수 인메모리 카운터.
+// 화면이 계속 떠 있는 채로 유지되는 탭 구조라(daily-alarm이 별도 라우트였을 때와 달리 warm
+// start마다 새로 마운트되지 않음) useFocusEffect만으로는 "이미 (tabs)에 떠 있는 상태에서" 링크를
+// 탄 경우(같은 화면으로의 이동이 새 focus 이벤트를 안 만들 수 있음) 감지를 놓칠 수 있다 —
+// setPendingInviteCode가 호출될 때마다 이 카운터를 올려서, 포커스 여부와 무관하게 즉시 반응하는
+// 구독 경로를 하나 더 열어둔다.
+const useInviteSignal = create<{ version: number; bump: () => void }>((set) => ({
+  version: 0,
+  bump: () => set((s) => ({ version: s.version + 1 })),
+}));
+
+/** setPendingInviteCode가 호출될 때마다 값이 바뀌는 카운터 — 포커스 이벤트 없이도 반응해야 하는 구독처가 사용. */
+export function useInviteCodeVersion(): number {
+  return useInviteSignal((s) => s.version);
+}
+
 export async function setPendingInviteCode(code: string): Promise<void> {
   await AsyncStorage.setItem(PENDING_INVITE_CODE_KEY, code);
+  useInviteSignal.getState().bump();
 }
 
 /** 저장된 코드를 읽고 즉시 지운다(한 번 소비되면 재사용 안 함). */

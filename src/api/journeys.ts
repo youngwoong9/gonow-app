@@ -70,7 +70,7 @@ export type RouteCandidate = {
   // 도보시간까지만 뺀, 준비시간은 안 뺀 "진짜 마지노선"(2026-09-03) — 이 시각 넘으면 뛰어도
   // 이 열차는 못 탄다는 뜻. departure_alarm_time(1단계 알람, "준비를 시작해야 하는 시각")과
   // 별개 정보라 카드에 같이 보여준다. optional인 이유: 이 필드 추가 이전에 AsyncStorage에
-  // 캐싱돼있던 구버전 후보 데이터엔 없을 수 있음(RouteCandidatesSheet의 방어 처리 참고).
+  // 캐싱돼있던 구버전 후보 데이터엔 없을 수 있음(RouteCandidatesView의 방어 처리 참고).
   departure_deadline?: string;
   boarding_time: string;
   arrival_time: string;
