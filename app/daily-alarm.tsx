@@ -2,6 +2,7 @@ import ArrivalDashboardSheet from '@/src/screens/alarmManage/ArrivalDashboardShe
 import GroupAlarmSheet from '@/src/screens/alarmManage/GroupAlarmSheet';
 import HomeAlarmSheet from '@/src/screens/alarmManage/HomeAlarmSheet';
 import PersonalAlarmSheet from '@/src/screens/alarmManage/PersonalAlarmSheet';
+import RouteCandidatesSheet from '@/src/screens/alarmManage/RouteCandidatesSheet';
 import DailyAlarmScreen from '@/src/screens/main/DailyAlarmScreen';
 import { consumePendingInviteCode } from '@/src/utils/inviteDeepLink';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -21,6 +22,10 @@ export default function DailyAlarmPage() {
   const [homeSheet, setHomeSheet] = useState<PersonalHomeSheetState>(null);
   const [showArrivalSheet, setShowArrivalSheet] = useState(false);
   const [selectedGroupAlarm, setSelectedGroupAlarm] = useState<any>(null);
+  // 후보 알림 카드(2026-09-02 착수, 2026-09-04 그룹 확장) — 개인/귀가/그룹 카드 메인 탭으로
+  // 여는 읽기전용 경로 확인 시트. journeyId/appointmentId 중 하나만 채워진다. myStatus는
+  // READY가 아니면 대표 경로 교체를 막는 데 씀(2026-09-03 — RouteCandidatesSheet 주석 참고).
+  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId?: number; appointmentId?: number; destination: string; myStatus?: string } | null>(null);
 
   // 그룹 초대 유니버설 링크로 들어온 경우(app/_layout.tsx가 저장해둠) 초대코드 참여 화면을 자동으로 연다.
   useEffect(() => {
@@ -40,6 +45,7 @@ export default function DailyAlarmPage() {
     useCallback(() => {
       if (Platform.OS !== 'android') return;
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (candidatesSheet) { setCandidatesSheet(null); return true; }
         if (showArrivalSheet) { setShowArrivalSheet(false); return true; }
         if (homeSheet) { setHomeSheet(null); return true; }
         if (groupSheet) { setGroupSheet(null); return true; }
@@ -47,7 +53,7 @@ export default function DailyAlarmPage() {
         return false;
       });
       return () => sub.remove();
-    }, [showArrivalSheet, homeSheet, groupSheet, personalSheet])
+    }, [candidatesSheet, showArrivalSheet, homeSheet, groupSheet, personalSheet])
   );
 
   return (
@@ -65,6 +71,8 @@ export default function DailyAlarmPage() {
           setSelectedGroupAlarm({ appointmentId });
           setShowArrivalSheet(true);
         }}
+        onCandidatesPress={(journeyId, alarm) => setCandidatesSheet({ journeyId, destination: alarm.place, myStatus: alarm.myStatus })}
+        onGroupCandidatesPress={(appointmentId, alarm) => setCandidatesSheet({ appointmentId, destination: alarm.place, myStatus: alarm.myStatus })}
       />
       {personalSheet && (
         <PersonalAlarmSheet
@@ -95,6 +103,15 @@ export default function DailyAlarmPage() {
           initialMode={homeSheet.mode}
           editJourneyId={homeSheet.id}
           initialAlarm={homeSheet.alarm}
+        />
+      )}
+      {candidatesSheet && (
+        <RouteCandidatesSheet
+          onClose={() => setCandidatesSheet(null)}
+          journeyId={candidatesSheet.journeyId}
+          appointmentId={candidatesSheet.appointmentId}
+          destination={candidatesSheet.destination}
+          myStatus={candidatesSheet.myStatus}
         />
       )}
     </View>

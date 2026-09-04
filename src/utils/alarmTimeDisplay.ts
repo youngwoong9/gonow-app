@@ -89,7 +89,8 @@ export function getAlarmTimeDisplay(params: {
       return { state: 'moving', heroText: '이동 중', subText: targetLabel };
     }
     if (myStatus === 'NEARDEST') {
-      return { state: 'neardest', heroText: '곧 도착', subText: targetLabel };
+      // NEARDEST 진입 전 플라스크 호출로 이미 확정됨 — null 불가능.
+      return { state: 'neardest', heroText: `준비 시작 ${to24hFromIso(departureAlarmTime!)}`, subText: targetLabel };
     }
     if (myStatus === 'ARRIVED') {
       return { state: 'arrived', heroText: '도착 완료', subText: targetLabel };

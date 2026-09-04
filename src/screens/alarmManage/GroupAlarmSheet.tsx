@@ -2,6 +2,7 @@ import AddressSearchView, { SearchResult } from '@/src/components/common/Address
 import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
 import { createAppointmentsApi } from '@/src/api/appointments';
 import { alarmService } from '@/src/services/alarmService';
+import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { targetTimeToAmpmHourMinute } from '@/src/api/journeys';
@@ -233,6 +234,10 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
         if (editAlarm.isCurrentUserHost === false) {
           const res = await appointmentsApi.updateParticipantTransport(editAlarm.appointmentId, transportType);
           if (res.success) {
+            // priorityOverride는 서버(ParticipantService.updateTransportType)가 이동수단이
+            // 실제로 바뀐 경우 수정 시점에 직접 리셋한다 — 캐시된 후보 카드는 옛 이동수단
+            // 기준이라 그대로 남아있으면 혼란을 주므로 이건 계속 비운다(2026-09-04).
+            useRouteCandidatesStore.getState().clear(`a_${editAlarm.appointmentId}`).catch(() => {});
             alarmService.start({ alarmType: 'group', destination: editAlarm.dest_name, appointmentId: editAlarm.appointmentId, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
             bumpAlarmVersion();
             onClose();
@@ -251,6 +256,7 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
             transport_type: transportType,
           });
           if (res.success) {
+            useRouteCandidatesStore.getState().clear(`a_${editAlarm.appointmentId}`).catch(() => {});
             if (res.data?.participant_status === 'READY') {
               alarmService.start({ alarmType: 'group', destination: editAlarm.dest_name, appointmentId: editAlarm.appointmentId, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
             } else if (res.data?.participant_status === 'SCHEDULED' && editAlarm.appointmentId != null) {
@@ -347,6 +353,8 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
       if (res.success) {
         // alarmService.stop()이 내부적으로 ACTIVE_APPOINTMENTS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
         alarmService.stop(undefined, editAlarm.appointmentId);
+        // 개인/귀가와 동일 — 없어진 약속의 후보 카드 캐시가 계속 남아있을 이유가 없음(2026-09-04).
+        useRouteCandidatesStore.getState().clear(`a_${editAlarm.appointmentId}`).catch(() => {});
         bumpAlarmVersion();
         onClose();
       } else {

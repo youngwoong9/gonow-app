@@ -1,6 +1,6 @@
 import { getToken } from '@/src/store/authStore';
 import { createApiClient } from './client';
-import { TransportType, JourneyStatus } from './journeys';
+import { TransportType, JourneyStatus, RouteCandidate } from './journeys';
 
 export type AppointmentStatus = 'WAITING' | 'ACTIVE' | 'FINISHED';
 
@@ -16,6 +16,11 @@ export type ParticipantLocationResponse = {
     interval: number | null;
     which_station: string | null;
     boarding_time: string | null;
+    // 후보 알림 카드(2026-09-04, 개인/귀가와 동일 필드를 그룹에 확장) —
+    // journeys.ts의 LocationResponse.data와 동일한 의미, RouteCandidatesSheet 참고.
+    candidates?: RouteCandidate[];
+    effective_priority_type?: string | null;
+    no_candidates_reason?: string | null;
   };
 };
 
@@ -163,6 +168,14 @@ export function createAppointmentsApi() {
       request<ParticipantArriveResponse>(
         `/api/appointments/${appointmentId}/participants/arrive`,
         { method: 'PATCH' },
+      ),
+    // 후보 알림 카드 탭 → 대표 경로 교체(2026-09-04, journeysApi.selectPriority()와 동일한
+    // 설계를 그룹에 확장). priorityType/departureAlarmTime 둘 다 이미 화면에 보여주고 있던
+    // RouteCandidate 값을 그대로 되돌려 보내는 것뿐 — 플라스크 재호출 없음.
+    selectParticipantPriority: (appointmentId: number, priorityType: string, departureAlarmTime: string) =>
+      request<{ success: boolean; message: string; data: null }>(
+        `/api/appointments/${appointmentId}/participants/priority-selection`,
+        { method: 'PATCH', body: JSON.stringify({ priority_type: priorityType, departure_alarm_time: departureAlarmTime }) },
       ),
   };
 }

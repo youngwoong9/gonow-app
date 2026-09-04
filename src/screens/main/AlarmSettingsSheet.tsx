@@ -130,7 +130,7 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
                   <View key={type}>
                     <View style={styles.row}>
                       <Text style={styles.rowLabel}>
-                        {type === 'MIN_TIME' ? '최소 시간' : '최소 환승'}
+                        {type === 'MIN_TIME' ? '최단 시간' : '최소 환승'}
                       </Text>
                       <Switch
                         value={priorityType === type}

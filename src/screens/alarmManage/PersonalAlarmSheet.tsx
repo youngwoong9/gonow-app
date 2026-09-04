@@ -2,6 +2,7 @@ import AddressSearchView, { SearchResult } from '@/src/components/common/Address
 import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
 import { createJourneysApi, ensureFutureDateTime, JourneyDetail, maskToRepeatDays, PersonalJourneyPayload, repeatDaysToMask, targetTimeToAmpmHourMinute, toTargetTime } from '@/src/api/journeys';
 import { alarmService } from '@/src/services/alarmService';
+import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { usePlaces } from '@/src/hooks/usePlaces';
@@ -195,6 +196,10 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
 
       if (isEditMode && editAlarm.journeyId) {
         const res = await journeysApi.updatePersonal(editAlarm.journeyId, payload);
+        // priority_override는 이제 서버(Journey 엔티티)가 수정 시점에 직접 리셋한다
+        // (JourneyService.updatePersonalJourney 참고) — 프론트가 따로 지울 것 없음. 캐시된
+        // 후보 카드는 예전 시각 기준이라 그대로 남아있으면 혼란을 주므로 이건 계속 비운다.
+        useRouteCandidatesStore.getState().clear(`j_${editAlarm.journeyId}`).catch(() => {});
         if (res.data.journey_status === 'READY') {
           alarmService.start({ alarmType: 'personal', destination: payload.dest_name, journeyId: editAlarm.journeyId, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car'), repeatDays: payload.repeat_days });
         } else if (res.data.journey_status === 'SCHEDULED') {

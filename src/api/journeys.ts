@@ -52,6 +52,40 @@ export type JourneyResponse = {
   };
 };
 
+// 구간별 진행 막대바(2026-09-03 착수) 렌더링용 — 도보→역까지가 첫 구간, 목적지까지 도보가
+// 마지막 구간으로 이미 포함된 전체 여정 순서. line_name은 type이 SUBWAY일 때만 채워짐.
+export type RouteSegment = {
+  type: 'WALK' | 'SUBWAY' | 'TRANSFER_WALK';
+  line_name: string | null;
+  duration_min: number;
+  // 승차/환승/하차 역 이름 요약(2026-09-03) — SUBWAY 구간에서만 채워짐.
+  start_name?: string | null;
+  end_name?: string | null;
+};
+
+// 후보 알림 카드 하나(2026-09-02 착수) — 현재는 SUBWAY 모드 성공 시에만 옴, 그 외엔
+// LocationResponse.data.candidates 자체가 undefined/null.
+export type RouteCandidate = {
+  departure_alarm_time: string;
+  // 도보시간까지만 뺀, 준비시간은 안 뺀 "진짜 마지노선"(2026-09-03) — 이 시각 넘으면 뛰어도
+  // 이 열차는 못 탄다는 뜻. departure_alarm_time(1단계 알람, "준비를 시작해야 하는 시각")과
+  // 별개 정보라 카드에 같이 보여준다. optional인 이유: 이 필드 추가 이전에 AsyncStorage에
+  // 캐싱돼있던 구버전 후보 데이터엔 없을 수 있음(RouteCandidatesSheet의 방어 처리 참고).
+  departure_deadline?: string;
+  boarding_time: string;
+  arrival_time: string;
+  duration_sec: number;
+  transfer_count: number;
+  walk_to_station_min: number;
+  total_walk_time: number;
+  which_station: string;
+  // 이 후보가 대표로 뽑히는 priority_type 목록('MIN_TIME'/'MIN_TRANSFER', 보통 1개 —
+  // 카드를 탭했을 때 이 값과 departure_alarm_time을 그대로 journeysApi.selectPriority()로
+  // 보내 서버에 영속 반영한다(2026-09-03 재설계).
+  priority_types?: string[];
+  segments?: RouteSegment[];
+};
+
 export type LocationResponse = {
   status: boolean;
   message: string;
@@ -62,6 +96,18 @@ export type LocationResponse = {
     interval: number | null;
     which_station: string | null;
     boarding_time: string | null;
+    candidates?: RouteCandidate[];
+    // 지금 이 여정에 실제로 적용 중인 priority_type('MIN_TIME'/'MIN_TRANSFER') — override가
+    // 있으면 그 값, 없으면 회원 전역 설정(2026-09-03). 후보 카드 중 "현재 알림"이 어느
+    // 카드인지 판별할 때 boarding_time 대신 이 값으로 candidate.priority_types와 매칭한다 —
+    // 서로 다른 두 경로가 같은 첫 열차로 출발해 boarding_time이 우연히 같아지는 경우가 있어서
+    // boarding_time만으론 구분이 안 됨(실기기 발견).
+    effective_priority_type?: string | null;
+    // candidates가 비어있는 이유(2026-09-04) — 후보 카드 시트가 "아직 계산 안 됨"과 "확정된
+    // 이유로 후보가 원래 없음"을 구분해서 안내하는 데 쓴다. "WALK_ONLY"(700m 이내 도보 전용
+    // 확정) / "NO_ROUTE"(제시간에 갈 수 있는 대중교통 경로가 없음 확정 — 이때도 여정은
+    // ARRIVED로 끝나지 않고 DEPARTING으로 넘어가 GPS 추적은 계속됨) / null. freeze 중엔 null.
+    no_candidates_reason?: string | null;
   };
 };
 
@@ -232,6 +278,15 @@ export function createJourneysApi() {
       request<{ status: boolean; message: string; data: null }>(`/api/journeys/${journeyId}/active`, {
         method: 'PATCH',
         body: JSON.stringify({ is_active: isActive }),
+      }),
+
+    // 후보 알림 카드 탭 → 대표 경로 교체(2026-09-03). priorityType/departureAlarmTime 둘 다
+    // 이미 화면에 보여주고 있던 RouteCandidate 값을 그대로 되돌려 보내는 것뿐 — 플라스크
+    // 재호출 없이 Journey.priorityOverride/departureAlarmTime을 서버가 바로 갱신한다.
+    selectPriority: (journeyId: number, priorityType: string, departureAlarmTime: string) =>
+      request<{ status: boolean; message: string; data: null }>(`/api/journeys/${journeyId}/priority-selection`, {
+        method: 'PATCH',
+        body: JSON.stringify({ priority_type: priorityType, departure_alarm_time: departureAlarmTime }),
       }),
 
     deleteJourney: (journeyId: number) =>

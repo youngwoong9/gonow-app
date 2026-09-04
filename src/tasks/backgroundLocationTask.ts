@@ -6,6 +6,7 @@ import { TOKEN_KEY } from '@/src/store/authStore';
 import { syncStagedAlarms, cancelStagedAlarms, AlarmType, sendDebugNotification } from '@/src/utils/notifications';
 import { emitAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import { useCalendarStore } from '@/src/store/calendarStore';
+import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import type { KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { enterNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { enterDepartingGeofenceMode } from '@/src/tasks/departingGeofenceTask';
@@ -748,9 +749,12 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
       try {
         dlog('POLLING', `/location 호출 — journeyId:${id}`);
         const res = await patchLocation(`/api/journeys/${id}/location`, token, lat, lng);
-        const { journey_status, preparation_time, journey_type, dest_name, which_station, interval, departure_alarm_time } = res?.data ?? {};
+        const { journey_status, preparation_time, journey_type, dest_name, which_station, interval, departure_alarm_time, candidates, effective_priority_type, no_candidates_reason } = res?.data ?? {};
         dlog('POLLING', `/location 응답 — journeyId:${id} status:${journey_status} interval:${interval}`);
         const type: AlarmType = journey_type === 'HOME' ? 'home' : 'personal';
+        // 헤드리스 경로도 동일하게 갱신 — routeCandidatesStore가 AsyncStorage에 영속화하므로
+        // 앱이 완전 종료된 별도 JS 컨텍스트에서 실행돼도 다음에 앱을 열 때 최신값이 복원된다.
+        useRouteCandidatesStore.getState().setCandidates(`j_${id}`, candidates, effective_priority_type, no_candidates_reason);
 
         // 포그라운드(alarmService.ts)만 이 로컬 이벤트/alarmVersion을 올렸었다 — 알람 생성
         // 직후 시트가 닫히며 생기는 짧은 AppState 블립 동안(2026-08-14 버그3/8 주석 참고) 이
@@ -786,6 +790,8 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
         if (journey_status === 'ARRIVED') {
           const parking = isRepeatingJourney(navInfo[key]?.repeatDays);
           dlog('POLLING', `ARRIVED — journeyId:${id} ${parking ? '반복 여정 — 다음 회차까지 nav info 유지(파킹, 버그45)' : 'ID 제거 (폴링이 확정)'}`);
+          // "경로 없음" ARRIVED 종료는 폐지했다(2026-09-04) — 이제 DEPARTING으로 넘어가 GPS
+          // 거리 기반 추적을 계속하므로, ARRIVED는 다시 "진짜 도착"만을 뜻한다.
           // 이 태스크는 AppState가 active면 최상단에서 이미 return하지만(위 참고), 프로세스
           // 자체는 살아있을 수 있다(스와이프만 한 흔한 케이스) — 그러면 AlarmManager.runners에
           // 좀비 러너가 남아 다음 회차 진입 시 isRunning()이 잘못 true를 반환해서 새 러너
@@ -905,8 +911,11 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
       try {
         dlog('POLLING', `/location 호출 — appointmentId:${id}`);
         const res = await patchLocation(`/api/appointments/${id}/participants/location`, token, lat, lng);
-        const { participant_status, preparation_time, dest_name, which_station, interval, departure_alarm_time } = res?.data ?? {};
+        const { participant_status, preparation_time, dest_name, which_station, interval, departure_alarm_time, candidates, effective_priority_type, no_candidates_reason } = res?.data ?? {};
         dlog('POLLING', `/location 응답 — appointmentId:${id} status:${participant_status} interval:${interval}`);
+
+        // journeyIds 루프와 동일 이유(위 주석 참고).
+        useRouteCandidatesStore.getState().setCandidates(`a_${id}`, candidates, effective_priority_type, no_candidates_reason);
 
         // journeyIds 루프와 동일 이유(위 주석 참고) — 헤드리스 경로가 응답을 처리해도 화면에
         // 즉시 반영되도록 로컬 이벤트/alarmVersion을 올린다(2026-08-27).

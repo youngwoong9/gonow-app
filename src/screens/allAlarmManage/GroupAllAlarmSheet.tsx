@@ -6,9 +6,12 @@ import AlarmTimeBlock from '@/src/components/common/AlarmTimeBlock';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { createAppointmentsApi } from '@/src/api/appointments';
 import { alarmService } from '@/src/services/alarmService';
+import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
+import RouteCandidatesSheet from '@/src/screens/alarmManage/RouteCandidatesSheet';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
 import { toTransportMode, canNavigateAlarm, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
 import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
+import { subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import { targetTimeToAmpmHourMinute } from '@/src/api/journeys';
 import { createMembersApi } from '@/src/api/members';
 import { usePlaces } from '@/src/hooks/usePlaces';
@@ -151,6 +154,8 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
   useEffect(() => { loadPlaces().catch(() => {}); }, [loadPlaces]);
   const [view, setView] = useState<ViewType>('list');
   const [alarms, setAlarms] = useState<GroupAlarm[]>([]);
+  // 후보 알림 카드(2026-09-04) — Personal/HomeAllAlarmSheet와 동일한 패턴을 그룹에도 적용.
+  const [candidatesSheet, setCandidatesSheet] = useState<{ appointmentId: number; destination: string; myStatus?: string } | null>(null);
 
   // 참가자별 호스트 여부까지 N+1 조회하는 무거운 재조회라, alarmVersion이 짧은 간격으로 여러 번
   // 올라가면(GPS 응답 연속 수신 등) 먼저 나간 재조회가 나중 것보다 늦게 도착해 최신 상태를
@@ -188,6 +193,22 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
   }, []);
 
   useEffect(() => { loadAlarms(); }, [loadAlarms, alarmVersion]);
+
+  // 생성/수정 직후·후보 알림 카드 탭 직후엔 서버가 아직 반영 안 됐거나 alarmVersion이 안
+  // 오를 수 있어 목록의 "준비 시작 HH:MM"이 낡은 채로 남는다 — Personal/HomeAllAlarmSheet와
+  // 동일하게 실제 GPS 응답/대표 경로 교체 시점에 재조회 없이 바로 반영한다(2026-09-04 —
+  // 그룹 후보 알림 카드 확장 때 이 구독이 빠져있었던 걸 재검토 중 발견).
+  useEffect(() => {
+    return subscribeAlarmLocationUpdate((update) => {
+      if (update.appointmentId == null) return;
+      loadGenRef.current++;
+      setAlarms((prev) => prev.map((a) =>
+        a.appointmentId === update.appointmentId
+          ? { ...a, departureAlarmTime: update.departureAlarmTime, myStatus: update.status }
+          : a
+      ));
+    });
+  }, []);
 
   // 이 시트는 새 화면(라우트)이 아니라 MainCalendarScreen 위에 얹힌 오버레이라, MainCalendarScreen
   // 이 하단바 시트 전체를 닫는 뒤로가기 핸들러를 별도로 갖고 있다(2026-08-25). 그 핸들러가
@@ -372,6 +393,10 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
         if (editAlarm.isCurrentUserHost === false) {
           const res = await appointmentsApi.updateParticipantTransport(editAlarm.appointmentId, transportType);
           if (res.success) {
+            // priorityOverride는 서버(ParticipantService.updateTransportType)가 이동수단이
+            // 실제로 바뀐 경우 수정 시점에 직접 리셋한다 — 캐시된 후보 카드는 옛 이동수단
+            // 기준이라 그대로 남아있으면 혼란을 주므로 이건 계속 비운다(2026-09-04).
+            useRouteCandidatesStore.getState().clear(`a_${editAlarm.appointmentId}`).catch(() => {});
             alarmService.start({ alarmType: 'group', destination: editAlarm.place, appointmentId: editAlarm.appointmentId, destLat: editAlarm.place_lat, destLng: editAlarm.place_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
             await loadAlarms();
             bumpAlarmVersion();
@@ -392,6 +417,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
             transport_type: transportType,
           });
           if (res.success) {
+            useRouteCandidatesStore.getState().clear(`a_${editAlarm.appointmentId}`).catch(() => {});
             if (res.data?.participant_status === 'READY') {
               alarmService.start({ alarmType: 'group', destination: editAlarm.place, appointmentId: editAlarm.appointmentId, destLat: editAlarm.place_lat, destLng: editAlarm.place_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
             } else if (res.data?.participant_status === 'SCHEDULED' && editAlarm.appointmentId != null) {
@@ -494,6 +520,8 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
       if (res.success) {
         // alarmService.stop()이 내부적으로 ACTIVE_APPOINTMENTS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
         alarmService.stop(undefined, editAlarm.appointmentId);
+        // 개인/귀가와 동일 — 없어진 약속의 후보 카드 캐시가 계속 남아있을 이유가 없음(2026-09-04).
+        useRouteCandidatesStore.getState().clear(`a_${editAlarm.appointmentId}`).catch(() => {});
         await loadAlarms();
         bumpAlarmVersion();
         setView('list');
@@ -547,6 +575,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
   };
 
   return (
+    <>
     <BottomSheet
       ref={bottomSheetRef}
       index={0}
@@ -598,18 +627,26 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                     if (res.success) {
                       // alarmService.stop()이 내부적으로 ACTIVE_APPOINTMENTS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
                       alarmService.stop(undefined, alarm.appointmentId);
+                      // 개인/귀가와 동일 — 없어진 약속의 후보 카드 캐시가 계속 남아있을 이유가 없음(2026-09-04).
+                      useRouteCandidatesStore.getState().clear(`a_${alarm.appointmentId}`).catch(() => {});
                       await loadAlarms(); bumpAlarmVersion();
                     }
                   } else {
                     const res = await appointmentsApi.removeParticipant(alarm.appointmentId, myMemberId);
                     if (res.success) {
                       alarmService.stop(undefined, alarm.appointmentId);
+                      useRouteCandidatesStore.getState().clear(`a_${alarm.appointmentId}`).catch(() => {});
                       await loadAlarms(); bumpAlarmVersion();
                     }
                   }
                 } catch {}
               }}>
-                <TouchableOpacity style={styles.alarmCard} onPress={() => openEdit(alarm)} activeOpacity={0.7}>
+                <TouchableOpacity style={styles.alarmCard} activeOpacity={0.7}
+                  onPress={() => {
+                    // 후보 알림 카드(2026-09-04) — Personal/HomeAllAlarmSheet와 동일하게 메인
+                    // 영역 탭은 경로 후보 확인, 수정은 우측 연필 아이콘으로 이동.
+                    alarm.appointmentId && setCandidatesSheet({ appointmentId: alarm.appointmentId, destination: alarm.place, myStatus: alarm.myStatus });
+                  }}>
                   <View style={[styles.typeChip, alarm.isArrivalActive && { opacity: 0.45 }]}>
                     <Feather name="users" size={17} color="#FF9F0A" />
                   </View>
@@ -631,6 +668,9 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                     />
                   </View>
                   <View style={styles.cardRight}>
+                    <TouchableOpacity style={styles.editBtn} onPress={() => openEdit(alarm)}>
+                      <Feather name="edit-2" size={13} color="#4A90D9" />
+                    </TouchableOpacity>
                     <TouchableOpacity
                       style={[styles.dashboardBtn, alarm.isArrivalActive && styles.dashboardBtnActive]}
                       onPress={() => onArrivalPress?.(alarm)}
@@ -951,6 +991,15 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
         </>
       )}
     </BottomSheet>
+    {candidatesSheet && (
+      <RouteCandidatesSheet
+        onClose={() => setCandidatesSheet(null)}
+        appointmentId={candidatesSheet.appointmentId}
+        destination={candidatesSheet.destination}
+        myStatus={candidatesSheet.myStatus}
+      />
+    )}
+    </>
   );
 }
 
@@ -994,6 +1043,9 @@ const styles = StyleSheet.create({
   alarmDate: { fontSize: 11, fontWeight: '500', color: '#FF453A', marginBottom: 3 },
   alarmPlace: { fontSize: 16, fontWeight: '600', color: '#1A1A1A', marginBottom: 5 },
   cardRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // 후보 알림 카드(2026-09-04) — 카드 메인 탭이 수정 대신 경로 후보 확인으로 바뀌면서
+  // 수정 진입점을 별도 아이콘으로 분리(Personal/HomeAllAlarmSheet와 동일 스타일).
+  editBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#EAF2FB', alignItems: 'center', justifyContent: 'center' },
   dashboardBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#E0E0E0', alignItems: 'center', justifyContent: 'center' },
   dashboardBtnActive: { backgroundColor: '#92DEFE' },
   navigateBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#EAF2FB', alignItems: 'center', justifyContent: 'center' },

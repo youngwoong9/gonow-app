@@ -3,6 +3,7 @@ import { AppState, Platform } from 'react-native';
 import type { JourneyStatus } from '@/src/api/journeys';
 import { useAppointmentStatusStore } from '@/src/store/appointmentStatusStore';
 import { useCalendarStore } from '@/src/store/calendarStore';
+import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { getToken } from '@/src/store/authStore';
 import {
   syncStagedAlarms,
@@ -303,6 +304,14 @@ class AlarmRunner {
   // 막아버린다(실기기로 재현됨 — 콜드 스타트 후 포그라운드 폴링이 아예 시작을 못 함). 최초
   // 호출은 애초에 낡은 타이머가 만들어낼 수 없으므로(막 생성된 러너라 pollTimer 자체가 없음)
   // 건너뛰어도 이 체크가 막으려는 시나리오와 무관해 안전하다.
+  // 후보 알림 카드(RouteCandidatesSheet) 탭 직후 override 저장에 바로 이어 호출 — 다음 자연
+  // 폴링/지오펜스 트리거까지 기다리지 않고 즉시 새 선택을 서버에 반영한다. skipActiveCheck=true —
+  // 유저가 명시적으로 요청한 1회성 호출이라 "낡은 타이머" 방어선(poll() 상단 주석 참고)이 막으려는
+  // 시나리오와 무관하며, DEPARTING/NEARDEST처럼 지오펜스 전용 구간으로 넘어간 뒤에도 동작해야 한다.
+  forcePoll(): Promise<void> {
+    return this.poll(true);
+  }
+
   private async poll(skipActiveCheck = false): Promise<void> {
     const idForLog = this.target?.journeyId ?? `apt${this.target?.appointmentId}`;
     dlog('FOREGROUND', `[포그라운드] poll() 진입 — id:${idForLog} skipActiveCheck:${skipActiveCheck} AppState:${AppState.currentState} polling:${this.polling} status:${this.status}`);
@@ -406,7 +415,10 @@ class AlarmRunner {
       // 해결한 검증된 경로라 — 포그라운드 경로도 여기에 통일해서 같은 보호를 받게 한다.
       const res = await patchLocation(`/api/journeys/${this.target.journeyId}/location`, token, lat, lng);
       if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 data 없음 — journeyId:${this.target.journeyId}`); return; }
-      const { journey_status, preparation_time, interval, which_station, departure_alarm_time } = res.data;
+      const { journey_status, preparation_time, interval, which_station, departure_alarm_time, candidates, effective_priority_type, no_candidates_reason } = res.data;
+      // SUBWAY 성공 시에만 candidates가 옴 — store가 화면과 무관하게 최신값을 들고 있어서
+      // 다른 화면을 다녀와도 최신 후보가 보인다.
+      useRouteCandidatesStore.getState().setCandidates(`j_${this.target.journeyId}`, candidates, effective_priority_type, no_candidates_reason);
       dlog('FOREGROUND', `[포그라운드] /location 응답 — journeyId:${this.target.journeyId} status:${journey_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time}`);
       // 지금 떠 있는 알람 목록 화면이 있으면(생성 직후 화면 등) 재조회 없이 즉시 반영하게 알림
       emitAlarmLocationUpdate({ journeyId: this.target.journeyId, status: journey_status, departureAlarmTime: departure_alarm_time });
@@ -504,8 +516,10 @@ class AlarmRunner {
       // 2026-08-14(재검토 발견): pollPersonal과 동일 — fetch 기반 대신 네이티브 레벨 타임아웃을
       // 쓰는 patchLocation()으로 통일(위 pollPersonal의 상세 주석 참고).
       const res = await patchLocation(`/api/appointments/${this.target.appointmentId}/participants/location`, token, lat, lng);
-      if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 data 없음 — appointmentId:${this.target.appointmentId}`); return; }
-      const { participant_status, appointment_status, estimated_arrival, preparation_time, interval, which_station, departure_alarm_time } = res.data;
+      if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 데이터 없음 — appointmentId:${this.target.appointmentId}`); return; }
+      const { participant_status, appointment_status, estimated_arrival, preparation_time, interval, which_station, departure_alarm_time, candidates, effective_priority_type, no_candidates_reason } = res.data;
+      // 개인/귀가와 동일하게 그룹도 store에 갱신한다(pollPersonal 참고).
+      useRouteCandidatesStore.getState().setCandidates(`a_${this.target.appointmentId}`, candidates, effective_priority_type, no_candidates_reason);
       dlog('FOREGROUND', `[포그라운드] /location 응답 — appointmentId:${this.target.appointmentId} participantStatus:${participant_status} appointmentStatus:${appointment_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time}`);
       useAppointmentStatusStore.getState().setStatus(this.target.appointmentId, appointment_status);
       // 지금 떠 있는 알람 목록 화면이 있으면(생성 직후 화면 등) 재조회 없이 즉시 반영하게 알림
@@ -580,6 +594,10 @@ class AlarmRunner {
         this.status = newStatus;
         this.poll();
       }
+      // lastPreparationTime/lastWhichStation도 같이 갱신 — 후보 알림 카드 탭(applyPrioritySelection)이
+      // 재폴링 없이 이 값을 재사용해 즉시 단계별 알람을 재등록할 수 있어야 한다.
+      this.lastPreparationTime = preparationTime;
+      this.lastWhichStation = whichStation;
       if (departureAlarmTime) {
         this.lastDepartureAlarmTime = departureAlarmTime;
         await this.syncStages(preparationTime, whichStation, departureAlarmTime);
@@ -625,6 +643,9 @@ class AlarmRunner {
         this.cancelRemainingStages();
         const preserve = isRepeatingJourney(this.target?.repeatDays);
         dlog('FOREGROUND', `[alarmService] ARRIVED → 폴링 종료 — journeyId:${this.target?.journeyId} repeatDays:${this.target?.repeatDays ?? 0} 파킹:${preserve}`);
+        // 후보 알림 카드 override는 서버(Journey.priorityOverride)에 영속 저장되고 다음 회차
+        // 리셋도 서버(ReadyTransitionService)가 처리하므로, 프론트가 ARRIVED 시점에 별도로
+        // 지울 것이 없다. 경로 없음 확정은 DEPARTING으로 넘어가므로 ARRIVED는 항상 "진짜 도착"이다.
         this.stop(preserve);
       }
     }
@@ -862,6 +883,34 @@ class AlarmManager {
     return this.recentlyStoppedAt.has(k);
   }
 
+  pollNow(journeyId: number): void {
+    const k = this.key(journeyId, undefined);
+    const runner = this.runners.get(k);
+    if (runner) {
+      dlog('FOREGROUND', `[AlarmManager.pollNow] 즉시 재폴링 — key:${k}`);
+      runner.forcePoll().catch(() => {});
+    } else {
+      dlog('FOREGROUND', `[AlarmManager.pollNow] 러너 없음 — key:${k}(지오펜스 감시 구간 종료 또는 이미 정리됨)`);
+    }
+  }
+
+  // 후보 알림 카드 탭 → journeysApi.selectPriority()/appointmentsApi.selectParticipantPriority()
+  // 성공 직후 호출용(journeyId/appointmentId 중 하나만 넘기면 됨, this.key()와 동일한 관례).
+  // 서버 재계산(재폴링) 없이 이미 화면에 보여주고 있던 값으로 즉시 단계별 알람을 재등록한다.
+  // 러너가 이미 없으면(예: ARRIVED로 종료됨) 조용히 no-op.
+  applyPrioritySelection(journeyId: number | undefined, appointmentId: number | undefined, departureAlarmTime: string, whichStation: string | null | undefined): void {
+    const k = this.key(journeyId, appointmentId);
+    const runner = this.runners.get(k);
+    if (!runner) {
+      dlog('FOREGROUND', `[AlarmManager.applyPrioritySelection] 러너 없음 — key:${k}`);
+      return;
+    }
+    runner.lastDepartureAlarmTime = departureAlarmTime;
+    if (whichStation !== undefined) runner.lastWhichStation = whichStation;
+    dlog('FOREGROUND', `[AlarmManager.applyPrioritySelection] 즉시 단계별 알람 재등록 — key:${k} departureAlarmTime:${departureAlarmTime}`);
+    runner.syncStages(runner.lastPreparationTime, runner.lastWhichStation, departureAlarmTime).catch(() => {});
+  }
+
   // 백그라운드 도착확인(notifications.ts)이 alarmService.stop()을 안 부르는 대신(헤드리스
   // 컨텍스트 안전성 때문, 해당 파일 주석 참고) — 프로세스가 살아있어서(스와이프만 한 경우 등)
   // 러너가 메모리에 좀비로 남을 수 있다. FGS/서버 상태는 이미 그쪽에서 별도로 정리했으므로,
@@ -909,6 +958,10 @@ class AlarmManager {
       r.stop();
     });
     this.runners.clear();
+    // 후보 카드 캐시(routeCandidatesStore)는 로그아웃 시 일부러 안 지운다 — 지우면 재로그인
+    // 직후 실제 재계산(500m 이동 등)이 일어나기 전까지 카드가 매번 확정적으로 비어보인다.
+    // 반면 안 지워서 생기는 문제(로컬 개발에서 ddl-auto=create로 journey_id가 재사용될 때
+    // 예전 캐시가 잠깐 겹쳐 보임)는 운영엔 없고 로컬에서만 드물게 생기는 가벼운 문제다.
     await clearActiveIds();
     // runners.forEach는 "지금 실행 중인" 러너만 정리한다 — 반복 여정이 ARRIVED로 파킹돼
     // runners에서 이미 빠진 상태였다면(버그45) 위 루프로는 안 닦인다. 로그아웃은 "전부 한 번에"

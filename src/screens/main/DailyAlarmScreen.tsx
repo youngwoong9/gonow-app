@@ -9,6 +9,7 @@ import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
 import AlarmTimeBlock from '@/src/components/common/AlarmTimeBlock';
 import { useCalendarStore } from '@/src/store/calendarStore';
+import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { Feather, FontAwesome5, FontAwesome6, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -87,13 +88,19 @@ interface Props {
   onHomeAdd: () => void;
   onHomeEdit: (journeyId: number, alarm: AlarmCard) => void;
   onArrivalPress: (appointmentId: number) => void;
+  // 후보 알림 카드(2026-09-02 착수) — 개인/귀가 카드 메인 영역을 탭하면 수정화면 대신 이걸
+  // 연다(수정은 카드 우측의 별도 연필 아이콘으로 이동).
+  onCandidatesPress: (journeyId: number, alarm: AlarmCard) => void;
+  // 그룹 전용 버전(2026-09-04 확장) — onArrivalPress(도착 대시보드)와는 별개 진입점이라
+  // appointmentId 기반으로 분리했다.
+  onGroupCandidatesPress: (appointmentId: number, alarm: AlarmCard) => void;
   // "다가오는 일정" 카드 탭 등 외부에서 특정 알람의 수정 화면으로 바로 이어서 열고 싶을 때
   // 사용 — 이 날짜의 알람 목록이 로드되면 해당 id를 찾아 카드 탭과 동일한 경로로 수정 시트를 연다.
   autoEditKind?: 'personal' | 'group' | 'home';
   autoEditId?: number;
 }
 
-export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGroupAdd, onGroupEdit, onHomeAdd, onHomeEdit, onArrivalPress, autoEditKind, autoEditId }: Props) {
+export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGroupAdd, onGroupEdit, onHomeAdd, onHomeEdit, onArrivalPress, onCandidatesPress, onGroupCandidatesPress, autoEditKind, autoEditId }: Props) {
   const router = useRouter();
   const { selectedDate, selectedMonth, setSelectedDate, alarmVersion, bumpAlarmVersion } = useCalendarStore();
   const today = new Date();
@@ -157,9 +164,12 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
   }, []);
 
   // "다가오는 일정" 카드 탭으로 진입한 경우, 이 날짜의 목록이 로드되면 해당 알람을 찾아 카드
-  // 탭과 동일한 경로로 수정 시트를 자동으로 연다. selectedDate가 아직 목표 날짜로 안 바뀐
+  // 탭과 동일한 경로로 시트를 자동으로 연다. selectedDate가 아직 목표 날짜로 안 바뀐
   // 시점(라우팅 직후)엔 못 찾는 게 정상이고, 그러면 아무 것도 안 하고 다음 로드를 기다린다
   // (setSelectedDate 반영 후 loadAlarms가 다시 돌면서 personal/group/home이 갱신되어 재시도됨).
+  // 개인/귀가는 후보 알림 카드(2026-09-02 착수)로 바뀌면서 카드 메인 탭과 동일하게
+  // onCandidatesPress로 연결(수정 화면 진입은 이제 카드 우측 연필 아이콘 전용) — MOVING이어도
+  // 후보 확인은 막을 이유가 없어 그 가드도 함께 뺐다. 그룹은 이번 범위 밖이라 그대로 유지.
   const consumedAutoEditRef = useRef(false);
   useEffect(() => {
     if (!autoEditKind || autoEditId == null || consumedAutoEditRef.current) return;
@@ -167,19 +177,19 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
       const alarm = personal.find((a) => a.journeyId === autoEditId);
       if (!alarm) return;
       consumedAutoEditRef.current = true;
-      if (alarm.myStatus !== 'MOVING') onPersonalEdit(autoEditId, alarm);
+      onCandidatesPress(autoEditId, alarm);
     } else if (autoEditKind === 'home') {
       const alarm = home.find((a) => a.journeyId === autoEditId);
       if (!alarm) return;
       consumedAutoEditRef.current = true;
-      if (alarm.myStatus !== 'MOVING') onHomeEdit(autoEditId, alarm);
+      onCandidatesPress(autoEditId, alarm);
     } else if (autoEditKind === 'group') {
       const alarm = group.find((a) => a.appointmentId === autoEditId);
       if (!alarm) return;
       consumedAutoEditRef.current = true;
       if (alarm.appointmentStatus === 'WAITING') onGroupEdit(autoEditId, alarm);
     }
-  }, [autoEditKind, autoEditId, personal, home, group, onPersonalEdit, onHomeEdit, onGroupEdit]);
+  }, [autoEditKind, autoEditId, personal, home, group, onCandidatesPress, onGroupEdit]);
 
   // alarmType은 isLastMode(막차 모드 여부)로 유추하면 안 된다 — HOME 여정도 데드라인 모드
   // (is_last_mode=false)면 PERSONAL로 잘못 판정된다. 호출부가 이미 personal/home 중 어느
@@ -262,22 +272,21 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
                 await journeysApi.deleteJourney(alarm.journeyId);
                 // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
                 alarmService.stop(alarm.journeyId);
+                // 알람 수정 화면들은 이미 후보 카드 캐시를 지우는데 삭제는 빠져있었다(2026-09-04
+                // 발견) — 없어진 여정의 캐시가 계속 남아있을 이유가 없음.
+                useRouteCandidatesStore.getState().clear(`j_${alarm.journeyId}`).catch(() => {});
               } catch { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
               setPersonal(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
             }}>
               <TouchableOpacity style={styles.alarmCard} activeOpacity={0.7}
                 onPress={() => {
-                  if (alarm.myStatus === 'MOVING') {
-                    Platform.OS === 'android'
-                      ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
-                      : Alert.alert('', '이동 중에는 수정할 수 없어요.');
-                    return;
-                  }
-                  alarm.journeyId && onPersonalEdit(alarm.journeyId, alarm);
+                  // 후보 알림 카드(2026-09-02 착수) — 메인 영역 탭은 이제 수정이 아니라 경로
+                  // 후보 확인. 수정은 우측 연필 아이콘으로 이동(아래 editBtn).
+                  alarm.journeyId && onCandidatesPress(alarm.journeyId, alarm);
                 }}>
                 <View style={[styles.typeChip, { backgroundColor: '#EAF3FF' }, (selectedDate < todayStr || (alarm.myStatus === 'ARRIVED' && selectedDate === todayStr)) && { opacity: 0.45 }]}>
-                  <Feather name="map-pin" size={17} color="#0A84FF" />
+                  <Feather name="user" size={17} color="#0A84FF" />
                 </View>
                 <View style={[styles.alarmInfo, (selectedDate < todayStr || (alarm.myStatus === 'ARRIVED' && selectedDate === todayStr)) && { opacity: 0.45 }]}>
                   <Text style={styles.alarmPlace} numberOfLines={1}>{alarm.place}</Text>
@@ -301,6 +310,20 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
                   />
                 </View>
                 <View style={styles.cardRight}>
+                  <TouchableOpacity
+                    style={styles.editBtn}
+                    onPress={() => {
+                      if (alarm.myStatus === 'MOVING') {
+                        Platform.OS === 'android'
+                          ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
+                          : Alert.alert('', '이동 중에는 수정할 수 없어요.');
+                        return;
+                      }
+                      alarm.journeyId && onPersonalEdit(alarm.journeyId, alarm);
+                    }}
+                  >
+                    <Feather name="edit-2" size={13} color="#4A90D9" />
+                  </TouchableOpacity>
                   <TouchableOpacity
                     style={[styles.navigateBtn, !canNavigate(alarm) && styles.navigateBtnDisabled]}
                     onPress={() => handleNavigate(alarm)}
@@ -352,6 +375,8 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
                 }
                 // alarmService.stop()이 내부적으로 ACTIVE_APPOINTMENTS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
                 alarmService.stop(undefined, alarm.appointmentId);
+                // 개인/귀가와 동일 — 없어진 약속의 후보 카드 캐시가 계속 남아있을 이유가 없음(2026-09-04).
+                useRouteCandidatesStore.getState().clear(`a_${alarm.appointmentId}`).catch(() => {});
               } catch { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
               setGroup(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
@@ -360,13 +385,11 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
                 style={styles.alarmCard}
                 activeOpacity={0.7}
                 onPress={() => {
-                  if (isGroupActive) {
-                    Platform.OS === 'android'
-                      ? ToastAndroid.show('약속이 진행 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
-                      : Alert.alert('', '약속이 진행 중에는 수정할 수 없어요.');
-                    return;
-                  }
-                  alarm.appointmentId && onGroupEdit(alarm.appointmentId, alarm);
+                  // 후보 알림 카드(2026-09-04) — 개인/귀가와 동일하게 메인 영역 탭은 경로 후보
+                  // 확인으로 바뀐다(수정은 우측 연필 아이콘으로 이동). 진행 중이어도 조회 자체는
+                  // 막을 이유가 없으므로(RouteCandidatesSheet가 상태 기반으로 자체 read-only
+                  // 처리함) isGroupActive 가드는 editBtn 쪽으로만 옮긴다.
+                  alarm.appointmentId && onGroupCandidatesPress(alarm.appointmentId, alarm);
                 }}>
                 <View style={[styles.typeChip, { backgroundColor: '#FFF3E5' }, isGroupActive && { opacity: 0.45 }]}>
                   <Feather name="users" size={17} color="#FF9F0A" />
@@ -388,6 +411,20 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
                   />
                 </View>
                 <View style={styles.cardRight}>
+                  <TouchableOpacity
+                    style={styles.editBtn}
+                    onPress={() => {
+                      if (isGroupActive) {
+                        Platform.OS === 'android'
+                          ? ToastAndroid.show('약속이 진행 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
+                          : Alert.alert('', '약속이 진행 중에는 수정할 수 없어요.');
+                        return;
+                      }
+                      alarm.appointmentId && onGroupEdit(alarm.appointmentId, alarm);
+                    }}
+                  >
+                    <Feather name="edit-2" size={13} color="#4A90D9" />
+                  </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => { if (alarm.appointmentId) { onArrivalPress(alarm.appointmentId); } }}
                     disabled={!isGroupActive}
@@ -432,19 +469,18 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
                 await journeysApi.deleteJourney(alarm.journeyId);
                 // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
                 alarmService.stop(alarm.journeyId);
+                // 알람 수정 화면들은 이미 후보 카드 캐시를 지우는데 삭제는 빠져있었다(2026-09-04
+                // 발견) — 없어진 여정의 캐시가 계속 남아있을 이유가 없음.
+                useRouteCandidatesStore.getState().clear(`j_${alarm.journeyId}`).catch(() => {});
               } catch { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
               setHome(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
             }}>
               <TouchableOpacity style={styles.alarmCard} activeOpacity={0.7}
                 onPress={() => {
-                  if (alarm.myStatus === 'MOVING') {
-                    Platform.OS === 'android'
-                      ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
-                      : Alert.alert('', '이동 중에는 수정할 수 없어요.');
-                    return;
-                  }
-                  alarm.journeyId && onHomeEdit(alarm.journeyId, alarm);
+                  // 후보 알림 카드(2026-09-02 착수) — 개인 섹션과 동일하게 메인 탭은 경로
+                  // 후보 확인, 수정은 우측 연필 아이콘으로 이동.
+                  alarm.journeyId && onCandidatesPress(alarm.journeyId, alarm);
                 }}>
                 <View style={[styles.typeChip, { backgroundColor: '#EAF9EE' }, (selectedDate < todayStr || (alarm.myStatus === 'ARRIVED' && selectedDate === todayStr)) && { opacity: 0.45 }]}>
                   <Feather name="navigation" size={17} color="#30D158" />
@@ -474,6 +510,20 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
                   />
                 </View>
                 <View style={styles.cardRight}>
+                  <TouchableOpacity
+                    style={styles.editBtn}
+                    onPress={() => {
+                      if (alarm.myStatus === 'MOVING') {
+                        Platform.OS === 'android'
+                          ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
+                          : Alert.alert('', '이동 중에는 수정할 수 없어요.');
+                        return;
+                      }
+                      alarm.journeyId && onHomeEdit(alarm.journeyId, alarm);
+                    }}
+                  >
+                    <Feather name="edit-2" size={13} color="#4A90D9" />
+                  </TouchableOpacity>
                   <TouchableOpacity
                     style={[styles.navigateBtn, !canNavigate(alarm) && styles.navigateBtnDisabled]}
                     onPress={() => handleNavigate(alarm)}
@@ -602,5 +652,15 @@ const styles = StyleSheet.create({
   },
   navigateBtnDisabled: {
     backgroundColor: '#EEEEEE',
+  },
+  // 후보 알림 카드(2026-09-02 착수) — 카드 메인 탭이 수정 대신 경로 후보 확인으로 바뀌면서
+  // 수정 진입점을 별도 아이콘으로 분리한 것.
+  editBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#EAF2FB',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

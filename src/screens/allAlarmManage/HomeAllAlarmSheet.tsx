@@ -6,6 +6,8 @@ import AlarmTimeBlock from '@/src/components/common/AlarmTimeBlock';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { createJourneysApi, ensureFutureDateTime, getRepeatLabel, HomeJourneyPayload, JourneyDetail, maskToRepeatDays, nextOccurrenceDate, repeatDaysToMask, targetTimeToAmpmHourMinute, toTargetTime } from '@/src/api/journeys';
 import { alarmService } from '@/src/services/alarmService';
+import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
+import RouteCandidatesSheet from '@/src/screens/alarmManage/RouteCandidatesSheet';
 import { extractApiErrorMessage } from '@/src/utils/notifications';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
 import { toTransportMode, canNavigateAlarm, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
@@ -153,6 +155,9 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
   const [editAlarm, setEditAlarm] = useState<HomeAlarm>(DEFAULT_ALARM);
   const [tempPlace, setTempPlace] = useState<SearchResult | null>(null);
   const [saving, setSaving] = useState(false);
+  // 후보 알림 카드(2026-09-04) — DailyAlarmScreen과 동일한 패턴을 여기(타입별 전체 목록
+  // 시트)에도 적용. 이 화면은 이번 세션 초반엔 빠져있었던 곳이라 뒤늦게 추가.
+  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId: number; destination: string; myStatus?: string } | null>(null);
   const isEditMode = !!editAlarm.id;
 
   useEffect(() => { loadPlaces().catch(() => {}); }, [loadPlaces]);
@@ -314,6 +319,10 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
 
       if (isEditMode && editAlarm.journeyId) {
         const res = await journeysApi.updateHome(editAlarm.journeyId, payload);
+        // priority_override는 이제 서버(Journey 엔티티)가 수정 시점에 직접 리셋한다
+        // (JourneyService.updateHomeJourney 참고) — 프론트가 따로 지울 것 없음. 캐시된
+        // 후보 카드는 예전 시각 기준이라 그대로 남아있으면 혼란을 주므로 이건 계속 비운다.
+        useRouteCandidatesStore.getState().clear(`j_${editAlarm.journeyId}`).catch(() => {});
         if (res.data.journey_status === 'READY') {
           alarmService.start({ alarmType: 'home', destination: editAlarm.home_name, journeyId: editAlarm.journeyId, destLat: editAlarm.home_lat, destLng: editAlarm.home_lng, transportMode: toTransportMode(editAlarm.transport === 'car'), isLastMode: editAlarm.mode === 'lastTrain', repeatDays: payload.repeat_days });
         } else if (res.data.journey_status === 'SCHEDULED') {
@@ -419,6 +428,7 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
   };
 
   return (
+    <>
     <BottomSheet ref={bottomSheetRef} index={0} snapPoints={snapPoints} onChange={handleSheetChange}
       onClose={onClose} enablePanDownToClose enableDynamicSizing={false}
       handleIndicatorStyle={styles.indicator} backgroundStyle={styles.background}>
@@ -466,13 +476,9 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
                 bumpAlarmVersion();
               }}>
                 <TouchableOpacity style={styles.alarmCard} onPress={() => {
-                    if (alarm.isActive) {
-                      Platform.OS === 'android'
-                        ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
-                        : Alert.alert('', '이동 중에는 수정할 수 없어요.');
-                      return;
-                    }
-                    openEdit(alarm);
+                    // 후보 알림 카드(2026-09-04) — DailyAlarmScreen과 동일하게 메인 영역
+                    // 탭은 수정 대신 경로 후보 확인. 수정은 우측 연필 아이콘으로 이동.
+                    alarm.journeyId && setCandidatesSheet({ journeyId: alarm.journeyId, destination: alarm.home_name, myStatus: alarm.myStatus });
                   }} activeOpacity={0.7}>
                   <View style={[styles.typeChip, dimmed && { opacity: 0.45 }]}>
                     <Feather name="navigation" size={17} color="#30D158" />
@@ -494,6 +500,20 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
                     />
                   </View>
                   <View style={styles.cardRight}>
+                    <TouchableOpacity
+                      style={styles.editBtn}
+                      onPress={() => {
+                        if (alarm.isActive) {
+                          Platform.OS === 'android'
+                            ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
+                            : Alert.alert('', '이동 중에는 수정할 수 없어요.');
+                          return;
+                        }
+                        openEdit(alarm);
+                      }}
+                    >
+                      <Feather name="edit-2" size={13} color="#4A90D9" />
+                    </TouchableOpacity>
                     <TouchableOpacity
                       style={[styles.navigateBtn, !canNavigate(alarm) && styles.navigateBtnDisabled]}
                       onPress={() => handleNavigate(alarm)}
@@ -655,6 +675,15 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
         </>
       )}
     </BottomSheet>
+    {candidatesSheet && (
+      <RouteCandidatesSheet
+        onClose={() => setCandidatesSheet(null)}
+        journeyId={candidatesSheet.journeyId}
+        destination={candidatesSheet.destination}
+        myStatus={candidatesSheet.myStatus}
+      />
+    )}
+    </>
   );
 }
 
@@ -683,6 +712,9 @@ const styles = StyleSheet.create({
   typeChip: { width: 40, height: 40, borderRadius: 14, backgroundColor: '#EAF9EE', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   alarmInfo: { flex: 1, marginRight: 8, justifyContent: 'center' },
   cardRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // 후보 알림 카드(2026-09-04) — 카드 메인 탭이 수정 대신 경로 후보 확인으로 바뀌면서
+  // 수정 진입점을 별도 아이콘으로 분리(DailyAlarmScreen과 동일 스타일).
+  editBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#EAF2FB', alignItems: 'center', justifyContent: 'center' },
   navigateBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#EAF2FB', alignItems: 'center', justifyContent: 'center' },
   navigateBtnDisabled: { backgroundColor: '#EEEEEE' },
   alarmDate: { fontSize: 11, fontWeight: '500', color: '#FF453A', marginBottom: 3 },
