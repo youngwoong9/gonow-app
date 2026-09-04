@@ -2,6 +2,21 @@
 
 프론트가 어느 백엔드(로컬 스프링 vs EC2 프로덕션)를 바라볼지는 **딱 하나의 환경변수**로 결정됩니다.
 
+## cloudflared 터널 쓰는 경우 — `npm run *:local` (권장)
+
+값을 매번 직접 타이핑하면 사람이 잘못된 값(localhost, 오래된 LAN IP 등)을 넘겨서 로컬 서버
+연동이 조용히 깨지는 사고가 실제로 발생했다(2026-09-02, USB 재연결 문제인 줄 알고 한참
+헤맸는데 원인은 Metro를 잘못된 값으로 띄운 것이었음). `scripts/with-local-tunnel.js`가
+`~/.cloudflared/config.yml`의 ingress hostname을 그대로 읽어와 자동으로 세팅해준다 — USB
+연결/와이파이 상태와 무관하게 항상 같은 값이 들어간다.
+
+```bash
+npm run start:local      # expo start를 터널 주소로
+npm run android:local    # expo run:android를 터널 주소로
+```
+
+## 값을 직접 넘기는 경우 (LAN IP 등, 위 스크립트가 안 맞을 때)
+
 ```bash
 # 로컬 스프링을 바라보게 하려면 파라미터를 넘긴다
 EXPO_PUBLIC_API_BASE_URL=<로컬 주소> npx expo start
@@ -18,7 +33,10 @@ npm run android:install
 ```
 
 관련 코드: `src/api/client.ts`, `src/tasks/backgroundLocationTask.ts`가 각각
-`process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://gonow-api.uk'` 로 값을 결정한다.
+`process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://gonow-api.uk'` 로 값을 결정한다. 이 값은
+해당 프로세스(Metro든 빌드든)가 시작되는 그 순간에 한 번 고정되고, 프로세스가 살아있는 동안
+(혹은 빌드 산출물이 존재하는 동안) 계속 유지된다 — 나중에 값을 바꾸고 싶으면 새로 시작/재빌드
+해야 하며, `.ts` 코드 쪽을 고쳐서 해결할 수 있는 문제가 아니다.
 
 **`<로컬 주소>` 값은 이 문서를 포함해 어떤 git 추적 파일에도 실제 값을 적지 않는다** — 이 저장소는
 Public이라, 로컬 IP든 터널 주소든 커밋되는 순간 노출된다. 필요할 때마다 아래 방법으로 직접 확인해서 쓴다.
