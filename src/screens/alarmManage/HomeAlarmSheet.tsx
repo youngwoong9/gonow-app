@@ -5,6 +5,7 @@ import { alarmService } from '@/src/services/alarmService';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { extractApiErrorMessage } from '@/src/utils/notifications';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
+import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { usePlaces } from '@/src/hooks/usePlaces';
 import { useCalendarStore } from '@/src/store/calendarStore';
@@ -417,7 +418,7 @@ export default function HomeAlarmSheet({ onClose, initialMode, editJourneyId, in
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldGroupLabel}>귀가지</Text>
               <TouchableOpacity style={styles.fieldRow} onPress={openHomePlace} activeOpacity={0.7}>
-                <Feather name="map-pin" size={17} color="#30D158" />
+                <Feather name="map-pin" size={17} color={ALARM_TYPE_META.home.color} />
                 <Text style={styles.fieldValue}>{editAlarm.home_name || '귀가지 선택'}</Text>
                 <Feather name="chevron-right" size={16} color="#B0B0B4" />
               </TouchableOpacity>
@@ -511,7 +512,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 16, fontWeight: '600', color: '#1A1A1A' },
   saveBtn: {
     width: 36, height: 36, borderRadius: 18,
-    backgroundColor: '#30D158',
+    backgroundColor: ALARM_TYPE_META.home.color,
     alignItems: 'center', justifyContent: 'center',
   },
   content: { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 },

@@ -1,26 +1,25 @@
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { createAppointmentsApi } from '@/src/api/appointments';
 import { createJourneysApi, getRepeatLabel, maskToRepeatDays, targetTimeToAmpmHourMinute } from '@/src/api/journeys';
+import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { createMembersApi } from '@/src/api/members';
 import { alarmService } from '@/src/services/alarmService';
 import { subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import { toTransportMode, canNavigateAlarm, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
 import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
-import AlarmTimeBlock from '@/src/components/common/AlarmTimeBlock';
+import AlarmListCard from '@/src/components/common/AlarmListCard';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
-import { Feather, FontAwesome5, FontAwesome6, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   InteractionManager,
   Platform,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   ToastAndroid,
   TouchableOpacity,
@@ -261,8 +260,8 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>개인</Text>
-            <TouchableOpacity style={[styles.sectionAddBtn, { backgroundColor: '#EAF3FF' }]} onPress={onPersonalAdd}>
-              <Feather name="plus" size={18} color="#0A84FF" />
+            <TouchableOpacity style={[styles.sectionAddBtn, { backgroundColor: ALARM_TYPE_META.personal.bg }]} onPress={onPersonalAdd}>
+              <Feather name="plus" size={18} color={ALARM_TYPE_META.personal.color} />
             </TouchableOpacity>
           </View>
           {personal.map((alarm) => (
@@ -279,68 +278,46 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
               setPersonal(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
             }}>
-              <TouchableOpacity style={styles.alarmCard} activeOpacity={0.7}
+              <AlarmListCard
+                type="personal"
+                place={alarm.place}
+                dimmed={selectedDate < todayStr || (alarm.myStatus === 'ARRIVED' && selectedDate === todayStr)}
+                display={getAlarmTimeDisplay({
+                  targetAmpm: alarm.ampm,
+                  targetHour: alarm.time.split(':')[0],
+                  targetMinute: alarm.time.split(':')[1],
+                  departureAlarmTime: alarm.departureAlarmTime,
+                  planDate: selectedDate,
+                  myStatus: alarm.myStatus,
+                })}
+                trailing={<>
+                  {alarm.transport === 'public'
+                    ? <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.personal.color} />
+                    : <FontAwesome5 name="car-side" size={13} color={ALARM_TYPE_META.personal.color} />}
+                  {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0)) !== '안함' && (
+                    <Text style={styles.repeatLabel}>· {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0))}</Text>
+                  )}
+                </>}
                 onPress={() => {
                   // 후보 알림 카드(2026-09-02 착수) — 메인 영역 탭은 이제 수정이 아니라 경로
-                  // 후보 확인. 수정은 우측 연필 아이콘으로 이동(아래 editBtn).
+                  // 후보 확인. 수정은 우측 연필 아이콘으로 이동(아래 onEditPress).
                   alarm.journeyId && onCandidatesPress(alarm.journeyId, alarm);
-                }}>
-                <View style={[styles.typeChip, { backgroundColor: '#EAF3FF' }, (selectedDate < todayStr || (alarm.myStatus === 'ARRIVED' && selectedDate === todayStr)) && { opacity: 0.45 }]}>
-                  <Feather name="user" size={17} color="#0A84FF" />
-                </View>
-                <View style={[styles.alarmInfo, (selectedDate < todayStr || (alarm.myStatus === 'ARRIVED' && selectedDate === todayStr)) && { opacity: 0.45 }]}>
-                  <Text style={styles.alarmPlace} numberOfLines={1}>{alarm.place}</Text>
-                  <AlarmTimeBlock
-                    display={getAlarmTimeDisplay({
-                      targetAmpm: alarm.ampm,
-                      targetHour: alarm.time.split(':')[0],
-                      targetMinute: alarm.time.split(':')[1],
-                      departureAlarmTime: alarm.departureAlarmTime,
-                      planDate: selectedDate,
-                      myStatus: alarm.myStatus,
-                    })}
-                    trailing={<>
-                      {alarm.transport === 'public'
-                        ? <MaterialCommunityIcons name="bus-side" size={15} color="#0A84FF" />
-                        : <FontAwesome5 name="car-side" size={13} color="#0A84FF" />}
-                      {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0)) !== '안함' && (
-                        <Text style={styles.repeatLabel}>· {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0))}</Text>
-                      )}
-                    </>}
-                  />
-                </View>
-                <View style={styles.cardRight}>
-                  <TouchableOpacity
-                    style={styles.editBtn}
-                    onPress={() => {
-                      if (alarm.myStatus === 'MOVING') {
-                        Platform.OS === 'android'
-                          ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
-                          : Alert.alert('', '이동 중에는 수정할 수 없어요.');
-                        return;
-                      }
-                      alarm.journeyId && onPersonalEdit(alarm.journeyId, alarm);
-                    }}
-                  >
-                    <Feather name="edit-2" size={13} color="#4A90D9" />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.navigateBtn, !canNavigate(alarm) && styles.navigateBtnDisabled]}
-                    onPress={() => handleNavigate(alarm)}
-                    disabled={!canNavigate(alarm) || navigatingId === alarm.id}
-                  >
-                    {navigatingId === alarm.id
-                      ? <ActivityIndicator size="small" color="#4A90D9" />
-                      : <Feather name="map" size={14} color={canNavigate(alarm) ? '#4A90D9' : '#CCCCCC'} />}
-                  </TouchableOpacity>
-                  <Switch
-                    value={alarm.enabled}
-                    onValueChange={() => toggleAlarm(setPersonal, alarm, 'personal')}
-                    trackColor={{ false: '#E0E0E0', true: '#30D158' }}
-                    thumbColor="#FFFFFF"
-                  />
-                </View>
-              </TouchableOpacity>
+                }}
+                onEditPress={() => {
+                  if (alarm.myStatus === 'MOVING') {
+                    Platform.OS === 'android'
+                      ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
+                      : Alert.alert('', '이동 중에는 수정할 수 없어요.');
+                    return;
+                  }
+                  alarm.journeyId && onPersonalEdit(alarm.journeyId, alarm);
+                }}
+                canNavigate={canNavigate(alarm)}
+                navigating={navigatingId === alarm.id}
+                onNavigatePress={() => handleNavigate(alarm)}
+                enabled={alarm.enabled}
+                onToggle={() => toggleAlarm(setPersonal, alarm, 'personal')}
+              />
             </SwipeableAlarmCard>
           ))}
         </View>
@@ -349,8 +326,8 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>그룹</Text>
-            <TouchableOpacity style={[styles.sectionAddBtn, { backgroundColor: '#FFF3E5' }]} onPress={onGroupAdd}>
-              <Feather name="plus" size={18} color="#FF9F0A" />
+            <TouchableOpacity style={[styles.sectionAddBtn, { backgroundColor: ALARM_TYPE_META.group.bg }]} onPress={onGroupAdd}>
+              <Feather name="plus" size={18} color={ALARM_TYPE_META.group.color} />
             </TouchableOpacity>
           </View>
           {group.map((alarm) => {
@@ -381,74 +358,45 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
               setGroup(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
             }} icon="trash">
-              <TouchableOpacity
-                style={styles.alarmCard}
-                activeOpacity={0.7}
+              <AlarmListCard
+                type="group"
+                place={alarm.place}
+                dimmed={isGroupActive}
+                display={getAlarmTimeDisplay({
+                  targetAmpm: alarm.ampm,
+                  targetHour: alarm.time.split(':')[0],
+                  targetMinute: alarm.time.split(':')[1],
+                  departureAlarmTime: alarm.departureAlarmTime,
+                  planDate: selectedDate,
+                  myStatus: alarm.myStatus,
+                })}
+                trailing={alarm.transport === 'public'
+                  ? <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.group.color} />
+                  : <FontAwesome5 name="car-side" size={13} color={ALARM_TYPE_META.group.color} />}
                 onPress={() => {
                   // 후보 알림 카드(2026-09-04) — 개인/귀가와 동일하게 메인 영역 탭은 경로 후보
                   // 확인으로 바뀐다(수정은 우측 연필 아이콘으로 이동). 진행 중이어도 조회 자체는
                   // 막을 이유가 없으므로(RouteCandidatesSheet가 상태 기반으로 자체 read-only
-                  // 처리함) isGroupActive 가드는 editBtn 쪽으로만 옮긴다.
+                  // 처리함) isGroupActive 가드는 onEditPress 쪽으로만 둔다.
                   alarm.appointmentId && onGroupCandidatesPress(alarm.appointmentId, alarm);
-                }}>
-                <View style={[styles.typeChip, { backgroundColor: '#FFF3E5' }, isGroupActive && { opacity: 0.45 }]}>
-                  <Feather name="users" size={17} color="#FF9F0A" />
-                </View>
-                <View style={[styles.alarmInfo, isGroupActive && { opacity: 0.45 }]}>
-                  <Text style={styles.alarmPlace} numberOfLines={1}>{alarm.place}</Text>
-                  <AlarmTimeBlock
-                    display={getAlarmTimeDisplay({
-                      targetAmpm: alarm.ampm,
-                      targetHour: alarm.time.split(':')[0],
-                      targetMinute: alarm.time.split(':')[1],
-                      departureAlarmTime: alarm.departureAlarmTime,
-                      planDate: selectedDate,
-                      myStatus: alarm.myStatus,
-                    })}
-                    trailing={alarm.transport === 'public'
-                      ? <MaterialCommunityIcons name="bus-side" size={15} color="#FF9F0A" />
-                      : <FontAwesome5 name="car-side" size={13} color="#FF9F0A" />}
-                  />
-                </View>
-                <View style={styles.cardRight}>
-                  <TouchableOpacity
-                    style={styles.editBtn}
-                    onPress={() => {
-                      if (isGroupActive) {
-                        Platform.OS === 'android'
-                          ? ToastAndroid.show('약속이 진행 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
-                          : Alert.alert('', '약속이 진행 중에는 수정할 수 없어요.');
-                        return;
-                      }
-                      alarm.appointmentId && onGroupEdit(alarm.appointmentId, alarm);
-                    }}
-                  >
-                    <Feather name="edit-2" size={13} color="#4A90D9" />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    onPress={() => { if (alarm.appointmentId) { onArrivalPress(alarm.appointmentId); } }}
-                    disabled={!isGroupActive}
-                    style={[styles.arrivalBtn, isGroupActive && styles.arrivalBtnActive]}
-                  >
-                    <FontAwesome6 name="person-walking" size={14} color={isGroupActive ? '#FFFFFF' : '#CCCCCC'} />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.navigateBtn, !canNavigate(alarm) && styles.navigateBtnDisabled]}
-                    onPress={() => handleNavigate(alarm)}
-                    disabled={!canNavigate(alarm) || navigatingId === alarm.id}
-                  >
-                    {navigatingId === alarm.id
-                      ? <ActivityIndicator size="small" color="#4A90D9" />
-                      : <Feather name="map" size={14} color={canNavigate(alarm) ? '#4A90D9' : '#CCCCCC'} />}
-                  </TouchableOpacity>
-                  <Switch
-                    value={alarm.enabled}
-                    onValueChange={() => toggleAlarm(setGroup, alarm)}
-                    trackColor={{ false: '#E0E0E0', true: '#30D158' }}
-                    thumbColor="#FFFFFF"
-                  />
-                </View>
-              </TouchableOpacity>
+                }}
+                onEditPress={() => {
+                  if (isGroupActive) {
+                    Platform.OS === 'android'
+                      ? ToastAndroid.show('약속이 진행 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
+                      : Alert.alert('', '약속이 진행 중에는 수정할 수 없어요.');
+                    return;
+                  }
+                  alarm.appointmentId && onGroupEdit(alarm.appointmentId, alarm);
+                }}
+                onArrivalPress={() => { if (alarm.appointmentId) { onArrivalPress(alarm.appointmentId); } }}
+                arrivalActive={isGroupActive}
+                canNavigate={canNavigate(alarm)}
+                navigating={navigatingId === alarm.id}
+                onNavigatePress={() => handleNavigate(alarm)}
+                enabled={alarm.enabled}
+                onToggle={() => toggleAlarm(setGroup, alarm)}
+              />
             </SwipeableAlarmCard>
             );
           })}
@@ -458,8 +406,8 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>귀가</Text>
-            <TouchableOpacity style={[styles.sectionAddBtn, { backgroundColor: '#EAF9EE' }]} onPress={onHomeAdd}>
-              <Feather name="plus" size={18} color="#30D158" />
+            <TouchableOpacity style={[styles.sectionAddBtn, { backgroundColor: ALARM_TYPE_META.home.bg }]} onPress={onHomeAdd}>
+              <Feather name="plus" size={18} color={ALARM_TYPE_META.home.color} />
             </TouchableOpacity>
           </View>
           {home.map((alarm) => (
@@ -476,71 +424,49 @@ export default function DailyAlarmScreen({ onPersonalAdd, onPersonalEdit, onGrou
               setHome(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
             }}>
-              <TouchableOpacity style={styles.alarmCard} activeOpacity={0.7}
+              <AlarmListCard
+                type="home"
+                place={alarm.place}
+                dimmed={selectedDate < todayStr || (alarm.myStatus === 'ARRIVED' && selectedDate === todayStr)}
+                display={getAlarmTimeDisplay({
+                  targetAmpm: alarm.ampm,
+                  targetHour: alarm.time.split(':')[0],
+                  targetMinute: alarm.time.split(':')[1],
+                  departureAlarmTime: alarm.departureAlarmTime,
+                  planDate: selectedDate,
+                  isLastMode: alarm.isLastMode,
+                  hasTargetTime: alarm.targetTimeKnown,
+                  isRepeating: !!alarm.repeatDays,
+                  myStatus: alarm.myStatus,
+                })}
+                trailing={<>
+                  {alarm.isLastMode || alarm.transport === 'public'
+                    ? <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.home.color} />
+                    : <FontAwesome5 name="car-side" size={13} color={ALARM_TYPE_META.home.color} />}
+                  {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0)) !== '안함' && (
+                    <Text style={styles.repeatLabel}>· {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0))}</Text>
+                  )}
+                </>}
                 onPress={() => {
                   // 후보 알림 카드(2026-09-02 착수) — 개인 섹션과 동일하게 메인 탭은 경로
                   // 후보 확인, 수정은 우측 연필 아이콘으로 이동.
                   alarm.journeyId && onCandidatesPress(alarm.journeyId, alarm);
-                }}>
-                <View style={[styles.typeChip, { backgroundColor: '#EAF9EE' }, (selectedDate < todayStr || (alarm.myStatus === 'ARRIVED' && selectedDate === todayStr)) && { opacity: 0.45 }]}>
-                  <Feather name="navigation" size={17} color="#30D158" />
-                </View>
-                <View style={[styles.alarmInfo, (selectedDate < todayStr || (alarm.myStatus === 'ARRIVED' && selectedDate === todayStr)) && { opacity: 0.45 }]}>
-                  <Text style={styles.alarmPlace} numberOfLines={1}>{alarm.place}</Text>
-                  <AlarmTimeBlock
-                    display={getAlarmTimeDisplay({
-                      targetAmpm: alarm.ampm,
-                      targetHour: alarm.time.split(':')[0],
-                      targetMinute: alarm.time.split(':')[1],
-                      departureAlarmTime: alarm.departureAlarmTime,
-                      planDate: selectedDate,
-                      isLastMode: alarm.isLastMode,
-                      hasTargetTime: alarm.targetTimeKnown,
-                      isRepeating: !!alarm.repeatDays,
-                      myStatus: alarm.myStatus,
-                    })}
-                    trailing={<>
-                      {alarm.isLastMode || alarm.transport === 'public'
-                        ? <MaterialCommunityIcons name="bus-side" size={15} color="#30D158" />
-                        : <FontAwesome5 name="car-side" size={13} color="#30D158" />}
-                      {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0)) !== '안함' && (
-                        <Text style={styles.repeatLabel}>· {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0))}</Text>
-                      )}
-                    </>}
-                  />
-                </View>
-                <View style={styles.cardRight}>
-                  <TouchableOpacity
-                    style={styles.editBtn}
-                    onPress={() => {
-                      if (alarm.myStatus === 'MOVING') {
-                        Platform.OS === 'android'
-                          ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
-                          : Alert.alert('', '이동 중에는 수정할 수 없어요.');
-                        return;
-                      }
-                      alarm.journeyId && onHomeEdit(alarm.journeyId, alarm);
-                    }}
-                  >
-                    <Feather name="edit-2" size={13} color="#4A90D9" />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.navigateBtn, !canNavigate(alarm) && styles.navigateBtnDisabled]}
-                    onPress={() => handleNavigate(alarm)}
-                    disabled={!canNavigate(alarm) || navigatingId === alarm.id}
-                  >
-                    {navigatingId === alarm.id
-                      ? <ActivityIndicator size="small" color="#4A90D9" />
-                      : <Feather name="map" size={14} color={canNavigate(alarm) ? '#4A90D9' : '#CCCCCC'} />}
-                  </TouchableOpacity>
-                  <Switch
-                    value={alarm.enabled}
-                    onValueChange={() => toggleAlarm(setHome, alarm, 'home')}
-                    trackColor={{ false: '#E0E0E0', true: '#30D158' }}
-                    thumbColor="#FFFFFF"
-                  />
-                </View>
-              </TouchableOpacity>
+                }}
+                onEditPress={() => {
+                  if (alarm.myStatus === 'MOVING') {
+                    Platform.OS === 'android'
+                      ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
+                      : Alert.alert('', '이동 중에는 수정할 수 없어요.');
+                    return;
+                  }
+                  alarm.journeyId && onHomeEdit(alarm.journeyId, alarm);
+                }}
+                canNavigate={canNavigate(alarm)}
+                navigating={navigatingId === alarm.id}
+                onNavigatePress={() => handleNavigate(alarm)}
+                enabled={alarm.enabled}
+                onToggle={() => toggleAlarm(setHome, alarm, 'home')}
+              />
             </SwipeableAlarmCard>
           ))}
         </View>
@@ -611,56 +537,5 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
 
-  alarmCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 14,
-    paddingHorizontal: 14,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    marginBottom: 10,
-    shadowColor: '#141413',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  typeChip: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  alarmInfo: { flex: 1, marginRight: 8, justifyContent: 'center' },
-  cardRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  alarmPlace: { fontSize: 16, fontWeight: '600', color: '#1A1A1A', marginBottom: 5 },
   repeatLabel: { fontSize: 12, color: '#888888' },
-  arrivalBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#E0E0E0',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  arrivalBtnActive: {
-    backgroundColor: '#92DEFE',
-  },
-  navigateBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#EAF2FB',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  navigateBtnDisabled: {
-    backgroundColor: '#EEEEEE',
-  },
-  // 후보 알림 카드(2026-09-02 착수) — 카드 메인 탭이 수정 대신 경로 후보 확인으로 바뀌면서
-  // 수정 진입점을 별도 아이콘으로 분리한 것.
-  editBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#EAF2FB',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
 });

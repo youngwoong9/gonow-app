@@ -4,6 +4,7 @@ import { createJourneysApi, ensureFutureDateTime, JourneyDetail, maskToRepeatDay
 import { alarmService } from '@/src/services/alarmService';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
+import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { usePlaces } from '@/src/hooks/usePlaces';
 import { useCalendarStore } from '@/src/store/calendarStore';
@@ -299,7 +300,7 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldGroupLabel}>어디로 가시나요?</Text>
               <TouchableOpacity style={styles.fieldRow} onPress={openPlace} activeOpacity={0.7}>
-                <Feather name="map-pin" size={17} color="#0A84FF" />
+                <Feather name="map-pin" size={17} color={ALARM_TYPE_META.personal.color} />
                 <Text style={styles.fieldValue} numberOfLines={1}>{editAlarm.dest_name || '목적지 선택'}</Text>
                 <Feather name="chevron-right" size={16} color="#B0B0B4" />
               </TouchableOpacity>
@@ -416,7 +417,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 16, fontWeight: '600', color: '#1A1A1A' },
   saveBtn: {
     width: 36, height: 36, borderRadius: 18,
-    backgroundColor: '#0A84FF', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: ALARM_TYPE_META.personal.color, alignItems: 'center', justifyContent: 'center',
   },
   content: { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
   pickerContainer: {

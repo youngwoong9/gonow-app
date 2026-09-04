@@ -1,4 +1,5 @@
 import { createAppointmentsApi, DashboardParticipant } from '@/src/api/appointments';
+import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -35,9 +36,9 @@ function formatTargetTime(isoString: string): string {
 
 function TransportBadge({ transport }: { transport: 'TRANSIT' | 'DRIVING' }) {
   if (transport === 'TRANSIT') {
-    return <MaterialCommunityIcons name="bus-side" size={20} color="#FF9F0A" />;
+    return <MaterialCommunityIcons name="bus-side" size={20} color={ALARM_TYPE_META.group.color} />;
   }
-  return <FontAwesome5 name="car-side" size={18} color="#FF9F0A" />;
+  return <FontAwesome5 name="car-side" size={18} color={ALARM_TYPE_META.group.color} />;
 }
 
 interface Props {
@@ -108,15 +109,15 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
           disabled={refreshing}
         >
           {refreshing
-            ? <ActivityIndicator size="small" color="#FF9F0A" />
-            : <Feather name="refresh-cw" size={18} color="#FF9F0A" />
+            ? <ActivityIndicator size="small" color={ALARM_TYPE_META.group.color} />
+            : <Feather name="refresh-cw" size={18} color={ALARM_TYPE_META.group.color} />
           }
         </TouchableOpacity>
       </View>
 
       {loading ? (
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#FF9F0A" />
+          <ActivityIndicator size="large" color={ALARM_TYPE_META.group.color} />
         </View>
       ) : (
         <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -191,7 +192,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16, paddingVertical: 14,
     marginBottom: 8, alignItems: 'center',
   },
-  memberCardMe: { borderWidth: 1.5, borderColor: '#FF9F0A' },
+  memberCardMe: { borderWidth: 1.5, borderColor: ALARM_TYPE_META.group.color },
   memberCardTop: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     width: '100%', marginBottom: 10,

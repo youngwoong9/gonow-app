@@ -2,7 +2,7 @@ import AddressSearchView, { SearchResult } from '@/src/components/common/Address
 import MiniCalendar from '@/src/components/common/MiniCalendar';
 import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
-import AlarmTimeBlock from '@/src/components/common/AlarmTimeBlock';
+import AlarmListCard from '@/src/components/common/AlarmListCard';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { createAppointmentsApi } from '@/src/api/appointments';
 import { alarmService } from '@/src/services/alarmService';
@@ -13,23 +13,22 @@ import { toTransportMode, canNavigateAlarm, handleNavigateAlarm } from '@/src/ut
 import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import { subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import { targetTimeToAmpmHourMinute } from '@/src/api/journeys';
+import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { createMembersApi } from '@/src/api/members';
 import { usePlaces } from '@/src/hooks/usePlaces';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useAppointmentStatusStore } from '@/src/store/appointmentStatusStore';
-import { Entypo, Feather, FontAwesome5, FontAwesome6, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Entypo, Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { Picker } from '@react-native-picker/picker';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ActivityIndicator,
   Alert,
   BackHandler,
   Platform,
   Share,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   ToastAndroid,
@@ -135,11 +134,11 @@ const DEFAULT_ALARM: GroupAlarm = {
   departureAlarmTime: null,
 };
 
-type ViewType = 'list' | 'edit' | 'place' | 'addChoice' | 'join' | 'date';
+type ViewType = 'list' | 'edit' | 'place' | 'join' | 'date';
 
 // 뒤로가기 시 각 view가 되돌아갈 상위 view — 각 헤더의 "‹" 버튼이 이미 정의해둔 관계와 동일.
 const GROUP_BACK_VIEW: Partial<Record<ViewType, ViewType>> = {
-  edit: 'list', addChoice: 'list', join: 'addChoice', place: 'edit', date: 'edit',
+  edit: 'list', join: 'list', place: 'edit', date: 'edit',
 };
 
 export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEditId }: Props) {
@@ -249,7 +248,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
     if (index === -1) onClose();
   }, [onClose]);
 
-  const openAdd = () => { setView('addChoice'); };
+  const openJoin = () => { setView('join'); };
   const openNewGroup = () => {
     setEditAlarm({ ...DEFAULT_ALARM, ...targetTimeToAmpmHourMinute(new Date().toISOString()), minute: '00' });
     setView('edit');
@@ -595,7 +594,9 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
               <Feather name="x" size={22} color="#1A1A1A" />
             </TouchableOpacity>
             <Text style={styles.title}>그룹</Text>
-            <View style={{ width: 36 }} />
+            <TouchableOpacity style={styles.inviteBtn} onPress={openJoin}>
+              <Feather name="user-plus" size={18} color="#FFFFFF" />
+            </TouchableOpacity>
           </View>
 
           <View style={styles.datePillContainer}>
@@ -641,68 +642,48 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                   }
                 } catch {}
               }}>
-                <TouchableOpacity style={styles.alarmCard} activeOpacity={0.7}
+                <AlarmListCard
+                  type="group"
+                  place={alarm.place}
+                  dateLabel={alarm.date ? formatCardDate(alarm.date) : undefined}
+                  dimmed={alarm.isArrivalActive}
+                  display={getAlarmTimeDisplay({
+                    targetAmpm: alarm.ampm,
+                    targetHour: alarm.hour,
+                    targetMinute: alarm.minute,
+                    departureAlarmTime: alarm.departureAlarmTime,
+                    planDate: alarm.date,
+                    myStatus: alarm.myStatus,
+                  })}
+                  trailing={alarm.transport === 'public'
+                    ? <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.group.color} />
+                    : <FontAwesome5 name="car-side" size={13} color={ALARM_TYPE_META.group.color} />}
                   onPress={() => {
                     // 후보 알림 카드(2026-09-04) — Personal/HomeAllAlarmSheet와 동일하게 메인
                     // 영역 탭은 경로 후보 확인, 수정은 우측 연필 아이콘으로 이동.
                     alarm.appointmentId && setCandidatesSheet({ appointmentId: alarm.appointmentId, destination: alarm.place, myStatus: alarm.myStatus });
-                  }}>
-                  <View style={[styles.typeChip, alarm.isArrivalActive && { opacity: 0.45 }]}>
-                    <Feather name="users" size={17} color="#FF9F0A" />
-                  </View>
-                  <View style={[styles.alarmInfo, alarm.isArrivalActive && { opacity: 0.45 }]}>
-                    {alarm.date ? <Text style={styles.alarmDate}>{formatCardDate(alarm.date)}</Text> : null}
-                    <Text style={styles.alarmPlace}>{alarm.place}</Text>
-                    <AlarmTimeBlock
-                      display={getAlarmTimeDisplay({
-                        targetAmpm: alarm.ampm,
-                        targetHour: alarm.hour,
-                        targetMinute: alarm.minute,
-                        departureAlarmTime: alarm.departureAlarmTime,
-                        planDate: alarm.date,
-                        myStatus: alarm.myStatus,
-                      })}
-                      trailing={alarm.transport === 'public'
-                        ? <MaterialCommunityIcons name="bus-side" size={15} color="#FF9F0A" />
-                        : <FontAwesome5 name="car-side" size={13} color="#FF9F0A" />}
-                    />
-                  </View>
-                  <View style={styles.cardRight}>
-                    <TouchableOpacity style={styles.editBtn} onPress={() => openEdit(alarm)}>
-                      <Feather name="edit-2" size={13} color="#4A90D9" />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.dashboardBtn, alarm.isArrivalActive && styles.dashboardBtnActive]}
-                      onPress={() => onArrivalPress?.(alarm)}
-                      disabled={!alarm.isArrivalActive}
-                    >
-                      <FontAwesome6
-                        name="person-walking"
-                        size={14}
-                        color={alarm.isArrivalActive ? '#FFFFFF' : '#CCCCCC'}
-                      />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.navigateBtn, !canNavigate(alarm) && styles.navigateBtnDisabled]}
-                      onPress={() => handleNavigate(alarm)}
-                      disabled={!canNavigate(alarm) || navigatingId === alarm.id}
-                    >
-                      {navigatingId === alarm.id
-                        ? <ActivityIndicator size="small" color="#4A90D9" />
-                        : <Feather name="map" size={14} color={canNavigate(alarm) ? '#4A90D9' : '#CCCCCC'} />}
-                    </TouchableOpacity>
-                    <Switch
-                      value={alarm.enabled}
-                      onValueChange={() => toggleAlarm(alarm.id)}
-                      trackColor={{ false: '#E0E0E0', true: '#30D158' }}
-                      thumbColor="#FFFFFF"
-                    />
-                  </View>
-                </TouchableOpacity>
+                  }}
+                  onEditPress={() => {
+                    if (alarm.isArrivalActive) {
+                      Platform.OS === 'android'
+                        ? ToastAndroid.show('약속이 진행 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
+                        : Alert.alert('', '약속이 진행 중에는 수정할 수 없어요.');
+                      return;
+                    }
+                    openEdit(alarm);
+                  }}
+                  onArrivalPress={() => onArrivalPress?.(alarm)}
+                  arrivalActive={alarm.isArrivalActive}
+                  canNavigate={canNavigate(alarm)}
+                  navigating={navigatingId === alarm.id}
+                  onNavigatePress={() => handleNavigate(alarm)}
+                  enabled={alarm.enabled}
+                  onToggle={() => toggleAlarm(alarm.id)}
+                />
               </SwipeableAlarmCard>
             ))}
           </BottomSheetScrollView>
-          <TouchableOpacity style={[styles.fab, { bottom: 24 + insets.bottom }]} onPress={openAdd} activeOpacity={0.85}>
+          <TouchableOpacity style={[styles.fab, { bottom: 24 + insets.bottom }]} onPress={openNewGroup} activeOpacity={0.85}>
             <Feather name="plus" size={24} color="#1A1A1A" />
           </TouchableOpacity>
         </View>
@@ -731,7 +712,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
               onPress={() => editAlarm.isCurrentUserHost !== false && setView('date')}
               activeOpacity={editAlarm.isCurrentUserHost !== false ? 0.7 : 1}
             >
-              <Feather name="calendar" size={17} color="#FF9F0A" />
+              <Feather name="calendar" size={17} color={ALARM_TYPE_META.group.color} />
               <Text style={styles.fieldValue}>{editAlarm.date ? formatDateLabel(editAlarm.date) : '날짜 선택'}</Text>
               {editAlarm.isCurrentUserHost !== false && <Feather name="chevron-right" size={16} color="#B0B0B4" />}
             </TouchableOpacity>
@@ -780,15 +761,15 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                       <View style={styles.memberLeft}>
                         <Text style={styles.memberName}>{member.name}</Text>
                         {member.isHost && (
-                          <MaterialCommunityIcons name="crown" size={14} color="#FF9F0A" style={{ marginLeft: 5 }} />
+                          <MaterialCommunityIcons name="crown" size={14} color={ALARM_TYPE_META.group.color} style={{ marginLeft: 5 }} />
                         )}
                       </View>
                       <View style={styles.memberRight}>
                         {member.transport === 'public' && (
-                          <MaterialCommunityIcons name="bus-side" size={20} color="#FF9F0A" />
+                          <MaterialCommunityIcons name="bus-side" size={20} color={ALARM_TYPE_META.group.color} />
                         )}
                         {member.transport === 'car' && (
-                          <FontAwesome5 name="car-side" size={18} color="#FF9F0A" />
+                          <FontAwesome5 name="car-side" size={18} color={ALARM_TYPE_META.group.color} />
                         )}
                         {editAlarm.isCurrentUserHost && !member.isHost && (
                           <TouchableOpacity onPress={() => handleKickMember(member)} style={{ marginLeft: 16 }}>
@@ -812,7 +793,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                 disabled={editAlarm.isCurrentUserHost === false}
                 activeOpacity={0.7}
               >
-                <Feather name="map-pin" size={17} color="#FF9F0A" />
+                <Feather name="map-pin" size={17} color={ALARM_TYPE_META.group.color} />
                 <Text style={styles.fieldValue} numberOfLines={1}>{editAlarm.place || '목적지 선택'}</Text>
                 {editAlarm.isCurrentUserHost !== false && <Feather name="chevron-right" size={16} color="#B0B0B4" />}
               </TouchableOpacity>
@@ -836,7 +817,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
               <View style={styles.fieldGroup}>
                 <Text style={styles.fieldGroupLabel}>초대코드</Text>
                 <View style={styles.fieldRow}>
-                  <Feather name="key" size={17} color="#FF9F0A" />
+                  <Feather name="key" size={17} color={ALARM_TYPE_META.group.color} />
                   <Text style={styles.fieldValue}>{editAlarm.inviteCode}</Text>
                   <TouchableOpacity onPress={shareInviteCode}>
                     <Feather name="share" size={17} color="#B0B0B4" />
@@ -864,48 +845,11 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
       )}
 
       {/* ── 추가 선택 화면 ── */}
-      {view === 'addChoice' && (
-        <>
-          <View style={styles.header}>
-            <TouchableOpacity style={styles.headerBtn} onPress={() => setView('list')}>
-              <Feather name="chevron-left" size={22} color="#1A1A1A" />
-            </TouchableOpacity>
-            <Text style={styles.title}>그룹 추가</Text>
-            <View style={{ width: 36 }} />
-          </View>
-          <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-            <View style={styles.choiceBox}>
-              <TouchableOpacity style={styles.choiceRow} onPress={openNewGroup}>
-                <View style={styles.choiceIcon}>
-                  <Feather name="plus-circle" size={22} color="#1A1A1A" />
-                </View>
-                <View style={styles.choiceInfo}>
-                  <Text style={styles.choiceTitle}>새 그룹 만들기</Text>
-                  <Text style={styles.choiceDesc}>새로운 그룹 알람을 만들어요</Text>
-                </View>
-                <Feather name="chevron-right" size={16} color="#AAAAAA" />
-              </TouchableOpacity>
-              <View style={styles.separator} />
-              <TouchableOpacity style={styles.choiceRow} onPress={() => setView('join')}>
-                <View style={styles.choiceIcon}>
-                  <Feather name="user-plus" size={22} color="#1A1A1A" />
-                </View>
-                <View style={styles.choiceInfo}>
-                  <Text style={styles.choiceTitle}>초대코드로 참여</Text>
-                  <Text style={styles.choiceDesc}>받은 초대코드로 그룹에 참여해요</Text>
-                </View>
-                <Feather name="chevron-right" size={16} color="#AAAAAA" />
-              </TouchableOpacity>
-            </View>
-          </BottomSheetScrollView>
-        </>
-      )}
-
       {/* ── 초대코드 참여 화면 ── */}
       {view === 'join' && (
         <>
           <View style={styles.header}>
-            <TouchableOpacity style={styles.headerBtn} onPress={() => setView('addChoice')}>
+            <TouchableOpacity style={styles.headerBtn} onPress={() => setView('list')}>
               <Feather name="chevron-left" size={22} color="#1A1A1A" />
             </TouchableOpacity>
             <Text style={styles.title}>초대코드로 참여</Text>
@@ -935,12 +879,12 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
             <View style={styles.optionBox}>
               <TouchableOpacity style={styles.optionRow} onPress={() => setJoinTransport('public')}>
                 <Text style={styles.optionLabel}>대중교통</Text>
-                {joinTransport === 'public' && <Feather name="check" size={18} color="#FF9F0A" />}
+                {joinTransport === 'public' && <Feather name="check" size={18} color={ALARM_TYPE_META.group.color} />}
               </TouchableOpacity>
               <View style={styles.separator} />
               <TouchableOpacity style={styles.optionRow} onPress={() => setJoinTransport('car')}>
                 <Text style={styles.optionLabel}>자가용</Text>
-                {joinTransport === 'car' && <Feather name="check" size={18} color="#FF9F0A" />}
+                {joinTransport === 'car' && <Feather name="check" size={18} color={ALARM_TYPE_META.group.color} />}
               </TouchableOpacity>
             </View>
           </BottomSheetScrollView>
@@ -1018,7 +962,11 @@ const styles = StyleSheet.create({
   title: { fontSize: 16, fontWeight: '600', color: '#1A1A1A' },
   saveBtn: {
     width: 36, height: 36, borderRadius: 18,
-    backgroundColor: '#FF9F0A', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: ALARM_TYPE_META.group.color, alignItems: 'center', justifyContent: 'center',
+  },
+  inviteBtn: {
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: ALARM_TYPE_META.group.color, alignItems: 'center', justifyContent: 'center',
   },
   fab: {
     position: 'absolute', right: 20, bottom: 24, width: 56, height: 56, borderRadius: 20,
@@ -1032,24 +980,6 @@ const styles = StyleSheet.create({
   },
   datePillText: { fontSize: 13, fontWeight: '500', color: '#FF453A' },
   content: { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
-  alarmCard: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingVertical: 14, paddingHorizontal: 14,
-    backgroundColor: '#FFFFFF', borderRadius: 18, marginBottom: 10,
-    shadowColor: '#141413', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2,
-  },
-  typeChip: { width: 40, height: 40, borderRadius: 14, backgroundColor: '#FFF3E5', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  alarmInfo: { flex: 1, marginRight: 8, justifyContent: 'center' },
-  alarmDate: { fontSize: 11, fontWeight: '500', color: '#FF453A', marginBottom: 3 },
-  alarmPlace: { fontSize: 16, fontWeight: '600', color: '#1A1A1A', marginBottom: 5 },
-  cardRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  // 후보 알림 카드(2026-09-04) — 카드 메인 탭이 수정 대신 경로 후보 확인으로 바뀌면서
-  // 수정 진입점을 별도 아이콘으로 분리(Personal/HomeAllAlarmSheet와 동일 스타일).
-  editBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#EAF2FB', alignItems: 'center', justifyContent: 'center' },
-  dashboardBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#E0E0E0', alignItems: 'center', justifyContent: 'center' },
-  dashboardBtnActive: { backgroundColor: '#92DEFE' },
-  navigateBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#EAF2FB', alignItems: 'center', justifyContent: 'center' },
-  navigateBtnDisabled: { backgroundColor: '#EEEEEE' },
   pickerContainer: {
     flexDirection: 'row',
     backgroundColor: '#F7F7F8', borderRadius: 14,
@@ -1089,13 +1019,6 @@ const styles = StyleSheet.create({
   },
   deleteButtonText: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
 
-
-  choiceBox: { backgroundColor: '#F5F5F5', borderRadius: 12, paddingHorizontal: 16 },
-  choiceRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 16, gap: 12 },
-  choiceIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#E8E8E8', alignItems: 'center', justifyContent: 'center' },
-  choiceInfo: { flex: 1 },
-  choiceTitle: { fontSize: 15, fontWeight: '600', color: '#1A1A1A' },
-  choiceDesc: { fontSize: 12, color: '#888888', marginTop: 2 },
   joinLabel: { fontSize: 13, fontWeight: '600', color: '#888888', marginBottom: 8 },
   inviteInputBox: { backgroundColor: '#F5F5F5', borderRadius: 12, paddingHorizontal: 16, height: 52, justifyContent: 'center', borderWidth: 1.5, borderColor: 'transparent' },
   inviteInputBoxError: { borderColor: '#FF453A' },

@@ -2,9 +2,10 @@ import AddressSearchView, { SearchResult } from '@/src/components/common/Address
 import MiniCalendar from '@/src/components/common/MiniCalendar';
 import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
-import AlarmTimeBlock from '@/src/components/common/AlarmTimeBlock';
+import AlarmListCard from '@/src/components/common/AlarmListCard';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { createJourneysApi, ensureFutureDateTime, getRepeatLabel, HomeJourneyPayload, JourneyDetail, maskToRepeatDays, nextOccurrenceDate, repeatDaysToMask, targetTimeToAmpmHourMinute, toTargetTime } from '@/src/api/journeys';
+import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { alarmService } from '@/src/services/alarmService';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import RouteCandidatesSheet from '@/src/screens/alarmManage/RouteCandidatesSheet';
@@ -19,7 +20,7 @@ import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icon
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { Picker } from '@react-native-picker/picker';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Platform, StyleSheet, Switch, Text, ToastAndroid, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Platform, StyleSheet, Text, ToastAndroid, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const journeysApi = createJourneysApi();
@@ -475,58 +476,41 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
                 setAlarms((prev) => prev.filter((a) => a.id !== alarm.id));
                 bumpAlarmVersion();
               }}>
-                <TouchableOpacity style={styles.alarmCard} onPress={() => {
+                <AlarmListCard
+                  type="home"
+                  place={alarm.home_name}
+                  dateLabel={alarm.date ? formatCardDate(alarm.date) : undefined}
+                  dimmed={dimmed}
+                  display={display}
+                  trailing={<>
+                    {alarm.mode === 'lastTrain' || alarm.transport === 'public'
+                      ? <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.home.color} />
+                      : <FontAwesome5 name="car-side" size={13} color={ALARM_TYPE_META.home.color} />
+                    }
+                    {getRepeatLabel(alarm.repeat) !== '안함' && (
+                      <Text style={styles.repeatLabel}>· {getRepeatLabel(alarm.repeat)}</Text>
+                    )}
+                  </>}
+                  onPress={() => {
                     // 후보 알림 카드(2026-09-04) — DailyAlarmScreen과 동일하게 메인 영역
                     // 탭은 수정 대신 경로 후보 확인. 수정은 우측 연필 아이콘으로 이동.
                     alarm.journeyId && setCandidatesSheet({ journeyId: alarm.journeyId, destination: alarm.home_name, myStatus: alarm.myStatus });
-                  }} activeOpacity={0.7}>
-                  <View style={[styles.typeChip, dimmed && { opacity: 0.45 }]}>
-                    <Feather name="navigation" size={17} color="#30D158" />
-                  </View>
-                  <View style={[styles.alarmInfo, dimmed && { opacity: 0.45 }]}>
-                    {alarm.date ? <Text style={styles.alarmDate}>{formatCardDate(alarm.date)}</Text> : null}
-                    <Text style={styles.alarmPlace} numberOfLines={1}>{alarm.home_name}</Text>
-                    <AlarmTimeBlock
-                      display={display}
-                      trailing={<>
-                        {alarm.mode === 'lastTrain' || alarm.transport === 'public'
-                          ? <MaterialCommunityIcons name="bus-side" size={15} color="#30D158" />
-                          : <FontAwesome5 name="car-side" size={13} color="#30D158" />
-                        }
-                        {getRepeatLabel(alarm.repeat) !== '안함' && (
-                          <Text style={styles.repeatLabel}>· {getRepeatLabel(alarm.repeat)}</Text>
-                        )}
-                      </>}
-                    />
-                  </View>
-                  <View style={styles.cardRight}>
-                    <TouchableOpacity
-                      style={styles.editBtn}
-                      onPress={() => {
-                        if (alarm.isActive) {
-                          Platform.OS === 'android'
-                            ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
-                            : Alert.alert('', '이동 중에는 수정할 수 없어요.');
-                          return;
-                        }
-                        openEdit(alarm);
-                      }}
-                    >
-                      <Feather name="edit-2" size={13} color="#4A90D9" />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.navigateBtn, !canNavigate(alarm) && styles.navigateBtnDisabled]}
-                      onPress={() => handleNavigate(alarm)}
-                      disabled={!canNavigate(alarm) || navigatingId === alarm.id}
-                    >
-                      {navigatingId === alarm.id
-                        ? <ActivityIndicator size="small" color="#4A90D9" />
-                        : <Feather name="map" size={14} color={canNavigate(alarm) ? '#4A90D9' : '#CCCCCC'} />}
-                    </TouchableOpacity>
-                    <Switch value={alarm.enabled} onValueChange={() => toggleAlarm(alarm)}
-                      trackColor={{ false: '#E0E0E0', true: '#30D158' }} thumbColor="#FFFFFF" />
-                  </View>
-                </TouchableOpacity>
+                  }}
+                  onEditPress={() => {
+                    if (alarm.isActive) {
+                      Platform.OS === 'android'
+                        ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
+                        : Alert.alert('', '이동 중에는 수정할 수 없어요.');
+                      return;
+                    }
+                    openEdit(alarm);
+                  }}
+                  canNavigate={canNavigate(alarm)}
+                  navigating={navigatingId === alarm.id}
+                  onNavigatePress={() => handleNavigate(alarm)}
+                  enabled={alarm.enabled}
+                  onToggle={() => toggleAlarm(alarm)}
+                />
               </SwipeableAlarmCard>
               );
             })}
@@ -562,7 +546,7 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
             </View>
 
             <TouchableOpacity style={styles.fieldRow} onPress={() => setView('date')} activeOpacity={0.7}>
-              <Feather name="calendar" size={17} color="#30D158" />
+              <Feather name="calendar" size={17} color={ALARM_TYPE_META.home.color} />
               <Text style={styles.fieldValue}>{editAlarm.date ? formatDateLabel(editAlarm.date) : '날짜 선택'}</Text>
               <Feather name="chevron-right" size={16} color="#B0B0B4" />
             </TouchableOpacity>
@@ -592,7 +576,7 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldGroupLabel}>귀가지</Text>
               <TouchableOpacity style={styles.fieldRow} onPress={openHomePlace} activeOpacity={0.7}>
-                <Feather name="map-pin" size={17} color="#30D158" />
+                <Feather name="map-pin" size={17} color={ALARM_TYPE_META.home.color} />
                 <Text style={styles.fieldValue}>{editAlarm.home_name || '귀가지 선택'}</Text>
                 <Feather name="chevron-right" size={16} color="#B0B0B4" />
               </TouchableOpacity>
@@ -698,27 +682,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFCE0C', alignItems: 'center', justifyContent: 'center',
     shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.2, shadowRadius: 6, elevation: 4,
   },
-  saveBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#30D158', alignItems: 'center', justifyContent: 'center' },
+  saveBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: ALARM_TYPE_META.home.color, alignItems: 'center', justifyContent: 'center' },
   datePillContainer: { alignItems: 'center', marginBottom: 12 },
   datePill: { backgroundColor: '#E8E8E8', borderRadius: 20, paddingHorizontal: 20, paddingVertical: 7 },
   datePillText: { fontSize: 13, fontWeight: '600', color: '#FF453A' },
   content: { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
-  alarmCard: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingVertical: 14, paddingHorizontal: 14, backgroundColor: '#FFFFFF', borderRadius: 18,
-    marginBottom: 10,
-    shadowColor: '#141413', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2,
-  },
-  typeChip: { width: 40, height: 40, borderRadius: 14, backgroundColor: '#EAF9EE', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  alarmInfo: { flex: 1, marginRight: 8, justifyContent: 'center' },
-  cardRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  // 후보 알림 카드(2026-09-04) — 카드 메인 탭이 수정 대신 경로 후보 확인으로 바뀌면서
-  // 수정 진입점을 별도 아이콘으로 분리(DailyAlarmScreen과 동일 스타일).
-  editBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#EAF2FB', alignItems: 'center', justifyContent: 'center' },
-  navigateBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#EAF2FB', alignItems: 'center', justifyContent: 'center' },
-  navigateBtnDisabled: { backgroundColor: '#EEEEEE' },
-  alarmDate: { fontSize: 11, fontWeight: '500', color: '#FF453A', marginBottom: 3 },
-  alarmPlace: { fontSize: 16, fontWeight: '600', color: '#1A1A1A', marginBottom: 5 },
   repeatLabel: { fontSize: 12, color: '#888888' },
   lastTrainInfo: { alignItems: 'center', paddingVertical: 24, backgroundColor: '#F7F7F8', borderRadius: 16, marginBottom: 16 },
   lastTrainBig: { fontSize: 36, fontWeight: '700', color: '#1A1A1A', marginBottom: 10 },

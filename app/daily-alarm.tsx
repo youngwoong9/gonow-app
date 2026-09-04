@@ -10,7 +10,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { BackHandler, Platform, View } from 'react-native';
 
 type PersonalHomeSheetState = { mode: 'add' | 'edit'; id?: number; alarm?: any } | null;
-type GroupSheetState = { mode: 'add' | 'create' | 'edit' | 'join'; id?: number; alarm?: any; inviteCode?: string } | null;
+type GroupSheetState = { mode: 'create' | 'edit' | 'join'; id?: number; alarm?: any; inviteCode?: string } | null;
 
 export default function DailyAlarmPage() {
   // "다가오는 일정" 카드 탭으로 진입한 경우(MainCalendarScreen) — 날짜별 리스트가 로드되면

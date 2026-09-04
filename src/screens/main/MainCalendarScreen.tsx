@@ -5,6 +5,7 @@ import PersonalAllAlarmSheet from '@/src/screens/allAlarmManage/PersonalAllAlarm
 import AlarmSettingsSheet from '@/src/screens/main/AlarmSettingsSheet';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { targetTimeToAmpmHourMinute } from '@/src/api/journeys';
+import { AlarmCardType, ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useDoubleBackToExit } from '@/src/hooks/useDoubleBackToExit';
 import { Feather, Ionicons } from '@expo/vector-icons';
@@ -59,7 +60,7 @@ function locdateToString(locdate: number): string {
 
 type EventMap = Record<string, { label: string; color: string }[]>;
 type AlarmCountMap = Record<string, { personal: number; group: number; home: number }>;
-type AlarmKind = 'personal' | 'group' | 'home';
+type AlarmKind = AlarmCardType;
 interface UpcomingItem {
   id: string;
   kind: AlarmKind;
@@ -72,11 +73,8 @@ interface UpcomingItem {
   dateKey: string;
 }
 
-const KIND_META: Record<AlarmKind, { label: string; color: string; bg: string; icon: React.ComponentProps<typeof Feather>['name'] }> = {
-  personal: { label: '개인', color: '#0A84FF', bg: '#EAF3FF', icon: 'user' },
-  group: { label: '그룹', color: '#FF9F0A', bg: '#FFF3E5', icon: 'users' },
-  home: { label: '귀가', color: '#30D158', bg: '#EAF9EE', icon: 'navigation' },
-};
+// 개인/귀가/그룹 아이콘·색상은 alarmTypeMeta.ts가 유일한 소스 — 카드 배지와 항상 같은 값을 쓴다.
+const KIND_META = ALARM_TYPE_META;
 
 function getOffsetFromBase(baseYear: number, baseMonth: number, targetYear: number, targetMonth: number) {
   return (targetYear - baseYear) * 12 + (targetMonth - baseMonth);
@@ -197,9 +195,9 @@ const CalendarMonth = memo(function CalendarMonth({
                   {(() => {
                     const c = alarmCounts[day.fullDate];
                     const dots: string[] = [];
-                    if (c?.personal) dots.push('#0A84FF');
-                    if (c?.group) dots.push('#FF9F0A');
-                    if (c?.home) dots.push('#30D158');
+                    if (c?.personal) dots.push(KIND_META.personal.color);
+                    if (c?.group) dots.push(KIND_META.group.color);
+                    if (c?.home) dots.push(KIND_META.home.color);
                     if (dots.length === 0) return null;
                     return (
                       <View style={[styles.dotRow, !isCur && { opacity: 0.35 }]}>
@@ -591,21 +589,21 @@ export default function MainCalendarScreen() {
       <View style={styles.statRow}>
         <View style={styles.statCard}>
           <View style={styles.statLabelRow}>
-            <View style={[styles.statDot, { backgroundColor: '#0A84FF' }]} />
+            <View style={[styles.statDot, { backgroundColor: KIND_META.personal.color }]} />
             <Text style={styles.statLabel}>개인</Text>
           </View>
           <Text style={styles.statCount}>{monthStats.personal}<Text style={styles.statUnit}> 건</Text></Text>
         </View>
         <View style={styles.statCard}>
           <View style={styles.statLabelRow}>
-            <View style={[styles.statDot, { backgroundColor: '#FF9F0A' }]} />
+            <View style={[styles.statDot, { backgroundColor: KIND_META.group.color }]} />
             <Text style={styles.statLabel}>그룹</Text>
           </View>
           <Text style={styles.statCount}>{monthStats.group}<Text style={styles.statUnit}> 건</Text></Text>
         </View>
         <View style={styles.statCard}>
           <View style={styles.statLabelRow}>
-            <View style={[styles.statDot, { backgroundColor: '#30D158' }]} />
+            <View style={[styles.statDot, { backgroundColor: KIND_META.home.color }]} />
             <Text style={styles.statLabel}>귀가</Text>
           </View>
           <Text style={styles.statCount}>{monthStats.home}<Text style={styles.statUnit}> 건</Text></Text>
@@ -680,20 +678,18 @@ export default function MainCalendarScreen() {
           <Text style={styles.todayBtnLabel}>오늘</Text>
         </TouchableOpacity>
         <View style={styles.rightBtns}>
-          {/* 개인 */}
+          {/* 개인/귀가/그룹 — 아이콘·색상은 KIND_META(alarmTypeMeta.ts) 하나만 참조 */}
           <TouchableOpacity style={styles.rightBtn} onPress={() => setShowPersonalSheet(true)} activeOpacity={0.7}>
-            <Feather name="user" size={24} color="#0A84FF" />
-            <Text style={[styles.rightBtnLabel, { color: '#0A84FF' }]}>개인</Text>
+            <Feather name={KIND_META.personal.icon} size={24} color={KIND_META.personal.color} />
+            <Text style={[styles.rightBtnLabel, { color: KIND_META.personal.color }]}>{KIND_META.personal.label}</Text>
           </TouchableOpacity>
-          {/* 그룹 */}
           <TouchableOpacity style={styles.rightBtn} onPress={() => setShowGroupSheet(true)} activeOpacity={0.7}>
-            <Feather name="users" size={24} color="#8A8A8E" />
-            <Text style={styles.rightBtnLabel}>그룹</Text>
+            <Feather name={KIND_META.group.icon} size={24} color={KIND_META.group.color} />
+            <Text style={[styles.rightBtnLabel, { color: KIND_META.group.color }]}>{KIND_META.group.label}</Text>
           </TouchableOpacity>
-          {/* 귀가 */}
           <TouchableOpacity style={styles.rightBtn} onPress={() => setShowHomeSheet(true)} activeOpacity={0.7}>
-            <Feather name="navigation" size={24} color="#8A8A8E" />
-            <Text style={styles.rightBtnLabel}>귀가</Text>
+            <Feather name={KIND_META.home.icon} size={24} color={KIND_META.home.color} />
+            <Text style={[styles.rightBtnLabel, { color: KIND_META.home.color }]}>{KIND_META.home.label}</Text>
           </TouchableOpacity>
           {/* 설정 */}
           <TouchableOpacity style={styles.rightBtn} onPress={() => setShowSettings(true)} activeOpacity={0.7}>
