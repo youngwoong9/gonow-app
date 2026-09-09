@@ -24,9 +24,27 @@ interface JourneyCandidates {
   // 대신 이걸 쓰는 이유: 서로 다른 두 경로가 같은 첫 열차로 출발한 뒤 다르게 환승하면
   // boarding_time이 우연히 같아져 두 카드 다 매칭될 수 있다.
   effectivePriorityType: string;
+  // 지금 이 알람에 실제로 적용 중인 transit_type(2026-09-08, SUBWAY+BUS 혼합 풀 도입) —
+  // "현재 알림" 카드 판별에 effectivePriorityType과 함께 쓴다(둘 다 일치해야 현재 대표).
+  effectiveTransitType: string;
   // candidates가 빈 배열인 확정된 이유 — "아직 계산 안 됨"과 구분해서 시트가 안내 문구를
   // 고르는 데 쓴다. "WALK_ONLY" | "NO_ROUTE" | null.
   noCandidatesReason: string | null;
+  // 비표준(priority_types가 빈) 카드를 유저가 직접 탭해서 골랐을 때만 채워지는 pin(2026-09-09).
+  // 표준 카드는 priority_type/transit_type "레시피"만으로 다음 폴링에서도 같은 후보를 다시
+  // 찾아낼 수 있지만, 비표준 카드는 그 레시피가 없어서(priority_types=[]) departure_alarm_time을
+  // 직접 기억해두는 것 말고는 "이게 그 카드다"를 재현할 방법이 없다. setCandidates()가 매
+  // 폴링마다 이 값이 서버의 실제 departure_alarm_time과 여전히 일치하는지 검사해서, 다음 GPS
+  // 재계산(callFlaskAndUpdate, 500m 이탈마다)이 표준 override 기준으로 덮어써버리면 자동으로
+  // null로 풀린다 — "이미 서버가 되돌린 값을 계속 대표인 것처럼 보여주는" 거짓 표시를 방지.
+  manualDepartureAlarmTime: string | null;
+  // manualDepartureAlarmTime과 함께 저장되는 후보 식별용 서명(2026-09-10) — 물리적으로 다른
+  // 두 경로가 우연히 departure_alarm_time까지 완전히 같은 값으로 계산될 수 있어(멀티모달
+  // 전환 후 실기기에서 발견: 서로 다른 정류장/버스인데 총 소요시간이 분 단위까지 같음),
+  // 시각만으로는 "그 카드"를 못 가려낸다. 세그먼트 시퀀스로 만든 서명까지 같이 비교해야
+  // 정확히 그 카드 하나만 "현재 알림"으로 표시된다(RouteCandidatesView.tsx의
+  // candidateSignature() 참고).
+  manualCandidateSignature: string | null;
 }
 
 interface RouteCandidatesState {
@@ -35,8 +53,17 @@ interface RouteCandidatesState {
     key: string,
     candidates: RouteCandidate[] | undefined | null,
     effectivePriorityType: string | null | undefined,
+    effectiveTransitType: string | null | undefined,
+    // 이 폴링/액션이 실제로 확인한 현재 departure_alarm_time — manualDepartureAlarmTime이
+    // 여전히 유효한지 판정하는 데 쓴다(위 필드 주석 참고).
+    currentDepartureAlarmTime: string | null | undefined,
     noCandidatesReason?: string | null,
   ) => Promise<void>;
+  // 비표준 카드 수동 선택 pin(2026-09-09) — RouteCandidatesView의 handleSelect가 비표준 카드
+  // 탭 직후 호출한다. setCandidates와 분리한 이유: 이건 폴링 결과 반영이 아니라 "방금 유저가
+  // 이 카드를 골랐다"는 별도 사실이라서, effectivePriorityType/effectiveTransitType 갱신
+  // 로직과 섞으면 어느 쪽 우선인지 헷갈린다.
+  pinManualSelection: (key: string, departureAlarmTime: string, candidateSignature: string) => Promise<void>;
   getCandidates: (key: string) => JourneyCandidates | undefined;
   clear: (key: string) => Promise<void>;
 }
@@ -72,21 +99,30 @@ export const useRouteCandidatesStore = create<RouteCandidatesState>((set, get) =
 
   return {
     byKey: {},
-    setCandidates: (key, candidates, effectivePriorityType, noCandidatesReason) => {
-      if (!effectivePriorityType) return Promise.resolve();
+    setCandidates: (key, candidates, effectivePriorityType, effectiveTransitType, currentDepartureAlarmTime, noCandidatesReason) => {
+      if (!effectivePriorityType || !effectiveTransitType) return Promise.resolve();
       return withWriteLock(async () => {
         const prev = get().byKey[key];
+        // manualDepartureAlarmTime은 이번 폴링이 확인한 실제 시각과 여전히 일치할 때만 넘어간다
+        // — 서버가 다음 GPS 재계산에서 표준 override 기준으로 덮어썼다면 여기서 자동으로 풀린다.
+        const manualPinStillValid =
+          prev?.manualDepartureAlarmTime != null
+          && currentDepartureAlarmTime != null
+          && prev.manualDepartureAlarmTime === currentDepartureAlarmTime;
+        const manualDepartureAlarmTime = manualPinStillValid ? prev!.manualDepartureAlarmTime : null;
+        const manualCandidateSignature = manualPinStillValid ? prev!.manualCandidateSignature : null;
         let next: JourneyCandidates;
         if (candidates && candidates.length > 0) {
-          next = { candidates, effectivePriorityType, noCandidatesReason: null };
+          next = { candidates, effectivePriorityType, effectiveTransitType, noCandidatesReason: null, manualDepartureAlarmTime, manualCandidateSignature };
         } else if (noCandidatesReason) {
           // 확정된 이유로 후보가 없음 — prev가 있어도 이번에 확정된 사실이 더 최신이므로 덮어쓴다.
-          next = { candidates: [], effectivePriorityType, noCandidatesReason };
+          next = { candidates: [], effectivePriorityType, effectiveTransitType, noCandidatesReason, manualDepartureAlarmTime, manualCandidateSignature };
         } else if (prev) {
           // 이번 폴링엔 candidates가 없다 — 후보 목록은 유지하고 "현재 알림" 판별 기준인
-          // effectivePriorityType만 최신화한다. 안 하면 override 저장 직후 재폴링이 플라스크
-          // 미호출 조건에 걸릴 때, 서버는 override를 반영했는데 배지가 예전 카드에 남는다.
-          next = { ...prev, effectivePriorityType };
+          // effectivePriorityType/effectiveTransitType만 최신화한다. 안 하면 override 저장
+          // 직후 재폴링이 플라스크 미호출 조건에 걸릴 때, 서버는 override를 반영했는데
+          // 배지가 예전 카드에 남는다.
+          next = { ...prev, effectivePriorityType, effectiveTransitType, manualDepartureAlarmTime, manualCandidateSignature };
         } else {
           return; // 보여줄 후보 자체가 없으면 할 것 없음
         }
@@ -95,6 +131,19 @@ export const useRouteCandidatesStore = create<RouteCandidatesState>((set, get) =
         await persist(byKey);
       });
     },
+    pinManualSelection: (key, departureAlarmTime, candidateSignature) =>
+      withWriteLock(async () => {
+        const prev = get().byKey[key];
+        if (!prev) return; // 후보 목록 자체가 없으면 pin할 대상이 없음
+        const next: JourneyCandidates = {
+          ...prev,
+          manualDepartureAlarmTime: departureAlarmTime,
+          manualCandidateSignature: candidateSignature,
+        };
+        const byKey = { ...get().byKey, [key]: next };
+        set({ byKey });
+        await persist(byKey);
+      }),
     getCandidates: (key) => get().byKey[key],
     // 여정/약속 삭제 시 호출 — 없어진 알람의 후보가 store에 계속 남아있을 이유가 없음
     clear: (key) =>

@@ -3,7 +3,7 @@ import { createJourneysApi, type RouteCandidate, type RouteSegment } from '@/src
 import { createAppointmentsApi } from '@/src/api/appointments';
 import { alarmService } from '@/src/services/alarmService';
 import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
-import { getSubwayLineColor } from '@/src/utils/subwayLineColors';
+import { getSubwayLineColor, getBusTypeColor } from '@/src/utils/subwayLineColors';
 import { Feather } from '@expo/vector-icons';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -12,7 +12,7 @@ import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } fr
 const journeysApi = createJourneysApi();
 const appointmentsApi = createAppointmentsApi();
 
-// 후보 알림 카드 — 현재는 SUBWAY 모드에서만 후보가 옴(최단시간/최소환승 2개, 겹치면
+// 후보 알림 카드 — SUBWAY/BUS 모드에서 후보가 옴(최단시간/최소환승 2개, 겹치면
 // 플라스크가 1개로 병합). 카드를 탭하면 그 후보의 priority_type + 이미 계산되어 있던
 // departure_alarm_time을 그대로 journeysApi.selectPriority()로 서버에 보내
 // Journey.priorityOverride/departureAlarmTime을 직접 갱신한다 — 플라스크 재호출/재폴링 없음
@@ -42,27 +42,50 @@ const PRIORITY_LABELS: Record<string, string> = {
   MIN_TRANSFER: '최소환승',
 };
 
-// 구간별 진행 막대바 — 도보/지하철/환승도보 비율대로 폭을 나누고 구간마다 소요시간 숫자만
+// 이동수단 배지(2026-09-08, SUBWAY+BUS 혼합 풀 도입) — 카드가 어느 이동수단 후보인지 한눈에
+// 구분. 구간 진행 막대바/노선색 점(lineDot)은 SUBWAY·BUS 카드 둘 다에 표시된다(2026-09-09).
+const TRANSIT_TYPE_LABELS: Record<string, string> = {
+  SUBWAY: '🚇 지하철',
+  BUS: '🚌 버스',
+};
+
+// 구간 하나의 막대 색 — SUBWAY는 노선 공식색, BUS는 유형별 색(간선/지선/마을 등, 2026-09-09 —
+// 노선번호엔 공식색이 없어서 ODsay lane.type으로 매김), 도보 계열(WALK/TRANSFER_WALK)은 중립 회색.
+function segmentColor(seg: RouteSegment): string {
+  if (seg.type === 'SUBWAY') return getSubwayLineColor(seg.line_name);
+  if (seg.type === 'BUS') return getBusTypeColor(seg.bus_type);
+  return '#D1D1D6';
+}
+
+// 구간별 진행 막대바 — 도보/지하철/버스/환승도보 비율대로 폭을 나누고 구간마다 소요시간 숫자를
 // 표기한다(노선/역 정보는 아래 RouteSummary가 텍스트로 보여주므로 막대는 "비율 + 시간"만).
-// 2분 미만 구간은 숫자를 생략하고, 최소 폭(1.8)은 보장해 어떤 구간인지 항상 식별 가능하게 한다.
+// 순수 비율(flex)만으로 폭을 정하면 짧은 구간은 라벨("7분")이 잘려 "7.." 처럼 보이거나 아예
+// 안 보일 정도로 좁아진다(2026-09-10 실기기 발견) — 라벨이 온전히 들어갈 최소폭(minWidth)을
+// 자릿수 기준으로 먼저 확보하고, 남는 공간만 duration_min 비율대로 나눠서 텍스트 가독성을
+// 비율 정확도보다 우선한다. Yoga가 minWidth를 floor로 두고 나머지를 flexGrow로 재분배해준다.
+// 0분 구간(내리자마자 바로 타는 즉시 환승 등)도 자리를 명시해줘야 유저가 "이 구간은 왜
+// 경계가 없지?"라고 헷갈리지 않는다 — minWidth로 라벨 자리를 확보해 얇은 구분선으로 남기되,
+// "0분"이라는 어색한 표기 대신 대시(−)로 표시한다.
 function SegmentBar({ segments }: { segments: RouteSegment[] }) {
   return (
     <View style={styles.segmentBar}>
       {segments.map((seg, i) => {
-        const isWalk = seg.type !== 'SUBWAY';
-        const bg = isWalk ? '#D1D1D6' : getSubwayLineColor(seg.line_name);
-        const textColor = isWalk ? '#5A5A5F' : '#FFFFFF';
-        const showLabel = seg.duration_min >= 2;
+        const isRide = seg.type === 'SUBWAY' || seg.type === 'BUS';
+        const bg = segmentColor(seg);
+        const textColor = isRide ? '#FFFFFF' : '#5A5A5F';
+        const isZero = seg.duration_min <= 0;
+        const labelMinWidth = isZero ? 14 : 20 + String(seg.duration_min).length * 8;
         return (
           <View
             key={i}
-            style={[styles.segment, { flex: Math.max(seg.duration_min, 1.8), backgroundColor: bg }]}
+            style={[
+              styles.segment,
+              { flex: Math.max(seg.duration_min, 0.5), minWidth: labelMinWidth, backgroundColor: bg },
+            ]}
           >
-            {showLabel && (
-              <Text style={[styles.segmentText, { color: textColor }]} numberOfLines={1}>
-                {seg.duration_min}분
-              </Text>
-            )}
+            <Text style={[styles.segmentText, { color: textColor }]} numberOfLines={1}>
+              {isZero ? '−' : `${seg.duration_min}분`}
+            </Text>
           </View>
         );
       })}
@@ -70,28 +93,55 @@ function SegmentBar({ segments }: { segments: RouteSegment[] }) {
   );
 }
 
-// 승차/환승/하차 타임라인 — SUBWAY 구간의 start_name/end_name을 이어붙여서 만든다. 구버전
-// 캐시라 이 필드가 없는 경우(하나라도 비어있으면) "undefined"를 보여주는 대신 그냥 숨긴다.
+// 세그먼트의 노선명 부분 — SUBWAY는 노선 공식색, BUS는 대안 유무와 무관하게 항상 유형별
+// 색(간선/지선/마을 등)을 입힌다(2026-09-09). 대안 노선이 여러 개면(alt_lines, 플라스크가
+// 배차간격→유형우선순위 순으로 이미 정렬해서 보냄) 노선별로 자기 유형색 뱃지로 갈라서
+// "동작08(초록), 150(파랑) 환승"처럼 보여주고, 대안이 없으면 노선 하나만 같은 방식으로 칠한다.
+function LineNameSpan({ segment }: { segment: RouteSegment }) {
+  if (segment.type === 'SUBWAY') {
+    return <Text style={{ color: getSubwayLineColor(segment.line_name), fontWeight: '700' }}>{segment.line_name}</Text>;
+  }
+  if (segment.type === 'BUS') {
+    const alts = segment.alt_lines && segment.alt_lines.length > 0
+      ? segment.alt_lines
+      : [{ name: segment.line_name ?? '', bus_type: segment.bus_type ?? null }];
+    return (
+      <>
+        {alts.map((alt, i) => (
+          <Text key={alt.name}>
+            {i > 0 ? ', ' : ''}
+            <Text style={{ color: getBusTypeColor(alt.bus_type), fontWeight: '700' }}>{alt.name}</Text>
+          </Text>
+        ))}
+      </>
+    );
+  }
+  return <>{segment.line_name}</>;
+}
+
+// 승차/환승/하차 타임라인 — SUBWAY/BUS 구간(2026-09-09, BUS 확장)의 start_name/end_name을
+// 이어붙여서 만든다. 구버전 캐시라 이 필드가 없는 경우(하나라도 비어있으면) "undefined"를
+// 보여주는 대신 그냥 숨긴다.
 function RouteSummary({ segments }: { segments: RouteSegment[] }) {
-  const subwaySegments = useMemo(() => segments.filter((s) => s.type === 'SUBWAY'), [segments]);
-  const hasFullInfo = subwaySegments.length > 0 && subwaySegments.every((s) => s.start_name && s.end_name);
+  const rideSegments = useMemo(() => segments.filter((s) => s.type === 'SUBWAY' || s.type === 'BUS'), [segments]);
+  const hasFullInfo = rideSegments.length > 0 && rideSegments.every((s) => s.start_name && s.end_name);
   if (!hasFullInfo) return null;
 
-  const first = subwaySegments[0];
-  const last = subwaySegments[subwaySegments.length - 1];
+  const first = rideSegments[0];
+  const last = rideSegments[rideSegments.length - 1];
 
   return (
     <View style={styles.routeSummary}>
       <View style={styles.routeSummaryLine}>
-        <View style={[styles.routeSummaryDot, { backgroundColor: getSubwayLineColor(first.line_name) }]} />
-        <Text style={styles.routeSummaryText} numberOfLines={1}>{first.start_name} ({first.line_name} 승차)</Text>
+        <View style={[styles.routeSummaryDot, { backgroundColor: segmentColor(first) }]} />
+        <Text style={styles.routeSummaryText} numberOfLines={1}>{first.start_name} (<LineNameSpan segment={first} /> 승차)</Text>
       </View>
-      {subwaySegments.slice(0, -1).map((from, i) => {
-        const to = subwaySegments[i + 1];
+      {rideSegments.slice(0, -1).map((from, i) => {
+        const to = rideSegments[i + 1];
         return (
           <View key={i} style={styles.routeSummaryLine}>
-            <View style={[styles.routeSummaryDot, { backgroundColor: getSubwayLineColor(to.line_name) }]} />
-            <Text style={styles.routeSummaryText} numberOfLines={1}>{from.end_name} ({to.line_name} 환승)</Text>
+            <View style={[styles.routeSummaryDot, { backgroundColor: segmentColor(to) }]} />
+            <Text style={styles.routeSummaryText} numberOfLines={1}>{from.end_name} (<LineNameSpan segment={to} /> 환승)</Text>
           </View>
         );
       })}
@@ -101,6 +151,14 @@ function RouteSummary({ segments }: { segments: RouteSegment[] }) {
       </View>
     </View>
   );
+}
+
+// 후보 하나를 물리적 경로 기준으로 식별하는 서명(2026-09-10) — departure_alarm_time만으로는
+// 서로 다른 두 경로가 우연히 같은 값을 가질 수 있어(멀티모달 전환 후 실기기에서 발견: 정류장/
+// 버스가 전혀 다른데 총 소요시간이 분 단위까지 같음) "현재 알림" pin 판별에 시각과 함께
+// 같이 써야 한다(pinManualSelection 호출부, isCurrent 계산부 참고).
+function candidateSignature(c: RouteCandidate): string {
+  return (c.segments ?? []).map((s) => `${s.type}:${s.line_name ?? ''}`).join('|');
 }
 
 function FlowStep({ label, value }: { label: string; value: string }) {
@@ -114,8 +172,8 @@ function FlowStep({ label, value }: { label: string; value: string }) {
 
 function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: { candidate: RouteCandidate; isCurrent: boolean; selecting: boolean; disabled: boolean; onPress: () => void }) {
   const segments = candidate.segments;
-  const subwayLines = useMemo(
-    () => (segments ?? []).filter((s) => s.type === 'SUBWAY').map((s) => s.line_name).filter((n): n is string => !!n),
+  const rideSegments = useMemo(
+    () => (segments ?? []).filter((s) => s.type === 'SUBWAY' || s.type === 'BUS'),
     [segments],
   );
   const priorityLabels = (candidate.priority_types ?? []).map((t) => PRIORITY_LABELS[t]).filter(Boolean);
@@ -133,6 +191,11 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: {
       <View style={styles.cardTop}>
         <Text style={styles.durationText}>소요 {formatDurationMin(candidate.duration_sec)}</Text>
         <View style={styles.badgeRow}>
+          {candidate.transit_type && (
+            <View style={styles.transitBadge}>
+              <Text style={styles.transitBadgeText}>{TRANSIT_TYPE_LABELS[candidate.transit_type] ?? candidate.transit_type}</Text>
+            </View>
+          )}
           {priorityLabels.map((label) => (
             <View key={label} style={styles.reasonBadge}>
               <Text style={styles.reasonBadgeText}>{label}</Text>
@@ -177,12 +240,12 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: {
       <View style={styles.divider} />
 
       <View style={styles.metaRow}>
-        {subwayLines.length > 0 ? (
+        {rideSegments.length > 0 ? (
           <View style={styles.lineDotsRow}>
-            {subwayLines.map((line, i) => (
+            {rideSegments.map((seg, i) => (
               <React.Fragment key={i}>
                 {i > 0 && <Feather name="arrow-right" size={10} color="#C7C7CC" style={styles.lineDotsArrow} />}
-                <View style={[styles.lineDot, { backgroundColor: getSubwayLineColor(line) }]} />
+                <View style={[styles.lineDot, { backgroundColor: segmentColor(seg) }]} />
               </React.Fragment>
             ))}
             <Text style={styles.metaText}>
@@ -240,20 +303,55 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   // pollNow()의 서버 왕복은 백그라운드에서 진행되므로, 응답이 오면(store 갱신) 자동으로 사라짐.
   const [selectingIndex, setSelectingIndex] = useState<number | null>(null);
 
+  // 이동수단 탭(전체/버스/지하철, 2026-09-09) — 후보 자체가 SUBWAY+BUS 혼합 풀이라
+  // candidate.transit_type으로 바로 필터링 가능. 버스+지하철 환승이 섞인 단일 경로는
+  // 지금 구조상 생성되지 않아(각 후보가 한 이동수단으로 고정 태깅됨) 그 탭은 만들지 않는다.
+  const [activeTab, setActiveTab] = useState<'ALL' | 'BUS' | 'SUBWAY'>('ALL');
+  useEffect(() => {
+    setActiveTab('ALL');
+  }, [storeKey]);
+  const busCount = data?.candidates.filter((c) => c.transit_type === 'BUS').length ?? 0;
+  const subwayCount = data?.candidates.filter((c) => c.transit_type === 'SUBWAY').length ?? 0;
+  // 원래 인덱스를 유지해야 selectingIndex 스피너/현재 알림 판정이 필터링 후에도 어긋나지 않는다.
+  const visibleCandidates = (data?.candidates ?? [])
+    .map((candidate, index) => ({ candidate, index }))
+    .filter(({ candidate }) => activeTab === 'ALL' || candidate.transit_type === activeTab);
+
   // 카드 탭 → 대표 경로 교체. candidate엔 이미 확정된 departure_alarm_time/which_station이
   // 다 있으므로, 플라스크를 다시 부를 필요 없이 그 값을 그대로 서버에 반영하고
-  // (priorityOverride/departureAlarmTime) 로컬 단계별 알람도 즉시 재등록한다.
+  // (transitTypeOverride/priorityOverride/departureAlarmTime) 로컬 단계별 알람도 즉시 재등록한다.
+  // "표준 옵션"(자기 풀 안에서 MIN_TIME/MIN_TRANSFER 중 하나 이상을 이긴) 카드만 override
+  // 두 값을 함께 갱신하고, 아니면 null/null을 보내 이번 대표(departure_alarm_time)만 바꾸고
+  // override는 그대로 유지한다(2026-09-08, 이원 선호 정책 — CLAUDE.md 참고).
   const handleSelect = (index: number, candidate: RouteCandidate) => {
     if (isReadOnly) return; // READY가 아니면 서버가 400으로 거부함 — 아예 요청을 보내지 않음
-    const priorityType = candidate.priority_types?.[0];
-    if (!priorityType) return; // 방어적 — 지금은 SUBWAY 후보 전부 priority_types가 있음
+    const isStandard = (candidate.priority_types?.length ?? 0) > 0;
+    const transitType = isStandard ? candidate.transit_type ?? null : null;
+    const priorityType = isStandard ? candidate.priority_types![0] : null;
     setSelectingIndex(index);
     const request = journeyId != null
-      ? journeysApi.selectPriority(journeyId, priorityType, candidate.departure_alarm_time)
-      : appointmentsApi.selectParticipantPriority(appointmentId!, priorityType, candidate.departure_alarm_time);
+      ? journeysApi.selectPriority(journeyId, transitType, priorityType, candidate.departure_alarm_time)
+      : appointmentsApi.selectParticipantPriority(appointmentId!, transitType, priorityType, candidate.departure_alarm_time);
     request
       .then(() => {
-        useRouteCandidatesStore.getState().setCandidates(storeKey, data?.candidates, priorityType);
+        if (isStandard) {
+          // 표준 카드 — priority_type/transit_type "레시피"가 바뀌었으므로 그대로 반영.
+          useRouteCandidatesStore.getState().setCandidates(
+            storeKey,
+            data?.candidates,
+            priorityType,
+            transitType,
+            candidate.departure_alarm_time,
+          );
+        } else {
+          // 비표준 카드 — override가 안 바뀌어서 priority_type/transit_type만으로는 "이 카드가
+          // 대표"라는 걸 재현할 방법이 없다. departure_alarm_time을 직접 pin해서 "현재 알림"
+          // 판정에 쓴다(routeCandidatesStore.ts 참고) — 다음 GPS 재계산이 표준 override 기준으로
+          // 덮어쓰면 다음 폴링에서 자동으로 풀린다.
+          useRouteCandidatesStore.getState().pinManualSelection(
+            storeKey, candidate.departure_alarm_time, candidateSignature(candidate),
+          );
+        }
         alarmService.applyPrioritySelection(journeyId, appointmentId, candidate.departure_alarm_time, candidate.which_station);
         // 알람 목록 화면(DailyAlarmScreen)의 "준비 시작 HH:MM"이 재조회 없이 바로 갱신되도록
         // departureAlarmTime 변경을 이 이벤트로도 알린다.
@@ -291,21 +389,54 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
           </Text>
         </View>
       ) : (
-        <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          {data.candidates.map((candidate, i) => (
-            <CandidateCard
-              key={i}
-              candidate={candidate}
-              isCurrent={!!candidate.priority_types?.includes(data.effectivePriorityType)}
-              selecting={selectingIndex === i}
-              disabled={isReadOnly}
-              onPress={() => handleSelect(i, candidate)}
-            />
-          ))}
-          {isReadOnly && (
-            <Text style={styles.footnote}>이미 이동이 시작되어 대표 경로를 바꿀 수 없어요.</Text>
-          )}
-        </BottomSheetScrollView>
+        <>
+          <View style={styles.tabsRow}>
+            {([
+              { key: 'ALL' as const, label: '전체', count: data.candidates.length },
+              { key: 'BUS' as const, label: '버스', count: busCount },
+              { key: 'SUBWAY' as const, label: '지하철', count: subwayCount },
+            ]).map((tab) => (
+              <TouchableOpacity
+                key={tab.key}
+                style={[styles.tabItem, activeTab === tab.key && styles.tabItemActive]}
+                onPress={() => setActiveTab(tab.key)}
+              >
+                <Text style={[styles.tabText, activeTab === tab.key && styles.tabTextActive]}>
+                  {tab.label} {tab.count}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+            {visibleCandidates.length === 0 ? (
+              <Text style={[styles.emptyText, { marginTop: 40 }]}>해당 이동수단의 경로 후보가 없어요.</Text>
+            ) : (
+              visibleCandidates.map(({ candidate, index }) => (
+                <CandidateCard
+                  key={index}
+                  candidate={candidate}
+                  // manualDepartureAlarmTime이 있으면(비표준 카드를 방금 pin함) 그게 유일한 판정
+                  // 기준이다 — 표준 매칭과 OR로 묶으면 pin 전 대표였던 표준 카드가 여전히
+                  // effectivePriorityType/effectiveTransitType(비표준 탭으론 안 바뀜)을 만족해서
+                  // 두 카드가 동시에 "현재 알림"으로 뜨는 버그가 있었다(2026-09-09 실기기 발견).
+                  isCurrent={
+                    data.manualDepartureAlarmTime != null
+                      ? candidate.departure_alarm_time === data.manualDepartureAlarmTime
+                        && candidateSignature(candidate) === data.manualCandidateSignature
+                      : (candidate.transit_type === data.effectiveTransitType && !!candidate.priority_types?.includes(data.effectivePriorityType))
+                  }
+                  selecting={selectingIndex === index}
+                  disabled={isReadOnly}
+                  onPress={() => handleSelect(index, candidate)}
+                />
+              ))
+            )}
+            {isReadOnly && (
+              <Text style={styles.footnote}>이미 이동이 시작되어 대표 경로를 바꿀 수 없어요.</Text>
+            )}
+          </BottomSheetScrollView>
+        </>
       )}
     </View>
   );
@@ -325,6 +456,17 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 14, color: '#888888', textAlign: 'center', lineHeight: 20 },
   // "경로 없음 확정" 상황은 지각 위험을 알리는 거라 다른 두 상태보다 톤을 세게 준다
   emptyTextWarning: { color: '#FF3B30', fontWeight: '600' },
+  tabsRow: {
+    flexDirection: 'row', gap: 8,
+    paddingHorizontal: 16, paddingBottom: 12,
+  },
+  tabItem: {
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14,
+    backgroundColor: '#F5F5F5',
+  },
+  tabItemActive: { backgroundColor: '#1A1A1A' },
+  tabText: { fontSize: 13, fontWeight: '600', color: '#8E8E93' },
+  tabTextActive: { color: '#FFFFFF' },
   content: { paddingHorizontal: 16, paddingBottom: 24 },
   card: {
     backgroundColor: '#F5F5F5', borderRadius: 16,
@@ -345,6 +487,8 @@ const styles = StyleSheet.create({
   currentBadgeText: { fontSize: 11, fontWeight: '700', color: '#FFFFFF' },
   reasonBadge: { backgroundColor: '#E5E5EA', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
   reasonBadgeText: { fontSize: 11, fontWeight: '600', color: '#5A5A5F' },
+  transitBadge: { backgroundColor: '#EFEFF4', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
+  transitBadgeText: { fontSize: 11, fontWeight: '600', color: '#3A3A3C' },
   // 탑승/도착 시각(flowRow)보다는 덜 두드러지게 — 보조 정보라 별도 줄로 분리.
   prepRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 8, flexWrap: 'wrap' },
   prepText: { fontSize: 12, color: '#8E8E93', fontWeight: '500' },

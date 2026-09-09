@@ -20,6 +20,7 @@ export type ParticipantLocationResponse = {
     // journeys.ts의 LocationResponse.data와 동일한 의미, RouteCandidatesView 참고.
     candidates?: RouteCandidate[];
     effective_priority_type?: string | null;
+    effective_transit_type?: string | null;
     no_candidates_reason?: string | null;
   };
 };
@@ -170,12 +171,13 @@ export function createAppointmentsApi() {
         { method: 'PATCH' },
       ),
     // 후보 알림 카드 탭 → 대표 경로 교체(2026-09-04, journeysApi.selectPriority()와 동일한
-    // 설계를 그룹에 확장). priorityType/departureAlarmTime 둘 다 이미 화면에 보여주고 있던
-    // RouteCandidate 값을 그대로 되돌려 보내는 것뿐 — 플라스크 재호출 없음.
-    selectParticipantPriority: (appointmentId: number, priorityType: string, departureAlarmTime: string) =>
+    // 설계를 그룹에 확장, 이원 선호 확장 2026-09-08). transitType/priorityType 둘 다 이미
+    // 화면에 보여주고 있던 RouteCandidate 값을 그대로 되돌려 보내는 것뿐 — 플라스크 재호출
+    // 없음. 둘 다 null이면(표준 옵션이 아닌 카드) 서버가 override는 건드리지 않는다.
+    selectParticipantPriority: (appointmentId: number, transitType: string | null, priorityType: string | null, departureAlarmTime: string) =>
       request<{ success: boolean; message: string; data: null }>(
         `/api/appointments/${appointmentId}/participants/priority-selection`,
-        { method: 'PATCH', body: JSON.stringify({ priority_type: priorityType, departure_alarm_time: departureAlarmTime }) },
+        { method: 'PATCH', body: JSON.stringify({ transit_type: transitType, priority_type: priorityType, departure_alarm_time: departureAlarmTime }) },
       ),
   };
 }

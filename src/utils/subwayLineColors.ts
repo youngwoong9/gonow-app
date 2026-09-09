@@ -38,6 +38,36 @@ const NAMED_LINE_COLORS: [string, string][] = [
 
 const DEFAULT_LINE_COLOR = '#8E8E93';
 
+// 버스는 노선번호(busNo)마다 공식 색이 없다(지자체별로 번호 체계도 다시 씀) — 대신 ODsay
+// lane.type(버스 세부 종류 코드, CLAUDE.md "Enum 상수 목록" 참고)로 서울시 공식 5색 체계를
+// 그대로 매핑한다(간선=파랑/지선=초록/순환=노랑/광역=빨강/마을=연두 — 네이버·카카오 지도와
+// 동일한 관례, 2026-09-09). "현재 알림" 배지 파랑(#0A84FF)과 헷갈리지 않게 간선 파랑은 톤을
+// 살짝 다르게(#0068B7) 잡았다. type이 없거나 매핑에 없는 값(일반/좌석/외곽 등 지자체마다
+// 색이 제각각인 부류)은 중립 청록 하나로 통일해서 폴백한다.
+export const BUS_SEGMENT_COLOR = '#0EA5A4'; // busType 없음/미매핑 폴백
+
+const BUS_TYPE_COLORS: Record<number, string> = {
+  11: '#0068B7', // 간선
+  6: '#0068B7',  // 간선급행
+  26: '#0068B7', // 급행간선
+  15: '#0068B7', // 급행
+  12: '#53B332', // 지선
+  20: '#53B332', // 농어촌버스(지선과 유사 취급)
+  13: '#FFCC00', // 순환
+  14: '#E4392E', // 광역(M버스 등)
+  4: '#E4392E',  // 직행좌석(광역과 동일 계열)
+  3: '#6FCF3E',  // 마을버스
+  5: '#00A9E0',  // 공항버스
+  16: '#9B6CB5', // 관광버스
+  22: '#F5821F', // 경기도 시외형버스
+  30: '#0091A8', // 한강버스
+};
+
+export function getBusTypeColor(busType: number | null | undefined): string {
+  if (busType == null) return BUS_SEGMENT_COLOR;
+  return BUS_TYPE_COLORS[busType] ?? BUS_SEGMENT_COLOR;
+}
+
 export function getSubwayLineColor(lineName: string | null | undefined): string {
   if (!lineName) return DEFAULT_LINE_COLOR;
 

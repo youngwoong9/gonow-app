@@ -749,12 +749,12 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
       try {
         dlog('POLLING', `/location 호출 — journeyId:${id}`);
         const res = await patchLocation(`/api/journeys/${id}/location`, token, lat, lng);
-        const { journey_status, preparation_time, journey_type, dest_name, which_station, interval, departure_alarm_time, candidates, effective_priority_type, no_candidates_reason } = res?.data ?? {};
+        const { journey_status, preparation_time, journey_type, dest_name, which_station, interval, departure_alarm_time, candidates, effective_priority_type, effective_transit_type, no_candidates_reason } = res?.data ?? {};
         dlog('POLLING', `/location 응답 — journeyId:${id} status:${journey_status} interval:${interval}`);
         const type: AlarmType = journey_type === 'HOME' ? 'home' : 'personal';
         // 헤드리스 경로도 동일하게 갱신 — routeCandidatesStore가 AsyncStorage에 영속화하므로
         // 앱이 완전 종료된 별도 JS 컨텍스트에서 실행돼도 다음에 앱을 열 때 최신값이 복원된다.
-        useRouteCandidatesStore.getState().setCandidates(`j_${id}`, candidates, effective_priority_type, no_candidates_reason);
+        useRouteCandidatesStore.getState().setCandidates(`j_${id}`, candidates, effective_priority_type, effective_transit_type, departure_alarm_time, no_candidates_reason);
 
         // 포그라운드(alarmService.ts)만 이 로컬 이벤트/alarmVersion을 올렸었다 — 알람 생성
         // 직후 시트가 닫히며 생기는 짧은 AppState 블립 동안(2026-08-14 버그3/8 주석 참고) 이
@@ -911,11 +911,11 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
       try {
         dlog('POLLING', `/location 호출 — appointmentId:${id}`);
         const res = await patchLocation(`/api/appointments/${id}/participants/location`, token, lat, lng);
-        const { participant_status, preparation_time, dest_name, which_station, interval, departure_alarm_time, candidates, effective_priority_type, no_candidates_reason } = res?.data ?? {};
+        const { participant_status, preparation_time, dest_name, which_station, interval, departure_alarm_time, candidates, effective_priority_type, effective_transit_type, no_candidates_reason } = res?.data ?? {};
         dlog('POLLING', `/location 응답 — appointmentId:${id} status:${participant_status} interval:${interval}`);
 
         // journeyIds 루프와 동일 이유(위 주석 참고).
-        useRouteCandidatesStore.getState().setCandidates(`a_${id}`, candidates, effective_priority_type, no_candidates_reason);
+        useRouteCandidatesStore.getState().setCandidates(`a_${id}`, candidates, effective_priority_type, effective_transit_type, departure_alarm_time, no_candidates_reason);
 
         // journeyIds 루프와 동일 이유(위 주석 참고) — 헤드리스 경로가 응답을 처리해도 화면에
         // 즉시 반영되도록 로컬 이벤트/alarmVersion을 올린다(2026-08-27).
