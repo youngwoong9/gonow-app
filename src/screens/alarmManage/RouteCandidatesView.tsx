@@ -42,13 +42,6 @@ const PRIORITY_LABELS: Record<string, string> = {
   MIN_TRANSFER: '최소환승',
 };
 
-// 이동수단 배지(2026-09-08, SUBWAY+BUS 혼합 풀 도입) — 카드가 어느 이동수단 후보인지 한눈에
-// 구분. 구간 진행 막대바/노선색 점(lineDot)은 SUBWAY·BUS 카드 둘 다에 표시된다(2026-09-09).
-const TRANSIT_TYPE_LABELS: Record<string, string> = {
-  SUBWAY: '🚇 지하철',
-  BUS: '🚌 버스',
-};
-
 // 구간 하나의 막대 색 — SUBWAY는 노선 공식색, BUS는 유형별 색(간선/지선/마을 등, 2026-09-09 —
 // 노선번호엔 공식색이 없어서 ODsay lane.type으로 매김), 도보 계열(WALK/TRANSFER_WALK)은 중립 회색.
 function segmentColor(seg: RouteSegment): string {
@@ -93,18 +86,27 @@ function SegmentBar({ segments }: { segments: RouteSegment[] }) {
   );
 }
 
+// 노선명이 비어있을 때(2026-09-10 실기기 발견) 보여줄 문구 — 데드라인 모드에서 그 구간의
+// 유일한 버스 lane이 특수/한정 운행으로 제외되고 대체 lane이 없으면(bus_schedule.py
+// _select_best_lane이 None 반환) segments[i].line_name이 빈 문자열로 온다. 백엔드는 이
+// 구간을 버퍼 0으로 관대히 흡수해 후보 자체는 살려두는 기존 정책이라(안전한 쪽 근사),
+// 프론트는 빈 텍스트로 어색하게 보이지 않도록 이 문구로 대체한다.
+const NO_LINE_NAME_LABEL = '노선 미상';
+
 // 세그먼트의 노선명 부분 — SUBWAY는 노선 공식색, BUS는 대안 유무와 무관하게 항상 유형별
 // 색(간선/지선/마을 등)을 입힌다(2026-09-09). 대안 노선이 여러 개면(alt_lines, 플라스크가
 // 배차간격→유형우선순위 순으로 이미 정렬해서 보냄) 노선별로 자기 유형색 뱃지로 갈라서
 // "동작08(초록), 150(파랑) 환승"처럼 보여주고, 대안이 없으면 노선 하나만 같은 방식으로 칠한다.
 function LineNameSpan({ segment }: { segment: RouteSegment }) {
   if (segment.type === 'SUBWAY') {
-    return <Text style={{ color: getSubwayLineColor(segment.line_name), fontWeight: '700' }}>{segment.line_name}</Text>;
+    const name = segment.line_name || NO_LINE_NAME_LABEL;
+    const color = segment.line_name ? getSubwayLineColor(segment.line_name) : '#8E8E93';
+    return <Text style={{ color, fontWeight: '700' }}>{name}</Text>;
   }
   if (segment.type === 'BUS') {
     const alts = segment.alt_lines && segment.alt_lines.length > 0
       ? segment.alt_lines
-      : [{ name: segment.line_name ?? '', bus_type: segment.bus_type ?? null }];
+      : [{ name: segment.line_name || NO_LINE_NAME_LABEL, bus_type: segment.bus_type ?? null }];
     return (
       <>
         {alts.map((alt, i) => (
@@ -191,11 +193,6 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: {
       <View style={styles.cardTop}>
         <Text style={styles.durationText}>소요 {formatDurationMin(candidate.duration_sec)}</Text>
         <View style={styles.badgeRow}>
-          {candidate.transit_type && (
-            <View style={styles.transitBadge}>
-              <Text style={styles.transitBadgeText}>{TRANSIT_TYPE_LABELS[candidate.transit_type] ?? candidate.transit_type}</Text>
-            </View>
-          )}
           {priorityLabels.map((label) => (
             <View key={label} style={styles.reasonBadge}>
               <Text style={styles.reasonBadgeText}>{label}</Text>
@@ -303,15 +300,15 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   // pollNow()의 서버 왕복은 백그라운드에서 진행되므로, 응답이 오면(store 갱신) 자동으로 사라짐.
   const [selectingIndex, setSelectingIndex] = useState<number | null>(null);
 
-  // 이동수단 탭(전체/버스/지하철, 2026-09-09) — 후보 자체가 SUBWAY+BUS 혼합 풀이라
-  // candidate.transit_type으로 바로 필터링 가능. 버스+지하철 환승이 섞인 단일 경로는
-  // 지금 구조상 생성되지 않아(각 후보가 한 이동수단으로 고정 태깅됨) 그 탭은 만들지 않는다.
-  const [activeTab, setActiveTab] = useState<'ALL' | 'BUS' | 'SUBWAY'>('ALL');
+  // 이동수단 탭(전체/버스/지하철/버스+지하철, 2026-09-09 도입, MIXED 탭 2026-09-10 추가) —
+  // 후보 자체가 SUBWAY+BUS+MIXED 혼합 풀이라 candidate.transit_type으로 바로 필터링 가능.
+  const [activeTab, setActiveTab] = useState<'ALL' | 'BUS' | 'SUBWAY' | 'MIXED'>('ALL');
   useEffect(() => {
     setActiveTab('ALL');
   }, [storeKey]);
   const busCount = data?.candidates.filter((c) => c.transit_type === 'BUS').length ?? 0;
   const subwayCount = data?.candidates.filter((c) => c.transit_type === 'SUBWAY').length ?? 0;
+  const mixedCount = data?.candidates.filter((c) => c.transit_type === 'MIXED').length ?? 0;
   // 원래 인덱스를 유지해야 selectingIndex 스피너/현재 알림 판정이 필터링 후에도 어긋나지 않는다.
   const visibleCandidates = (data?.candidates ?? [])
     .map((candidate, index) => ({ candidate, index }))
@@ -325,7 +322,11 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   // override는 그대로 유지한다(2026-09-08, 이원 선호 정책 — CLAUDE.md 참고).
   const handleSelect = (index: number, candidate: RouteCandidate) => {
     if (isReadOnly) return; // READY가 아니면 서버가 400으로 거부함 — 아예 요청을 보내지 않음
-    const isStandard = (candidate.priority_types?.length ?? 0) > 0;
+    // MIXED는 항상 비표준 취급(2026-09-10) — transitTypeOverride는 TransitType(ALL/SUBWAY/BUS)만
+    // 표현 가능해서 MIXED를 보낼 방법이 없고(혼합 경로는 선호 축이 아니라는 설계), 서버도
+    // effectiveTransitType이 절대 'MIXED'가 될 수 없어 표준 레시피 매칭이 구조적으로 항상
+    // 실패한다 — 그래서 애초에 표준 취급하면 안 된다.
+    const isStandard = (candidate.priority_types?.length ?? 0) > 0 && candidate.transit_type !== 'MIXED';
     const transitType = isStandard ? candidate.transit_type ?? null : null;
     const priorityType = isStandard ? candidate.priority_types![0] : null;
     setSelectingIndex(index);
@@ -334,24 +335,15 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
       : appointmentsApi.selectParticipantPriority(appointmentId!, transitType, priorityType, candidate.departure_alarm_time);
     request
       .then(() => {
-        if (isStandard) {
-          // 표준 카드 — priority_type/transit_type "레시피"가 바뀌었으므로 그대로 반영.
-          useRouteCandidatesStore.getState().setCandidates(
-            storeKey,
-            data?.candidates,
-            priorityType,
-            transitType,
-            candidate.departure_alarm_time,
-          );
-        } else {
-          // 비표준 카드 — override가 안 바뀌어서 priority_type/transit_type만으로는 "이 카드가
-          // 대표"라는 걸 재현할 방법이 없다. departure_alarm_time을 직접 pin해서 "현재 알림"
-          // 판정에 쓴다(routeCandidatesStore.ts 참고) — 다음 GPS 재계산이 표준 override 기준으로
-          // 덮어쓰면 다음 폴링에서 자동으로 풀린다.
-          useRouteCandidatesStore.getState().pinManualSelection(
-            storeKey, candidate.departure_alarm_time, candidateSignature(candidate),
-          );
-        }
+        // 표준/비표준 모두 동일하게 pin — is_representative는 플라스크가 다음 GPS 재계산 때만
+        // 새로 찍어주는 값이라(2026-09-10), 지금 탭한 카드가 그 전까지 화면에서 바로 "현재
+        // 알림"으로 보이려면 로컬에서 departure_alarm_time을 직접 pin하는 수밖에 없다. 다음
+        // 실제 재계산이 새 is_representative를 들고 오면(표준 카드는 override로 인해 같은
+        // 대표가 다시 뽑히는 게 보통이지만, 비표준 카드는 override 축이 안 바뀌므로 다음
+        // 재계산에서 표준 대표로 되돌아갈 수 있음) manualPinStillValid 검사로 자동 해제된다.
+        useRouteCandidatesStore.getState().pinManualSelection(
+          storeKey, candidate.departure_alarm_time, candidateSignature(candidate),
+        );
         alarmService.applyPrioritySelection(journeyId, appointmentId, candidate.departure_alarm_time, candidate.which_station);
         // 알람 목록 화면(DailyAlarmScreen)의 "준비 시작 HH:MM"이 재조회 없이 바로 갱신되도록
         // departureAlarmTime 변경을 이 이벤트로도 알린다.
@@ -395,6 +387,7 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
               { key: 'ALL' as const, label: '전체', count: data.candidates.length },
               { key: 'BUS' as const, label: '버스', count: busCount },
               { key: 'SUBWAY' as const, label: '지하철', count: subwayCount },
+              { key: 'MIXED' as const, label: '버스+지하철', count: mixedCount },
             ]).map((tab) => (
               <TouchableOpacity
                 key={tab.key}
@@ -417,14 +410,16 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
                   key={index}
                   candidate={candidate}
                   // manualDepartureAlarmTime이 있으면(비표준 카드를 방금 pin함) 그게 유일한 판정
-                  // 기준이다 — 표준 매칭과 OR로 묶으면 pin 전 대표였던 표준 카드가 여전히
-                  // effectivePriorityType/effectiveTransitType(비표준 탭으론 안 바뀜)을 만족해서
-                  // 두 카드가 동시에 "현재 알림"으로 뜨는 버그가 있었다(2026-09-09 실기기 발견).
+                  // 기준이다 — pin 전 대표였던 카드와 동시에 "현재 알림"이 뜨는 걸 막는다
+                  // (2026-09-09 실기기 발견). 아니면 플라스크가 직접 표시한 is_representative를
+                  // 그대로 읽는다(2026-09-10) — candidate.transit_type을 effectiveTransitType과
+                  // 비교해서 재구성하던 예전 방식은 ALL 선호 회원(대표가 SUBWAY/BUS/MIXED 중
+                  // 아무거나 될 수 있음)에서 구조적으로 항상 실패했다.
                   isCurrent={
                     data.manualDepartureAlarmTime != null
                       ? candidate.departure_alarm_time === data.manualDepartureAlarmTime
                         && candidateSignature(candidate) === data.manualCandidateSignature
-                      : (candidate.transit_type === data.effectiveTransitType && !!candidate.priority_types?.includes(data.effectivePriorityType))
+                      : !!candidate.is_representative
                   }
                   selecting={selectingIndex === index}
                   disabled={isReadOnly}
@@ -487,8 +482,6 @@ const styles = StyleSheet.create({
   currentBadgeText: { fontSize: 11, fontWeight: '700', color: '#FFFFFF' },
   reasonBadge: { backgroundColor: '#E5E5EA', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
   reasonBadgeText: { fontSize: 11, fontWeight: '600', color: '#5A5A5F' },
-  transitBadge: { backgroundColor: '#EFEFF4', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
-  transitBadgeText: { fontSize: 11, fontWeight: '600', color: '#3A3A3C' },
   // 탑승/도착 시각(flowRow)보다는 덜 두드러지게 — 보조 정보라 별도 줄로 분리.
   prepRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 8, flexWrap: 'wrap' },
   prepText: { fontSize: 12, color: '#8E8E93', fontWeight: '500' },

@@ -415,10 +415,10 @@ class AlarmRunner {
       // 해결한 검증된 경로라 — 포그라운드 경로도 여기에 통일해서 같은 보호를 받게 한다.
       const res = await patchLocation(`/api/journeys/${this.target.journeyId}/location`, token, lat, lng);
       if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 data 없음 — journeyId:${this.target.journeyId}`); return; }
-      const { journey_status, preparation_time, interval, which_station, departure_alarm_time, candidates, effective_priority_type, effective_transit_type, no_candidates_reason } = res.data;
+      const { journey_status, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason } = res.data;
       // SUBWAY/BUS 성공 시에만 candidates가 옴 — store가 화면과 무관하게 최신값을 들고 있어서
       // 다른 화면을 다녀와도 최신 후보가 보인다.
-      useRouteCandidatesStore.getState().setCandidates(`j_${this.target.journeyId}`, candidates, effective_priority_type, effective_transit_type, departure_alarm_time, no_candidates_reason);
+      useRouteCandidatesStore.getState().setCandidates(`j_${this.target.journeyId}`, candidates, departure_alarm_time, no_candidates_reason);
       dlog('FOREGROUND', `[포그라운드] /location 응답 — journeyId:${this.target.journeyId} status:${journey_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time}`);
       // 지금 떠 있는 알람 목록 화면이 있으면(생성 직후 화면 등) 재조회 없이 즉시 반영하게 알림
       emitAlarmLocationUpdate({ journeyId: this.target.journeyId, status: journey_status, departureAlarmTime: departure_alarm_time });
@@ -517,9 +517,9 @@ class AlarmRunner {
       // 쓰는 patchLocation()으로 통일(위 pollPersonal의 상세 주석 참고).
       const res = await patchLocation(`/api/appointments/${this.target.appointmentId}/participants/location`, token, lat, lng);
       if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 데이터 없음 — appointmentId:${this.target.appointmentId}`); return; }
-      const { participant_status, appointment_status, estimated_arrival, preparation_time, interval, which_station, departure_alarm_time, candidates, effective_priority_type, effective_transit_type, no_candidates_reason } = res.data;
+      const { participant_status, appointment_status, estimated_arrival, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason } = res.data;
       // 개인/귀가와 동일하게 그룹도 store에 갱신한다(pollPersonal 참고).
-      useRouteCandidatesStore.getState().setCandidates(`a_${this.target.appointmentId}`, candidates, effective_priority_type, effective_transit_type, departure_alarm_time, no_candidates_reason);
+      useRouteCandidatesStore.getState().setCandidates(`a_${this.target.appointmentId}`, candidates, departure_alarm_time, no_candidates_reason);
       dlog('FOREGROUND', `[포그라운드] /location 응답 — appointmentId:${this.target.appointmentId} participantStatus:${participant_status} appointmentStatus:${appointment_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time}`);
       useAppointmentStatusStore.getState().setStatus(this.target.appointmentId, appointment_status);
       // 지금 떠 있는 알람 목록 화면이 있으면(생성 직후 화면 등) 재조회 없이 즉시 반영하게 알림

@@ -19,8 +19,6 @@ export type ParticipantLocationResponse = {
     // 후보 알림 카드(2026-09-04, 개인/귀가와 동일 필드를 그룹에 확장) —
     // journeys.ts의 LocationResponse.data와 동일한 의미, RouteCandidatesView 참고.
     candidates?: RouteCandidate[];
-    effective_priority_type?: string | null;
-    effective_transit_type?: string | null;
     no_candidates_reason?: string | null;
   };
 };

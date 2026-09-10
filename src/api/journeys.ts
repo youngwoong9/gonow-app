@@ -95,9 +95,17 @@ export type RouteCandidate = {
   // 아닌 카드 — 탭해도 이 축의 override는 안 바뀌고 대표만 바뀐다(2026-09-08, 이원 선호 정책).
   priority_types?: string[];
   segments?: RouteSegment[];
-  // 이 후보의 이동수단(2026-09-08, SUBWAY+BUS 혼합 풀 도입) — optional인 이유는 위
-  // departure_deadline과 동일(이 필드 추가 이전 캐시엔 없을 수 있음).
-  transit_type?: 'SUBWAY' | 'BUS';
+  // 이 후보의 이동수단(2026-09-08, SUBWAY+BUS 혼합 풀 도입 / 2026-09-10, MIXED 추가) —
+  // optional인 이유는 위 departure_deadline과 동일(이 필드 추가 이전 캐시엔 없을 수 있음).
+  // MIXED는 ALL 모드 한정으로만 오고, 회원의 선호(TransitType)로는 절대 표현되지 않는다
+  // (RouteCandidatesView.handleSelect가 이 값을 override 요청에 그대로 실어 보내지 않도록
+  // 항상 비표준 취급하는 이유이기도 함).
+  transit_type?: 'SUBWAY' | 'BUS' | 'MIXED';
+  // 플라스크가 뽑은 실제 대표 후보 표시(2026-09-10) — "현재 알림" 배지는 이제 이 값을 그대로
+  // 읽는다. effective_priority_type/effective_transit_type 재구성 방식은 ALL 선호(대표가
+  // SUBWAY/BUS/MIXED 중 아무거나 될 수 있음)에서 구조적으로 항상 실패해서 대체됐다. optional인
+  // 이유는 위 필드들과 동일(이 필드 추가 이전 캐시엔 없을 수 있음).
+  is_representative?: boolean;
 };
 
 export type LocationResponse = {
@@ -111,15 +119,6 @@ export type LocationResponse = {
     which_station: string | null;
     boarding_time: string | null;
     candidates?: RouteCandidate[];
-    // 지금 이 여정에 실제로 적용 중인 priority_type('MIN_TIME'/'MIN_TRANSFER') — override가
-    // 있으면 그 값, 없으면 회원 전역 설정(2026-09-03). 후보 카드 중 "현재 알림"이 어느
-    // 카드인지 판별할 때 boarding_time 대신 이 값으로 candidate.priority_types와 매칭한다 —
-    // 서로 다른 두 경로가 같은 첫 열차로 출발해 boarding_time이 우연히 같아지는 경우가 있어서
-    // boarding_time만으론 구분이 안 됨(실기기 발견).
-    effective_priority_type?: string | null;
-    // 지금 이 여정에 실제로 적용 중인 transit_type('SUBWAY'/'BUS') — effective_priority_type과
-    // 동일한 이유(2026-09-08)로 별도로 둔다. isCurrent 판별 시 둘 다 일치해야 "현재 알림"이다.
-    effective_transit_type?: string | null;
     // candidates가 비어있는 이유(2026-09-04) — 후보 카드 시트가 "아직 계산 안 됨"과 "확정된
     // 이유로 후보가 원래 없음"을 구분해서 안내하는 데 쓴다. "WALK_ONLY"(700m 이내 도보 전용
     // 확정) / "NO_ROUTE"(제시간에 갈 수 있는 대중교통 경로가 없음 확정 — 이때도 여정은
