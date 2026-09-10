@@ -6,7 +6,6 @@ import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { createJourneysApi, ensureFutureDateTime, getRepeatLabel, JourneyDetail, maskToRepeatDays, nextOccurrenceDate, PersonalJourneyPayload, repeatDaysToMask, targetTimeToAmpmHourMinute, toTargetTime } from '@/src/api/journeys';
 import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { alarmService } from '@/src/services/alarmService';
-import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import RouteCandidatesView from '@/src/screens/alarmManage/RouteCandidatesView';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
 import { toTransportMode, canNavigateAlarm, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
@@ -282,11 +281,10 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
       };
 
       if (isEditMode && editAlarm.journeyId) {
-        const res = await journeysApi.updatePersonal(editAlarm.journeyId, payload);
         // priority_override는 이제 서버(Journey 엔티티)가 수정 시점에 직접 리셋한다
-        // (JourneyService.updatePersonalJourney 참고) — 프론트가 따로 지울 것 없음. 캐시된
-        // 후보 카드는 예전 시각 기준이라 그대로 남아있으면 혼란을 주므로 이건 계속 비운다.
-        useRouteCandidatesStore.getState().clear(`j_${editAlarm.journeyId}`).catch(() => {});
+        // (JourneyService.updatePersonalJourney 참고) — 프론트가 따로 지울 것 없음. 후보 카드
+        // 캐시 정리도 updatePersonal이 처리한다.
+        const res = await journeysApi.updatePersonal(editAlarm.journeyId, payload);
         if (res.data.journey_status === 'READY') {
           alarmService.start({ alarmType: 'personal', destination: payload.dest_name, journeyId: editAlarm.journeyId, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car'), repeatDays: payload.repeat_days });
         } else if (res.data.journey_status === 'SCHEDULED') {

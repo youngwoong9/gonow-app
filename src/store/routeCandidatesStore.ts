@@ -23,13 +23,13 @@ interface JourneyCandidates {
   // candidates가 빈 배열인 확정된 이유 — "아직 계산 안 됨"과 구분해서 시트가 안내 문구를
   // 고르는 데 쓴다. "WALK_ONLY" | "NO_ROUTE" | null.
   noCandidatesReason: string | null;
-  // 비표준(priority_types가 빈) 카드를 유저가 직접 탭해서 골랐을 때만 채워지는 pin(2026-09-09).
-  // 표준 카드는 priority_type/transit_type "레시피"만으로 다음 폴링에서도 같은 후보를 다시
-  // 찾아낼 수 있지만, 비표준 카드는 그 레시피가 없어서(priority_types=[]) departure_alarm_time을
-  // 직접 기억해두는 것 말고는 "이게 그 카드다"를 재현할 방법이 없다. setCandidates()가 매
-  // 폴링마다 이 값이 서버의 실제 departure_alarm_time과 여전히 일치하는지 검사해서, 다음 GPS
-  // 재계산(callFlaskAndUpdate, 500m 이탈마다)이 표준 override 기준으로 덮어써버리면 자동으로
-  // null로 풀린다 — "이미 서버가 되돌린 값을 계속 대표인 것처럼 보여주는" 거짓 표시를 방지.
+  // 유저가 카드를 직접 탭해서 골랐을 때 채워지는 pin(2026-09-09). 서버엔 override 개념이
+  // 없어서(2026-09-10 폐기) 탭은 이번 회차 departureAlarmTime만 바꾸고, 다음 GPS 재계산
+  // (callFlaskAndUpdate, 500m 이탈마다)은 항상 회원 전역 설정 기준으로 대표를 다시 뽑는다 —
+  // 그 사이(탭 직후 ~ 다음 실제 재계산) 화면에 즉시 반영하려고 로컬에만 잠깐 기억해두는
+  // 값이다. setCandidates()가 매 폴링마다 이 값이 서버의 실제 departure_alarm_time과 여전히
+  // 일치하는지 검사해서, 다음 재계산이 다른 대표를 들고 오면 자동으로 null로 풀린다 —
+  // "이미 서버가 되돌린 값을 계속 대표인 것처럼 보여주는" 거짓 표시를 방지.
   manualDepartureAlarmTime: string | null;
   // manualDepartureAlarmTime과 함께 저장되는 후보 식별용 서명(2026-09-10) — 물리적으로 다른
   // 두 경로가 우연히 departure_alarm_time까지 완전히 같은 값으로 계산될 수 있어(멀티모달
@@ -50,12 +50,13 @@ interface RouteCandidatesState {
     currentDepartureAlarmTime: string | null | undefined,
     noCandidatesReason?: string | null,
   ) => Promise<void>;
-  // 비표준 카드 수동 선택 pin(2026-09-09) — RouteCandidatesView의 handleSelect가 카드 탭
-  // 직후 호출한다. setCandidates와 분리한 이유: 이건 폴링 결과 반영이 아니라 "방금 유저가
-  // 이 카드를 골랐다"는 별도 사실이기 때문.
+  // 카드 수동 선택 pin(2026-09-09) — RouteCandidatesView의 handleSelect가 카드 탭 직후
+  // 호출한다. setCandidates와 분리한 이유: 이건 폴링 결과 반영이 아니라 "방금 유저가 이
+  // 카드를 골랐다"는 별도 사실이기 때문.
   pinManualSelection: (key: string, departureAlarmTime: string, candidateSignature: string) => Promise<void>;
   getCandidates: (key: string) => JourneyCandidates | undefined;
   clear: (key: string) => Promise<void>;
+  clearAll: () => Promise<void>;
 }
 
 // 같은 JS 컨텍스트 안에서 setCandidates/clear가 짧은 시간에 여러 번 불리면 읽고→고치고→쓰는
@@ -93,7 +94,7 @@ export const useRouteCandidatesStore = create<RouteCandidatesState>((set, get) =
       return withWriteLock(async () => {
         const prev = get().byKey[key];
         // manualDepartureAlarmTime은 이번 폴링이 확인한 실제 시각과 여전히 일치할 때만 넘어간다
-        // — 서버가 다음 GPS 재계산에서 표준 override 기준으로 덮어썼다면 여기서 자동으로 풀린다.
+        // — 다음 GPS 재계산이 회원 전역 설정 기준으로 다른 대표를 들고 왔다면 여기서 자동으로 풀린다.
         const manualPinStillValid =
           prev?.manualDepartureAlarmTime != null
           && currentDepartureAlarmTime != null
@@ -138,6 +139,15 @@ export const useRouteCandidatesStore = create<RouteCandidatesState>((set, get) =
         const { [key]: _removed, ...rest } = get().byKey;
         set({ byKey: rest });
         await persist(rest);
+      }),
+    // 로그아웃 시 호출(2026-09-10 추가) — journeyId/appointmentId는 회원과 무관한 전역
+    // 시퀀스라, 로그아웃 후 다른 계정으로 로그인하면 그 계정의 새 여정/약속이 이전 계정이
+    // 쓰던 journeyId/appointmentId와 우연히 같은 키(j_.../a_...)로 겹칠 수 있다 — 그대로
+    // 두면 다음 계정이 로그인 직후 잠깐 이전 계정의 후보 카드를 보게 된다.
+    clearAll: () =>
+      withWriteLock(async () => {
+        set({ byKey: {} });
+        await AsyncStorage.removeItem(CANDIDATES_STORAGE_KEY);
       }),
   };
 });

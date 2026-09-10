@@ -89,8 +89,12 @@ export function getAlarmTimeDisplay(params: {
       return { state: 'moving', heroText: '이동 중', subText: targetLabel };
     }
     if (myStatus === 'NEARDEST') {
-      // NEARDEST 진입 전 플라스크 호출로 이미 확정됨 — null 불가능.
-      return { state: 'neardest', heroText: `준비 시작 ${to24hFromIso(departureAlarmTime!)}`, subText: targetLabel };
+      // departureAlarmTime은 이 구간에서도 alarmService.ts(DEPARTING/NEARDEST 폴링 가드,
+      // handlePersonalStatus 참고)가 falsy일 수 있다고 보고 조건부로만 갱신한다 — "NEARDEST면
+      // 항상 확정됨"은 그 가드 존재 자체와 모순되므로 null이면 안전한 문구로 폴백한다.
+      return departureAlarmTime
+        ? { state: 'neardest', heroText: `준비 시작 ${to24hFromIso(departureAlarmTime)}`, subText: targetLabel }
+        : { state: 'neardest', heroText: '곧 도착', subText: targetLabel };
     }
     if (myStatus === 'ARRIVED') {
       return { state: 'arrived', heroText: '도착 완료', subText: targetLabel };

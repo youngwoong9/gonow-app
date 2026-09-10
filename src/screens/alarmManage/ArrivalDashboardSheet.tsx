@@ -1,5 +1,6 @@
 import { createAppointmentsApi, DashboardParticipant } from '@/src/api/appointments';
 import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
+import { formatAmPmClock } from '@/src/utils/timeFormat';
 import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -16,23 +17,8 @@ const appointmentsApi = createAppointmentsApi();
 
 const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
 
-function formatEstimatedArrival(isoString: string): string {
-  const d = new Date(isoString);
-  const h = d.getHours();
-  const m = d.getMinutes();
-  const ampm = h >= 12 ? '오후' : '오전';
-  const displayH = h > 12 ? h - 12 : h === 0 ? 12 : h;
-  return m === 0 ? `${ampm} ${displayH}시` : `${ampm} ${displayH}시 ${m}분`;
-}
-
-function formatTargetTime(isoString: string): string {
-  const d = new Date(isoString);
-  const h = d.getHours();
-  const m = d.getMinutes();
-  const ampm = h >= 12 ? '오후' : '오전';
-  const displayH = h > 12 ? h - 12 : h === 0 ? 12 : h;
-  return m === 0 ? `${ampm} ${displayH}시` : `${ampm} ${displayH}시 ${m}분`;
-}
+const formatEstimatedArrival = formatAmPmClock;
+const formatTargetTime = formatAmPmClock;
 
 function TransportBadge({ transport }: { transport: 'TRANSIT' | 'DRIVING' }) {
   if (transport === 'TRANSIT') {

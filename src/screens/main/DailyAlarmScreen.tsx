@@ -312,12 +312,9 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
             <SwipeableAlarmCard key={alarm.id} onDelete={async () => {
               if (!alarm.journeyId) return;
               try {
-                await journeysApi.deleteJourney(alarm.journeyId);
+                await journeysApi.deleteJourney(alarm.journeyId); // 후보 카드 캐시 정리는 deleteJourney가 처리
                 // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
                 alarmService.stop(alarm.journeyId);
-                // 알람 수정 화면들은 이미 후보 카드 캐시를 지우는데 삭제는 빠져있었다(2026-09-04
-                // 발견) — 없어진 여정의 캐시가 계속 남아있을 이유가 없음.
-                useRouteCandidatesStore.getState().clear(`j_${alarm.journeyId}`).catch(() => {});
               } catch { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
               setPersonal(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
@@ -397,7 +394,9 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 }
                 // alarmService.stop()이 내부적으로 ACTIVE_APPOINTMENTS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
                 alarmService.stop(undefined, alarm.appointmentId);
-                // 개인/귀가와 동일 — 없어진 약속의 후보 카드 캐시가 계속 남아있을 이유가 없음(2026-09-04).
+                // deleteAppointment(방장 분기)는 자체적으로 캐시를 비우지만, removeParticipant(탈퇴
+                // 분기)는 "추방"과 함수가 같아서 API 계층에서 자동으로 못 비운다 — 이 분기(자진 탈퇴)
+                // 한정으로 여기서 직접 비운다.
                 useRouteCandidatesStore.getState().clear(`a_${alarm.appointmentId}`).catch(() => {});
               } catch { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
               setGroup(prev => prev.filter(a => a.id !== alarm.id));
@@ -460,12 +459,9 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
             <SwipeableAlarmCard key={alarm.id} onDelete={async () => {
               if (!alarm.journeyId) return;
               try {
-                await journeysApi.deleteJourney(alarm.journeyId);
+                await journeysApi.deleteJourney(alarm.journeyId); // 후보 카드 캐시 정리는 deleteJourney가 처리
                 // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
                 alarmService.stop(alarm.journeyId);
-                // 알람 수정 화면들은 이미 후보 카드 캐시를 지우는데 삭제는 빠져있었다(2026-09-04
-                // 발견) — 없어진 여정의 캐시가 계속 남아있을 이유가 없음.
-                useRouteCandidatesStore.getState().clear(`j_${alarm.journeyId}`).catch(() => {});
               } catch { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
               setHome(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();

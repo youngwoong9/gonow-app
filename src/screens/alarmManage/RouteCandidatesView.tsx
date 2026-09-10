@@ -1,6 +1,9 @@
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
+import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { createJourneysApi, type RouteCandidate, type RouteSegment } from '@/src/api/journeys';
 import { createAppointmentsApi } from '@/src/api/appointments';
+import { type PriorityType } from '@/src/api/members';
+import { formatAmPmClock } from '@/src/utils/timeFormat';
 import { alarmService } from '@/src/services/alarmService';
 import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import { getSubwayLineColor, getBusTypeColor } from '@/src/utils/subwayLineColors';
@@ -12,22 +15,38 @@ import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } fr
 const journeysApi = createJourneysApi();
 const appointmentsApi = createAppointmentsApi();
 
-// 후보 알림 카드 — SUBWAY/BUS 모드에서 후보가 옴(최단시간/최소환승 2개, 겹치면
-// 플라스크가 1개로 병합). 카드를 탭하면 그 후보의 priority_type + 이미 계산되어 있던
-// departure_alarm_time을 그대로 journeysApi.selectPriority()로 서버에 보내
-// Journey.priorityOverride/departureAlarmTime을 직접 갱신한다 — 플라스크 재호출/재폴링 없음
-// (READY 상태에서만 허용, 아래 handleSelect 참고).
-// 실제로 채택된(대표) 카드에만 "현재 알림" 배지 + 굵은 파란 테두리를 주고, [최단시간]/
-// [최소환승] 태그는 "왜 이 카드가 존재하는지"를 알려주는 정보라 모든 카드에 유지한다.
+// 정렬 옵션 — GoNow PriorityType 3종과 1:1 대응(네이버 지도의 "최적경로순"/"빠른도착순"은
+// 도입 안 함, 2026-09-10). 플라스크 candidate_sort_key()(transit_route.py)와 동일한 5단계
+// 결정론적 비교를 프론트에서 그대로 재현한다 — 선택한 축이 1순위, 나머지 두 축은 기본 순서
+// (시간→환승→도보) 유지, 4순위 첫 역/정류장까지 도보시간, 5순위 candidateSignature(경로
+// 식별자, 이 파일 하단 정의 — 백엔드의 _route_shape_key와 동일한 역할). 정렬에 필요한 값이
+// 이미 candidate JSON에 다 있어서 서버 재호출 없이 클라이언트에서 바로 재정렬한다.
+const SORT_OPTIONS: { key: PriorityType; label: string }[] = [
+  { key: 'MIN_TIME', label: '최단시간순' },
+  { key: 'MIN_TRANSFER', label: '최소환승순' },
+  { key: 'MIN_WALK', label: '최소도보순' },
+];
 
-function formatClock(isoString: string): string {
-  const d = new Date(isoString);
-  const h = d.getHours();
-  const m = d.getMinutes();
-  const ampm = h >= 12 ? '오후' : '오전';
-  const displayH = h > 12 ? h - 12 : h === 0 ? 12 : h;
-  return m === 0 ? `${ampm} ${displayH}시` : `${ampm} ${displayH}시 ${m}분`;
-}
+// 여기 들어가는 키는 전부 숫자 필드여야 compareCandidates()의 뺄셈 비교가 성립한다 —
+// keyof RouteCandidate 전체가 아니라 숫자 필드로만 타입을 좁혀서, 문자열 필드를 실수로
+// 넣으면 컴파일 타임에 막히게 한다(런타임 NaN 비교로 새는 걸 방지, 2026-09-10).
+type NumericCandidateField = 'duration_sec' | 'transfer_count' | 'total_walk_time';
+const SORT_METRIC_ORDER: Record<PriorityType, NumericCandidateField[]> = {
+  MIN_TIME: ['duration_sec', 'transfer_count', 'total_walk_time'],
+  MIN_TRANSFER: ['transfer_count', 'duration_sec', 'total_walk_time'],
+  MIN_WALK: ['total_walk_time', 'duration_sec', 'transfer_count'],
+};
+
+// 후보 알림 카드 — SUBWAY/BUS/MIXED 혼합 풀에서 후보가 옴. 카드를 탭하면 이미 계산되어
+// 있던 그 후보의 departure_alarm_time만 journeysApi.selectPriority()로 서버에 보내
+// Journey.departureAlarmTime을 갱신한다 — 플라스크 재호출/재폴링 없음(READY 상태에서만
+// 허용, 아래 handleSelect 참고). 이 선택은 "이번엔 이걸 타겠다"는 1회성 의사표시일 뿐이라
+// 다음 실제 재계산(GPS 갱신)에는 전혀 영향을 주지 않는다 — 항상 회원 전역 설정 기준으로
+// 대표가 다시 뽑힌다(2026-09-10, TransitType/PriorityType override 정책 폐기).
+// 실제로 채택된(대표) 카드에만 "현재 알림" 배지 + 굵은 파란 테두리를 주고, [최단시간]/
+// [최소환승] 태그는 "왜 이 카드가 존재하는지"를 알려주는 순수 정보성 표시라 모든 카드에 유지한다.
+
+const formatClock = formatAmPmClock;
 
 function formatDurationMin(durationSec: number): string {
   const min = Math.round(durationSec / 60);
@@ -40,6 +59,7 @@ function formatDurationMin(durationSec: number): string {
 const PRIORITY_LABELS: Record<string, string> = {
   MIN_TIME: '최단시간',
   MIN_TRANSFER: '최소환승',
+  MIN_WALK: '최소도보',
 };
 
 // 구간 하나의 막대 색 — SUBWAY는 노선 공식색, BUS는 유형별 색(간선/지선/마을 등, 2026-09-09 —
@@ -161,6 +181,21 @@ function RouteSummary({ segments }: { segments: RouteSegment[] }) {
 // 같이 써야 한다(pinManualSelection 호출부, isCurrent 계산부 참고).
 function candidateSignature(c: RouteCandidate): string {
   return (c.segments ?? []).map((s) => `${s.type}:${s.line_name ?? ''}`).join('|');
+}
+
+// SORT_METRIC_ORDER의 1~3순위를 먼저 비교하고, 그래도 동점이면 4순위(첫 역/정류장까지
+// 도보시간) → 5순위(candidateSignature, deterministic ID)로 내려간다 — 플라스크
+// candidate_sort_key()와 동일한 5단계.
+function compareCandidates(a: RouteCandidate, b: RouteCandidate, sortOption: PriorityType): number {
+  for (const key of SORT_METRIC_ORDER[sortOption]) {
+    const diff = a[key] - b[key];
+    if (diff !== 0) return diff;
+  }
+  const walkDiff = a.walk_to_station_min - b.walk_to_station_min;
+  if (walkDiff !== 0) return walkDiff;
+  const aSig = candidateSignature(a);
+  const bSig = candidateSignature(b);
+  return aSig < bSig ? -1 : aSig > bSig ? 1 : 0;
 }
 
 function FlowStep({ label, value }: { label: string; value: string }) {
@@ -296,8 +331,9 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   const isReadOnly = liveStatus != null && liveStatus !== 'READY';
 
   const data = useRouteCandidatesStore((s) => s.getCandidates(storeKey));
-  // 탭한 카드 인덱스만 스피너 표시용으로 잠깐 들고 있는다 — 실제 override 저장은 즉시 끝나고
-  // pollNow()의 서버 왕복은 백그라운드에서 진행되므로, 응답이 오면(store 갱신) 자동으로 사라짐.
+  // 탭한 카드 인덱스만 스피너 표시용으로 잠깐 들고 있는다 — 서버 저장(departureAlarmTime만
+  // 갱신)은 즉시 끝나고, pollNow()의 서버 왕복은 백그라운드에서 진행되므로, 응답이 오면
+  // (store 갱신) 자동으로 사라짐.
   const [selectingIndex, setSelectingIndex] = useState<number | null>(null);
 
   // 이동수단 탭(전체/버스/지하철/버스+지하철, 2026-09-09 도입, MIXED 탭 2026-09-10 추가) —
@@ -306,41 +342,63 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   useEffect(() => {
     setActiveTab('ALL');
   }, [storeKey]);
+
+  // 정렬 옵션(2026-09-10) — 기본값은 회원 전역 설정(MemberSetting.priorityType)이다. 네이버
+  // 지도의 "최적경로순"(기본, 종합 기준)에 대응하는 별도 옵션을 만드는 대신, "회원이 평소
+  // 중요하게 여기는 축"을 그대로 초기 정렬로 쓴다 — 이미 대표 카드/배지 선정에 쓰는 것과
+  // 같은 기준이라 화면 전체가 일관돼 보인다. memberSettingStore(로그인 시 채워지고 설정
+  // 저장 시 갱신됨, 2026-09-11)에서 동기적으로 읽어오므로 네트워크 응답을 기다릴 필요가
+  // 없다 — 매번 getMyProfile()을 호출해서 응답 오기 전엔 틀린 기본값으로 먼저 그렸다가
+  // 실제 값으로 다시 정렬되는 깜빡임이 있었는데, 그 원인 자체(매번 새로 조회)를 없앴다.
+  const storedPriorityType = useMemberSettingStore((s) => s.priorityType);
+  const [sortOption, setSortOption] = useState<PriorityType>(storedPriorityType ?? 'MIN_TIME');
+  // 유저가 직접 정렬 칩을 탭한 뒤에는 저장소 값이 뒤늦게 바뀌어도(예: 이 화면이 열려있는
+  // 동안 드물게 refresh가 뒤늦게 도착) 그 선택을 덮어쓰면 안 된다(2026-09-10 발견).
+  const userPickedSortRef = React.useRef(false);
+  // storeKey(다른 여정/약속의 후보 화면으로 전환)가 바뀌면 activeTab과 동일하게 유저 선택
+  // 기록을 리셋하고 저장소 기준 기본값으로 되돌린다 — 이 컴포넌트가 언마운트 없이 재사용되는
+  // 호출부가 있어([]에만 의존하면 이전 여정에서 고른 정렬이 새 여정 화면에도 남는 버그가 됨).
+  useEffect(() => {
+    userPickedSortRef.current = false;
+    setSortOption(storedPriorityType ?? 'MIN_TIME');
+  }, [storeKey]);
+  // 저장소 값이 나중에 바뀌면(드물게 로그인 refresh가 이 화면보다 늦게 끝났거나, 설정 화면에서
+  // 방금 바꾼 경우) 유저가 그 사이 직접 고르지 않았을 때만 반영한다.
+  useEffect(() => {
+    if (!userPickedSortRef.current) setSortOption(storedPriorityType ?? 'MIN_TIME');
+  }, [storedPriorityType]);
+  // 정상 흐름(로그인 시 refresh)에선 저장소가 이미 채워져 있어 아래가 실행되지 않는다 —
+  // 콜드스타트 타이밍 등으로 드물게 비어있는 경우에만 폴백으로 한 번 채운다.
+  useEffect(() => {
+    if (storedPriorityType === null) useMemberSettingStore.getState().refresh();
+  }, [storedPriorityType]);
+
   const busCount = data?.candidates.filter((c) => c.transit_type === 'BUS').length ?? 0;
   const subwayCount = data?.candidates.filter((c) => c.transit_type === 'SUBWAY').length ?? 0;
   const mixedCount = data?.candidates.filter((c) => c.transit_type === 'MIXED').length ?? 0;
-  // 원래 인덱스를 유지해야 selectingIndex 스피너/현재 알림 판정이 필터링 후에도 어긋나지 않는다.
+  // 원래 인덱스를 유지해야 selectingIndex 스피너/현재 알림 판정이 필터링·정렬 후에도
+  // 어긋나지 않는다.
   const visibleCandidates = (data?.candidates ?? [])
     .map((candidate, index) => ({ candidate, index }))
-    .filter(({ candidate }) => activeTab === 'ALL' || candidate.transit_type === activeTab);
+    .filter(({ candidate }) => activeTab === 'ALL' || candidate.transit_type === activeTab)
+    .sort((a, b) => compareCandidates(a.candidate, b.candidate, sortOption));
 
-  // 카드 탭 → 대표 경로 교체. candidate엔 이미 확정된 departure_alarm_time/which_station이
-  // 다 있으므로, 플라스크를 다시 부를 필요 없이 그 값을 그대로 서버에 반영하고
-  // (transitTypeOverride/priorityOverride/departureAlarmTime) 로컬 단계별 알람도 즉시 재등록한다.
-  // "표준 옵션"(자기 풀 안에서 MIN_TIME/MIN_TRANSFER 중 하나 이상을 이긴) 카드만 override
-  // 두 값을 함께 갱신하고, 아니면 null/null을 보내 이번 대표(departure_alarm_time)만 바꾸고
-  // override는 그대로 유지한다(2026-09-08, 이원 선호 정책 — CLAUDE.md 참고).
+  // 카드 탭 → 이번 대표(departure_alarm_time)만 교체. candidate엔 이미 확정된
+  // departure_alarm_time/which_station이 다 있으므로, 플라스크를 다시 부를 필요 없이 그
+  // 값을 그대로 서버에 반영하고(Journey.departureAlarmTime) 로컬 단계별 알람도 즉시
+  // 재등록한다. override 축 자체가 없으므로(2026-09-10 폐기) 모든 카드가 동일하게 동작한다.
   const handleSelect = (index: number, candidate: RouteCandidate) => {
     if (isReadOnly) return; // READY가 아니면 서버가 400으로 거부함 — 아예 요청을 보내지 않음
-    // MIXED는 항상 비표준 취급(2026-09-10) — transitTypeOverride는 TransitType(ALL/SUBWAY/BUS)만
-    // 표현 가능해서 MIXED를 보낼 방법이 없고(혼합 경로는 선호 축이 아니라는 설계), 서버도
-    // effectiveTransitType이 절대 'MIXED'가 될 수 없어 표준 레시피 매칭이 구조적으로 항상
-    // 실패한다 — 그래서 애초에 표준 취급하면 안 된다.
-    const isStandard = (candidate.priority_types?.length ?? 0) > 0 && candidate.transit_type !== 'MIXED';
-    const transitType = isStandard ? candidate.transit_type ?? null : null;
-    const priorityType = isStandard ? candidate.priority_types![0] : null;
     setSelectingIndex(index);
     const request = journeyId != null
-      ? journeysApi.selectPriority(journeyId, transitType, priorityType, candidate.departure_alarm_time)
-      : appointmentsApi.selectParticipantPriority(appointmentId!, transitType, priorityType, candidate.departure_alarm_time);
+      ? journeysApi.selectPriority(journeyId, candidate.departure_alarm_time)
+      : appointmentsApi.selectParticipantPriority(appointmentId!, candidate.departure_alarm_time);
     request
       .then(() => {
-        // 표준/비표준 모두 동일하게 pin — is_representative는 플라스크가 다음 GPS 재계산 때만
-        // 새로 찍어주는 값이라(2026-09-10), 지금 탭한 카드가 그 전까지 화면에서 바로 "현재
-        // 알림"으로 보이려면 로컬에서 departure_alarm_time을 직접 pin하는 수밖에 없다. 다음
-        // 실제 재계산이 새 is_representative를 들고 오면(표준 카드는 override로 인해 같은
-        // 대표가 다시 뽑히는 게 보통이지만, 비표준 카드는 override 축이 안 바뀌므로 다음
-        // 재계산에서 표준 대표로 되돌아갈 수 있음) manualPinStillValid 검사로 자동 해제된다.
+        // is_representative는 플라스크가 다음 GPS 재계산 때만 새로 찍어주는 값이라, 지금 탭한
+        // 카드가 그 전까지 화면에서 바로 "현재 알림"으로 보이려면 로컬에서 departure_alarm_time을
+        // 직접 pin하는 수밖에 없다. 다음 실제 재계산이 오면(항상 회원 전역 설정 기준으로 새
+        // 대표가 다시 뽑힘) manualPinStillValid 검사로 이 pin은 자동 해제된다.
         useRouteCandidatesStore.getState().pinManualSelection(
           storeKey, candidate.departure_alarm_time, candidateSignature(candidate),
         );
@@ -370,13 +428,16 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
 
       {!data || data.candidates.length === 0 ? (
         <View style={styles.emptyContainer}>
-          {/* WALK_ONLY(700m 이내 도보 확정)/NO_ROUTE(대중교통 없음 확정)/null(아직 계산 전)을
-              구분해서 안내 — 뭉뚱그리면 "알람이 안 잡힌 건가" 하는 불필요한 불안을 준다. */}
+          {/* WALK_ONLY(700m 이내 도보 확정)/NO_ROUTE(대중교통 없음 확정)/DRIVING(자가용
+              모드)/null(아직 계산 전)을 구분해서 안내 — 뭉뚱그리면 "알람이 안 잡힌 건가" 하는
+              불필요한 불안을 준다. */}
           <Text style={[styles.emptyText, data?.noCandidatesReason === 'NO_ROUTE' && styles.emptyTextWarning]}>
             {data?.noCandidatesReason === 'WALK_ONLY'
               ? '가까운 거리라 지하철 대신 도보로 안내하고 있어요.\n출발 알람은 평소처럼 정상 작동해요.'
               : data?.noCandidatesReason === 'NO_ROUTE'
               ? '제시간에 도착할 수 있는 대중교통 경로가 없어요.\n택시 등 다른 이동 수단을 확인해 주세요.'
+              : data?.noCandidatesReason === 'DRIVING'
+              ? '자가용 모드라 경로 후보가 없어요.\n출발 알람은 평소처럼 정상 작동해요.'
               : '아직 계산된 경로 후보가 없어요.\n위치 정보를 받으면 표시됩니다.'}
           </Text>
         </View>
@@ -401,6 +462,20 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
             ))}
           </View>
 
+          <View style={styles.sortRow}>
+            {SORT_OPTIONS.map((opt) => (
+              <TouchableOpacity
+                key={opt.key}
+                style={[styles.sortChip, sortOption === opt.key && styles.sortChipActive]}
+                onPress={() => { userPickedSortRef.current = true; setSortOption(opt.key); }}
+              >
+                <Text style={[styles.sortChipText, sortOption === opt.key && styles.sortChipTextActive]}>
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
           <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
             {visibleCandidates.length === 0 ? (
               <Text style={[styles.emptyText, { marginTop: 40 }]}>해당 이동수단의 경로 후보가 없어요.</Text>
@@ -409,12 +484,12 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
                 <CandidateCard
                   key={index}
                   candidate={candidate}
-                  // manualDepartureAlarmTime이 있으면(비표준 카드를 방금 pin함) 그게 유일한 판정
-                  // 기준이다 — pin 전 대표였던 카드와 동시에 "현재 알림"이 뜨는 걸 막는다
-                  // (2026-09-09 실기기 발견). 아니면 플라스크가 직접 표시한 is_representative를
-                  // 그대로 읽는다(2026-09-10) — candidate.transit_type을 effectiveTransitType과
-                  // 비교해서 재구성하던 예전 방식은 ALL 선호 회원(대표가 SUBWAY/BUS/MIXED 중
-                  // 아무거나 될 수 있음)에서 구조적으로 항상 실패했다.
+                  // manualDepartureAlarmTime이 있으면(방금 카드를 pin함) 그게 유일한 판정 기준이다
+                  // — pin 전 대표였던 카드와 동시에 "현재 알림"이 뜨는 걸 막는다(2026-09-09 실기기
+                  // 발견). 아니면 플라스크가 직접 표시한 is_representative를 그대로 읽는다
+                  // (2026-09-10) — candidate.transit_type을 effectiveTransitType과 비교해서
+                  // 재구성하던 예전 방식은 ALL 선호 회원(대표가 SUBWAY/BUS/MIXED 중 아무거나 될
+                  // 수 있음)에서 구조적으로 항상 실패했다.
                   isCurrent={
                     data.manualDepartureAlarmTime != null
                       ? candidate.departure_alarm_time === data.manualDepartureAlarmTime
@@ -462,6 +537,17 @@ const styles = StyleSheet.create({
   tabItemActive: { backgroundColor: '#1A1A1A' },
   tabText: { fontSize: 13, fontWeight: '600', color: '#8E8E93' },
   tabTextActive: { color: '#FFFFFF' },
+  sortRow: {
+    flexDirection: 'row', gap: 8,
+    paddingHorizontal: 16, paddingBottom: 12,
+  },
+  sortChip: {
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14,
+    borderWidth: 1, borderColor: '#E0E0E0',
+  },
+  sortChipActive: { borderColor: '#007AFF', backgroundColor: '#EAF2FF' },
+  sortChipText: { fontSize: 12, fontWeight: '600', color: '#8E8E93' },
+  sortChipTextActive: { color: '#007AFF' },
   content: { paddingHorizontal: 16, paddingBottom: 24 },
   card: {
     backgroundColor: '#F5F5F5', borderRadius: 16,

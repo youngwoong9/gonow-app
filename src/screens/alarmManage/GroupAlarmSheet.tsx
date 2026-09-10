@@ -1,8 +1,8 @@
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
 import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
 import { createAppointmentsApi } from '@/src/api/appointments';
+import { defaultBaseUrl } from '@/src/api/client';
 import { alarmService } from '@/src/services/alarmService';
-import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
 import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
@@ -15,7 +15,7 @@ import { Entypo, Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vec
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { Picker } from '@react-native-picker/picker';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, BackHandler, Platform, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Platform, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
@@ -75,6 +75,12 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
     }
     return { ...DEFAULT_ALARM, ...targetTimeToAmpmHourMinute(new Date().toISOString()), minute: '00' };
   });
+  // 멤버 실제 이름/방장 여부·초대코드는 getAppointment() 상세 조회로만 정확해진다(목록/이전
+  // 화면이 넘겨준 initialAlarm엔 없음) — 그 전엔 DEFAULT_ALARM의 placeholder("가가가(본인)"
+  // 등)가 잠깐 보이는 깜빡임이 실기기에서 발견됐다(2026-09-11). 회원 설정과 달리 이 값은
+  // 그룹마다 다르고 다른 참가자 행동으로 계속 바뀌므로 미리 캐싱하지 않고, 로딩 중엔 그
+  // 섹션만 로딩 표시로 대체한다(아래 렌더 참고).
+  const [memberDetailLoading, setMemberDetailLoading] = useState(false);
   const [tempPlace, setTempPlace] = useState<SearchResult | null>(null);
   const isEditMode = !!editAlarm.id;
 
@@ -110,6 +116,7 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
     setEditAlarm(alarm);
     setView('edit');
     if (!alarm.appointmentId) return;
+    setMemberDetailLoading(true);
     try {
       const [detailRes, profileRes] = await Promise.all([
         appointmentsApi.getAppointment(alarm.appointmentId),
@@ -140,7 +147,9 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
           })),
         });
       }
-    } catch {}
+    } catch {} finally {
+      setMemberDetailLoading(false);
+    }
   };
 
   // 참가자 참여/탈퇴/추방/이동수단변경/방장수정 FCM 수신 시 상세정보 다시 불러오기
@@ -185,12 +194,8 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
       try {
         const transportType = editAlarm.transport === 'public' ? 'TRANSIT' : 'DRIVING';
         if (editAlarm.isCurrentUserHost === false) {
-          const res = await appointmentsApi.updateParticipantTransport(editAlarm.appointmentId, transportType);
+          const res = await appointmentsApi.updateParticipantTransport(editAlarm.appointmentId, transportType); // 후보 카드 캐시 정리는 updateParticipantTransport가 처리
           if (res.success) {
-            // priorityOverride는 서버(ParticipantService.updateTransportType)가 이동수단이
-            // 실제로 바뀐 경우 수정 시점에 직접 리셋한다 — 캐시된 후보 카드는 옛 이동수단
-            // 기준이라 그대로 남아있으면 혼란을 주므로 이건 계속 비운다(2026-09-04).
-            useRouteCandidatesStore.getState().clear(`a_${editAlarm.appointmentId}`).catch(() => {});
             alarmService.start({ alarmType: 'group', destination: editAlarm.dest_name, appointmentId: editAlarm.appointmentId, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
             bumpAlarmVersion();
             onClose();
@@ -208,8 +213,7 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
             dest_lng: editAlarm.dest_lng ?? 0,
             transport_type: transportType,
           });
-          if (res.success) {
-            useRouteCandidatesStore.getState().clear(`a_${editAlarm.appointmentId}`).catch(() => {});
+          if (res.success) { // 후보 카드 캐시 정리는 updateAppointment가 처리
             if (res.data?.participant_status === 'READY') {
               alarmService.start({ alarmType: 'group', destination: editAlarm.dest_name, appointmentId: editAlarm.appointmentId, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
             } else if (res.data?.participant_status === 'SCHEDULED' && editAlarm.appointmentId != null) {
@@ -302,12 +306,10 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
   const handleDelete = async () => {
     if (!editAlarm.appointmentId) return;
     try {
-      const res = await appointmentsApi.deleteAppointment(editAlarm.appointmentId);
+      const res = await appointmentsApi.deleteAppointment(editAlarm.appointmentId); // 후보 카드 캐시 정리는 deleteAppointment가 처리
       if (res.success) {
         // alarmService.stop()이 내부적으로 ACTIVE_APPOINTMENTS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
         alarmService.stop(undefined, editAlarm.appointmentId);
-        // 개인/귀가와 동일 — 없어진 약속의 후보 카드 캐시가 계속 남아있을 이유가 없음(2026-09-04).
-        useRouteCandidatesStore.getState().clear(`a_${editAlarm.appointmentId}`).catch(() => {});
         bumpAlarmVersion();
         onClose();
       } else {
@@ -325,7 +327,7 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
         message:
           '[GoNow] 모임에 초대되었습니다!\n' +
           '아래 링크를 누르면 그룹에 바로 참여할 수 있어요.\n' +
-          `https://gonow-api.uk/join?code=${editAlarm.inviteCode}`,
+          `${defaultBaseUrl}/join?code=${editAlarm.inviteCode}`,
       });
     } catch {}
   };
@@ -382,7 +384,12 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
               </View>
             </View>
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>멤버({editAlarm.members.length})</Text>
+              <Text style={styles.sectionTitle}>멤버{!memberDetailLoading && `(${editAlarm.members.length})`}</Text>
+              {memberDetailLoading ? (
+                <View style={[styles.optionBox, styles.memberLoadingBox]}>
+                  <ActivityIndicator />
+                </View>
+              ) : (
               <View style={styles.optionBox}>
                 {editAlarm.members.map((member, index) => (
                   <View key={member.id}>
@@ -411,6 +418,7 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
                   </View>
                 ))}
               </View>
+              )}
             </View>
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldGroupLabel}>어디로 가시나요?</Text>
@@ -443,10 +451,16 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
                 <Text style={styles.fieldGroupLabel}>초대코드</Text>
                 <View style={styles.fieldRow}>
                   <Feather name="key" size={17} color={ALARM_TYPE_META.group.color} />
-                  <Text style={styles.fieldValue}>{editAlarm.inviteCode}</Text>
-                  <TouchableOpacity onPress={shareInviteCode}>
-                    <Feather name="share" size={17} color="#B0B0B4" />
-                  </TouchableOpacity>
+                  {memberDetailLoading ? (
+                    <ActivityIndicator size="small" />
+                  ) : (
+                    <>
+                      <Text style={styles.fieldValue}>{editAlarm.inviteCode}</Text>
+                      <TouchableOpacity onPress={shareInviteCode}>
+                        <Feather name="share" size={17} color="#B0B0B4" />
+                      </TouchableOpacity>
+                    </>
+                  )}
                 </View>
               </View>
             )}
@@ -509,6 +523,7 @@ const styles = StyleSheet.create({
   section: { marginBottom: 16 },
   sectionTitle: { fontSize: 15, fontWeight: '600', color: '#1A1A1A', marginBottom: 8 },
   optionBox: { backgroundColor: '#F5F5F5', borderRadius: 12, paddingHorizontal: 16 },
+  memberLoadingBox: { paddingVertical: 16, alignItems: 'center', justifyContent: 'center' },
   optionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 50 },
   optionLabel: { fontSize: 15, color: '#1A1A1A' },
   memberRow: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

@@ -6,6 +6,7 @@ import AlarmListCard from '@/src/components/common/AlarmListCard';
 import AlarmCardSkeleton from '@/src/components/common/AlarmCardSkeleton';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { createAppointmentsApi } from '@/src/api/appointments';
+import { defaultBaseUrl } from '@/src/api/client';
 import { alarmService } from '@/src/services/alarmService';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import RouteCandidatesView from '@/src/screens/alarmManage/RouteCandidatesView';
@@ -25,6 +26,7 @@ import { Picker } from '@react-native-picker/picker';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  ActivityIndicator,
   Alert,
   BackHandler,
   Platform,
@@ -252,6 +254,13 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
   }, [initialEditId, alarms]);
 
   const [editAlarm, setEditAlarm] = useState<GroupAlarm>(DEFAULT_ALARM);
+  // 목표시각/목적지/이동수단은 목록 화면이 이미 정확한 값을 갖고 있어 openEdit()이 즉시
+  // 채워도 되지만, 멤버 목록(실제 이름/방장 여부)과 초대코드는 목록 API에 없어서
+  // getAppointment() 상세 조회가 끝나야 정확해진다 — 그 전엔 placeholder(DEFAULT_ALARM의
+  // "가가가(본인)" 등)가 잠깐 보이는 깜빡임이 실기기에서 발견됐다(2026-09-11). 이 값이
+  // 매번 새로 달라질 수 있는 "그 그룹만의 실시간 정보"라 회원 설정처럼 미리 캐싱해두는
+  // 방식은 안 맞고, 대신 로딩 중엔 그 두 섹션만 로딩 표시로 대체한다(아래 렌더 참고).
+  const [memberDetailLoading, setMemberDetailLoading] = useState(false);
   const [tempPlace, setTempPlace] = useState<SearchResult | null>(null);
   const [inviteCode, setInviteCode] = useState('');
   const [inviteError, setInviteError] = useState('');
@@ -320,6 +329,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
     setEditAlarm(alarm);
     setView('edit');
     if (!alarm.appointmentId) return;
+    setMemberDetailLoading(true);
     try {
       const [detailRes, profileRes] = await Promise.all([
         appointmentsApi.getAppointment(alarm.appointmentId),
@@ -351,7 +361,9 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
           })),
         });
       }
-    } catch {}
+    } catch {} finally {
+      setMemberDetailLoading(false);
+    }
   };
   // 참가자 참여/탈퇴/추방/이동수단변경/방장수정 FCM 수신 시 상세정보 다시 불러오기
   // (마운트 시 최초 1회는 건너뜀 — 상세화면 진입 시 이미 openEdit이 직접 호출되므로 중복 호출 방지)
@@ -412,12 +424,8 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
       try {
         const transportType = editAlarm.transport === 'public' ? 'TRANSIT' : 'DRIVING';
         if (editAlarm.isCurrentUserHost === false) {
-          const res = await appointmentsApi.updateParticipantTransport(editAlarm.appointmentId, transportType);
+          const res = await appointmentsApi.updateParticipantTransport(editAlarm.appointmentId, transportType); // 후보 카드 캐시 정리는 updateParticipantTransport가 처리
           if (res.success) {
-            // priorityOverride는 서버(ParticipantService.updateTransportType)가 이동수단이
-            // 실제로 바뀐 경우 수정 시점에 직접 리셋한다 — 캐시된 후보 카드는 옛 이동수단
-            // 기준이라 그대로 남아있으면 혼란을 주므로 이건 계속 비운다(2026-09-04).
-            useRouteCandidatesStore.getState().clear(`a_${editAlarm.appointmentId}`).catch(() => {});
             alarmService.start({ alarmType: 'group', destination: editAlarm.place, appointmentId: editAlarm.appointmentId, destLat: editAlarm.place_lat, destLng: editAlarm.place_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
             await loadAlarms();
             bumpAlarmVersion();
@@ -437,8 +445,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
             dest_lng: editAlarm.place_lng ?? 0,
             transport_type: transportType,
           });
-          if (res.success) {
-            useRouteCandidatesStore.getState().clear(`a_${editAlarm.appointmentId}`).catch(() => {});
+          if (res.success) { // 후보 카드 캐시 정리는 updateAppointment가 처리
             if (res.data?.participant_status === 'READY') {
               alarmService.start({ alarmType: 'group', destination: editAlarm.place, appointmentId: editAlarm.appointmentId, destLat: editAlarm.place_lat, destLng: editAlarm.place_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
             } else if (res.data?.participant_status === 'SCHEDULED' && editAlarm.appointmentId != null) {
@@ -537,12 +544,10 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
   const handleDelete = async () => {
     if (!editAlarm.appointmentId) return;
     try {
-      const res = await appointmentsApi.deleteAppointment(editAlarm.appointmentId);
+      const res = await appointmentsApi.deleteAppointment(editAlarm.appointmentId); // 후보 카드 캐시 정리는 deleteAppointment가 처리
       if (res.success) {
         // alarmService.stop()이 내부적으로 ACTIVE_APPOINTMENTS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
         alarmService.stop(undefined, editAlarm.appointmentId);
-        // 개인/귀가와 동일 — 없어진 약속의 후보 카드 캐시가 계속 남아있을 이유가 없음(2026-09-04).
-        useRouteCandidatesStore.getState().clear(`a_${editAlarm.appointmentId}`).catch(() => {});
         await loadAlarms();
         bumpAlarmVersion();
         setView('list');
@@ -590,7 +595,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
         message:
           '[GoNow] 모임에 초대되었습니다!\n' +
           '아래 링크를 누르면 그룹에 바로 참여할 수 있어요.\n' +
-          `https://gonow-api.uk/join?code=${editAlarm.inviteCode}`,
+          `${defaultBaseUrl}/join?code=${editAlarm.inviteCode}`,
       });
     } catch {}
   };
@@ -645,15 +650,16 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                     (p) => p.member_id === myMemberId && p.is_host,
                   );
                   if (isHost) {
-                    const res = await appointmentsApi.deleteAppointment(alarm.appointmentId);
+                    const res = await appointmentsApi.deleteAppointment(alarm.appointmentId); // 후보 카드 캐시 정리는 deleteAppointment가 처리
                     if (res.success) {
                       // alarmService.stop()이 내부적으로 ACTIVE_APPOINTMENTS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
                       alarmService.stop(undefined, alarm.appointmentId);
-                      // 개인/귀가와 동일 — 없어진 약속의 후보 카드 캐시가 계속 남아있을 이유가 없음(2026-09-04).
-                      useRouteCandidatesStore.getState().clear(`a_${alarm.appointmentId}`).catch(() => {});
                       await loadAlarms(); bumpAlarmVersion();
                     }
                   } else {
+                    // "추방"과 함수가 같은 removeParticipant는 API 계층에서 자동으로 캐시를 못 비운다
+                    // (appointments.ts clearAppointmentCandidates 주석 참고) — 이 분기(자진 탈퇴)
+                    // 한정으로 여기서 직접 비운다.
                     const res = await appointmentsApi.removeParticipant(alarm.appointmentId, myMemberId);
                     if (res.success) {
                       alarmService.stop(undefined, alarm.appointmentId);
@@ -775,9 +781,15 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
               </View>
             </View>
 
-            {/* 멤버 */}
+            {/* 멤버 — 실제 이름/방장 여부는 getAppointment() 상세 조회로만 정확해진다(목록
+                API엔 없음). 로딩 중엔 placeholder(가가가(본인) 등) 대신 스피너를 보여준다. */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>멤버({editAlarm.members.length})</Text>
+              <Text style={styles.sectionTitle}>멤버{!memberDetailLoading && `(${editAlarm.members.length})`}</Text>
+              {memberDetailLoading ? (
+                <View style={[styles.optionBox, styles.memberLoadingBox]}>
+                  <ActivityIndicator />
+                </View>
+              ) : (
               <View style={styles.optionBox}>
                 {editAlarm.members.map((member, index) => (
                   <View key={member.id}>
@@ -806,6 +818,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                   </View>
                 ))}
               </View>
+              )}
             </View>
 
             {/* 목적지 */}
@@ -836,16 +849,22 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
               />
             </View>
 
-            {/* 초대코드 */}
+            {/* 초대코드 — 목록 API엔 없어 getAppointment() 전엔 빈 문자열이다(멤버 섹션과 동일 이유) */}
             {isEditMode && (
               <View style={styles.fieldGroup}>
                 <Text style={styles.fieldGroupLabel}>초대코드</Text>
                 <View style={styles.fieldRow}>
                   <Feather name="key" size={17} color={ALARM_TYPE_META.group.color} />
-                  <Text style={styles.fieldValue}>{editAlarm.inviteCode}</Text>
-                  <TouchableOpacity onPress={shareInviteCode}>
-                    <Feather name="share" size={17} color="#B0B0B4" />
-                  </TouchableOpacity>
+                  {memberDetailLoading ? (
+                    <ActivityIndicator size="small" />
+                  ) : (
+                    <>
+                      <Text style={styles.fieldValue}>{editAlarm.inviteCode}</Text>
+                      <TouchableOpacity onPress={shareInviteCode}>
+                        <Feather name="share" size={17} color="#B0B0B4" />
+                      </TouchableOpacity>
+                    </>
+                  )}
                 </View>
               </View>
             )}
@@ -1027,6 +1046,7 @@ const styles = StyleSheet.create({
   section: { marginBottom: 16 },
   sectionTitle: { fontSize: 15, fontWeight: '600', color: '#1A1A1A', marginBottom: 8 },
   optionBox: { backgroundColor: '#F5F5F5', borderRadius: 12, paddingHorizontal: 16 },
+  memberLoadingBox: { paddingVertical: 16, alignItems: 'center', justifyContent: 'center' },
   optionRow: {
     flexDirection: 'row', alignItems: 'center',
     justifyContent: 'space-between', height: 50,

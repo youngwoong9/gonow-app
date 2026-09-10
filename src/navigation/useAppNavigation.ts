@@ -1,7 +1,20 @@
-import { useRouter, type Href } from 'expo-router';
+import { router as globalRouter, useRouter, type Href } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 
 import { ROUTES } from './routes';
+
+// 딥링크(그룹 초대 링크 등)로 (tabs)에 진입할 때 쓴다 — 훅이 아니라 독립 함수인 이유는
+// app/_layout.tsx의 Linking 이벤트 리스너처럼 컴포넌트 훅을 쓸 수 없는 곳에서도 호출해야
+// 해서다(expo-router의 전역 router 싱글턴 사용). replace만 쓰면, 이미 스택에 (tabs)
+// 인스턴스가 하나 깔려있는 상태(다른 화면을 보고 있었거나 로그인 리다이렉트가 이미
+// 만들어둔 경우)에서 그 위 화면 하나만 바꿔치기해 (tabs)가 2개 남는다 — 뒤로가기를 눌러도
+// 다른 (tabs) 인스턴스가 나와 앱이 안 꺼지는 것처럼 보였다(app/_layout.tsx, app/join.tsx
+// 공통 발견). dismissAll()로 스택을 완전히 비운 뒤 replace하면 콜드/웜스타트 어느 경우든
+// 항상 하나만 남는다.
+export function resetToMainTabs(): void {
+  globalRouter.dismissAll();
+  globalRouter.replace(ROUTES.mainTabs);
+}
 
 /**
  * Expo Router `useRouter`를 한곳에서 감싼 앱 공통 네비게이션.

@@ -15,6 +15,7 @@ import { createMembersApi } from '@/src/api/members';
 import { getErrorMessage } from '@/src/api/client';
 import { useSignUpStore } from '@/src/store/signUpStore';
 import { useAuthStore } from '@/src/store/authStore';
+import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import * as Notifications from 'expo-notifications';
 
 const authApi = createAuthApi();
@@ -69,6 +70,9 @@ export default function LeaveTimeSetupScreen() {
         const tokenData = await Notifications.getDevicePushTokenAsync();
         await createMembersApi().registerFcmToken(tokenData.data);
       } catch {}
+      // 회원가입 직후 MemberSetting은 기본값(ALL/MIN_TIME)으로 자동 생성돼 있다 — 그 값을
+      // 캐시해둬야 후보 알림 카드 화면이 첫 진입부터 바로 맞는 정렬로 뜬다.
+      useMemberSettingStore.getState().refresh();
 
       resetSignUp();
       goToPermissionSetup();

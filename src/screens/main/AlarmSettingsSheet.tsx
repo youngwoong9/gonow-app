@@ -1,4 +1,5 @@
 import { createMembersApi, PriorityType, TransitType } from '@/src/api/members';
+import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { Feather } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -49,6 +50,8 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
         priority_type: priorityType,
         transit_type: transitType,
       });
+      // 후보 알림 카드 화면 등이 서버 재조회 없이 바로 이 값을 읽으므로, 저장 성공 직후 캐시도 같이 갱신한다.
+      useMemberSettingStore.getState().setLocal(transitType, priorityType);
       onSave();
       onClose();
     } catch {
@@ -126,11 +129,11 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>경로 옵션</Text>
               <View style={styles.sectionBox}>
-                {(['MIN_TIME', 'MIN_TRANSFER'] as PriorityType[]).map((type, i, arr) => (
+                {(['MIN_TIME', 'MIN_TRANSFER', 'MIN_WALK'] as PriorityType[]).map((type, i, arr) => (
                   <View key={type}>
                     <View style={styles.row}>
                       <Text style={styles.rowLabel}>
-                        {type === 'MIN_TIME' ? '최단 시간' : '최소 환승'}
+                        {type === 'MIN_TIME' ? '최단 시간' : type === 'MIN_TRANSFER' ? '최소 환승' : '최소 도보'}
                       </Text>
                       <Switch
                         value={priorityType === type}

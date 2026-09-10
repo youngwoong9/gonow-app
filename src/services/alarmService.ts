@@ -5,6 +5,7 @@ import { useAppointmentStatusStore } from '@/src/store/appointmentStatusStore';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { getToken } from '@/src/store/authStore';
+import { formatAmPmClock } from '@/src/utils/timeFormat';
 import {
   syncStagedAlarms,
   sendArrivalAlarm,
@@ -643,9 +644,7 @@ class AlarmRunner {
         this.cancelRemainingStages();
         const preserve = isRepeatingJourney(this.target?.repeatDays);
         dlog('FOREGROUND', `[alarmService] ARRIVED → 폴링 종료 — journeyId:${this.target?.journeyId} repeatDays:${this.target?.repeatDays ?? 0} 파킹:${preserve}`);
-        // 후보 알림 카드 override는 서버(Journey.priorityOverride)에 영속 저장되고 다음 회차
-        // 리셋도 서버(ReadyTransitionService)가 처리하므로, 프론트가 ARRIVED 시점에 별도로
-        // 지울 것이 없다. 경로 없음 확정은 DEPARTING으로 넘어가므로 ARRIVED는 항상 "진짜 도착"이다.
+        // 경로 없음 확정은 DEPARTING으로 넘어가므로 ARRIVED는 항상 "진짜 도착"이다.
         this.stop(preserve);
       }
     }
@@ -905,6 +904,17 @@ class AlarmManager {
       dlog('FOREGROUND', `[AlarmManager.applyPrioritySelection] 러너 없음 — key:${k}`);
       return;
     }
+    // 러너가 이번 세션에서 실제 폴링에 한 번도 성공 못 했으면 status가 start()의 초기값
+    // 'SCHEDULED' 그대로다 — 이 상태에서는 lastPreparationTime도 아직 진짜 값이 아니라
+    // start()가 넣어둔 기본값 0이라(콜드스타트 직후, routeCandidatesStore에 영속된 후보
+    // 카드를 첫 폴링이 끝나기 전에 곧바로 탭하면 재현됨, 2026-09-10 발견), 그대로
+    // syncStages를 돌리면 준비시간 0분으로 잘못 예약된다. 서버엔 이미 selectPriority가
+    // departureAlarmTime을 반영했으니, 로컬 재등록은 다음 실제 폴링(곧 온다)에 맡기고
+    // 여기서는 건너뛴다.
+    if (runner.status === 'SCHEDULED') {
+      dlog('FOREGROUND', `[AlarmManager.applyPrioritySelection] 러너가 아직 실제 폴링 전(status=SCHEDULED) — 로컬 재등록 스킵, key:${k}`);
+      return;
+    }
     runner.lastDepartureAlarmTime = departureAlarmTime;
     if (whichStation !== undefined) runner.lastWhichStation = whichStation;
     dlog('FOREGROUND', `[AlarmManager.applyPrioritySelection] 즉시 단계별 알람 재등록 — key:${k} departureAlarmTime:${departureAlarmTime}`);
@@ -958,10 +968,12 @@ class AlarmManager {
       r.stop();
     });
     this.runners.clear();
-    // 후보 카드 캐시(routeCandidatesStore)는 로그아웃 시 일부러 안 지운다 — 지우면 재로그인
-    // 직후 실제 재계산(500m 이동 등)이 일어나기 전까지 카드가 매번 확정적으로 비어보인다.
-    // 반면 안 지워서 생기는 문제(로컬 개발에서 ddl-auto=create로 journey_id가 재사용될 때
-    // 예전 캐시가 잠깐 겹쳐 보임)는 운영엔 없고 로컬에서만 드물게 생기는 가벼운 문제다.
+    // 후보 카드 캐시(routeCandidatesStore)는 이 함수의 호출부(ProfileSettingsScreen.tsx의
+    // 로그아웃, client.ts의 401 재발급 실패 자동 로그아웃)가 stopAll() 직후 각자
+    // clearAll()을 호출해서 비운다(2026-09-10) — journeyId/appointmentId가 회원과 무관한
+    // 전역 시퀀스라, 안 비우면 다음 계정 로그인 직후 이전 계정의 후보 카드가 잠깐 보일 수
+    // 있어서다. "지우면 재로그인 직후 카드가 비어보인다"는 예전 UX 우려보다 이 오표시
+    // 위험을 더 우선했다 — stopAll() 자체는 그 정리를 하지 않는다(호출부 책임).
     await clearActiveIds();
     // runners.forEach는 "지금 실행 중인" 러너만 정리한다 — 반복 여정이 ARRIVED로 파킹돼
     // runners에서 이미 빠진 상태였다면(버그45) 위 루프로는 안 닦인다. 로그아웃은 "전부 한 번에"
@@ -1048,13 +1060,6 @@ class AlarmManager {
   }
 }
 
-function formatEstimatedArrival(isoString: string): string {
-  const d = new Date(isoString);
-  const h = d.getHours();
-  const m = d.getMinutes();
-  const ampm = h >= 12 ? '오후' : '오전';
-  const displayH = h > 12 ? h - 12 : h === 0 ? 12 : h;
-  return m === 0 ? `${ampm} ${displayH}시` : `${ampm} ${displayH}시 ${m}분`;
-}
+const formatEstimatedArrival = formatAmPmClock;
 
 export const alarmService = new AlarmManager();

@@ -22,6 +22,7 @@ import { saveAlarmNavInfo, startAlarmForegroundService, isRepeatingJourney } fro
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { useAppNavigation } from '@/src/navigation';
 import { useAuthStore } from '@/src/store/authStore';
+import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { dlog } from '@/src/utils/deviceLogger';
 import { useDoubleBackToExit } from '@/src/hooks/useDoubleBackToExit';
 import * as Notifications from 'expo-notifications';
@@ -51,10 +52,13 @@ export default function LoginScreen() {
       setRefreshToken(res.data.refresh_token);
       setMemberId(res.data.member_id);
 
-      // 닉네임 저장
+      // 닉네임 저장 + 전역 설정(경로 옵션 등) 캐시 — 같은 응답 재사용, 호출 한 번 추가 안 함
       try {
         const profileRes = await createMembersApi().getMyProfile();
         if (profileRes.data?.nickname) setNickname(profileRes.data.nickname);
+        if (profileRes.data) {
+          useMemberSettingStore.getState().setLocal(profileRes.data.transit_type, profileRes.data.priority_type);
+        }
       } catch (e) {
         console.log('[LoginScreen] 닉네임 조회 실패:', e);
       }

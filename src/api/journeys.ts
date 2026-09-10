@@ -1,5 +1,13 @@
 import { getToken } from '@/src/store/authStore';
+import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { createApiClient } from './client';
+
+// 여정 삭제/수정 성공 시 그 여정의 후보 카드 캐시를 비운다(2026-09-10, 7개 화면 13곳에
+// 중복돼 있던 걸 API 계층으로 중앙화) — 삭제된 여정, 또는 목적지/시간/이동수단이 바뀐 여정의
+// 캐시가 계속 남아있을 이유가 없다.
+function clearJourneyCandidates(journeyId: number): void {
+  useRouteCandidatesStore.getState().clear(`j_${journeyId}`).catch(() => {});
+}
 
 export type TransportType = 'TRANSIT' | 'DRIVING';
 
@@ -89,22 +97,16 @@ export type RouteCandidate = {
   walk_to_station_min: number;
   total_walk_time: number;
   which_station: string;
-  // 이 후보가 대표로 뽑히는 priority_type 목록('MIN_TIME'/'MIN_TRANSFER', 보통 1개 —
-  // 카드를 탭했을 때 이 값과 departure_alarm_time을 그대로 journeysApi.selectPriority()로
-  // 보내 서버에 영속 반영한다(2026-09-03 재설계). 빈 배열(또는 undefined)이면 "표준 옵션"이
-  // 아닌 카드 — 탭해도 이 축의 override는 안 바뀌고 대표만 바뀐다(2026-09-08, 이원 선호 정책).
+  // 이 후보가 이 이동수단 풀 안에서 최단시간/최소환승인지 알려주는 정보성 태그
+  // ('MIN_TIME'/'MIN_TRANSFER', 보통 1개) — 순수 표시용이며, 탭 동작(selectPriority)과는
+  // 무관하다(2026-09-10, override 정책 폐기로 분리).
   priority_types?: string[];
   segments?: RouteSegment[];
   // 이 후보의 이동수단(2026-09-08, SUBWAY+BUS 혼합 풀 도입 / 2026-09-10, MIXED 추가) —
   // optional인 이유는 위 departure_deadline과 동일(이 필드 추가 이전 캐시엔 없을 수 있음).
-  // MIXED는 ALL 모드 한정으로만 오고, 회원의 선호(TransitType)로는 절대 표현되지 않는다
-  // (RouteCandidatesView.handleSelect가 이 값을 override 요청에 그대로 실어 보내지 않도록
-  // 항상 비표준 취급하는 이유이기도 함).
   transit_type?: 'SUBWAY' | 'BUS' | 'MIXED';
-  // 플라스크가 뽑은 실제 대표 후보 표시(2026-09-10) — "현재 알림" 배지는 이제 이 값을 그대로
-  // 읽는다. effective_priority_type/effective_transit_type 재구성 방식은 ALL 선호(대표가
-  // SUBWAY/BUS/MIXED 중 아무거나 될 수 있음)에서 구조적으로 항상 실패해서 대체됐다. optional인
-  // 이유는 위 필드들과 동일(이 필드 추가 이전 캐시엔 없을 수 있음).
+  // 플라스크가 뽑은 실제 대표 후보 표시(2026-09-10) — "현재 알림" 배지는 이 값을 그대로
+  // 읽는다. optional인 이유는 위 필드들과 동일(이 필드 추가 이전 캐시엔 없을 수 있음).
   is_representative?: boolean;
 };
 
@@ -273,7 +275,7 @@ export function createJourneysApi() {
       request<JourneyResponse>(`/api/journeys/personal/${journeyId}`, {
         method: 'PUT',
         body: JSON.stringify(body),
-      }),
+      }).then((res) => { clearJourneyCandidates(journeyId); return res; }),
 
     getJourney: (journeyId: number) =>
       request<JourneyDetailResponse>(`/api/journeys/${journeyId}`, { method: 'GET' }),
@@ -288,7 +290,7 @@ export function createJourneysApi() {
       request<JourneyResponse>(`/api/journeys/home/${journeyId}`, {
         method: 'PUT',
         body: JSON.stringify(body),
-      }),
+      }).then((res) => { clearJourneyCandidates(journeyId); return res; }),
 
     toggleActive: (journeyId: number, isActive: boolean) =>
       request<{ status: boolean; message: string; data: null }>(`/api/journeys/${journeyId}/active`, {
@@ -296,21 +298,20 @@ export function createJourneysApi() {
         body: JSON.stringify({ is_active: isActive }),
       }),
 
-    // 후보 알림 카드 탭 → 대표 경로 교체(2026-09-03, 이원 선호 확장 2026-09-08).
-    // transitType/priorityType 둘 다 이미 화면에 보여주고 있던 RouteCandidate 값을 그대로
-    // 되돌려 보내는 것뿐 — 플라스크 재호출 없이 Journey.transitTypeOverride/priorityOverride/
-    // departureAlarmTime을 서버가 바로 갱신한다. 둘 다 null이면(표준 옵션이 아닌 카드) 서버가
-    // 해당 override는 건드리지 않고 departureAlarmTime(대표)만 갱신한다.
-    selectPriority: (journeyId: number, transitType: string | null, priorityType: string | null, departureAlarmTime: string) =>
+    // 후보 알림 카드 탭 → 이번 대표(departureAlarmTime)만 교체한다(2026-09-03, override 정책
+    // 폐기 2026-09-10) — 플라스크 재호출 없이 Journey.departureAlarmTime만 서버가 바로
+    // 갱신한다. 다음 재계산(GPS 갱신)에서는 이 선택과 무관하게 항상 회원 전역 설정 기준으로
+    // 대표가 다시 뽑힌다.
+    selectPriority: (journeyId: number, departureAlarmTime: string) =>
       request<{ status: boolean; message: string; data: null }>(`/api/journeys/${journeyId}/priority-selection`, {
         method: 'PATCH',
-        body: JSON.stringify({ transit_type: transitType, priority_type: priorityType, departure_alarm_time: departureAlarmTime }),
+        body: JSON.stringify({ departure_alarm_time: departureAlarmTime }),
       }),
 
     deleteJourney: (journeyId: number) =>
       request<{ status: boolean; message: string; data: null }>(`/api/journeys/${journeyId}`, {
         method: 'DELETE',
-      }),
+      }).then((res) => { clearJourneyCandidates(journeyId); return res; }),
 
     updateLocation: (journeyId: number, lat: number, lng: number) =>
       request<LocationResponse>(`/api/journeys/${journeyId}/location`, {

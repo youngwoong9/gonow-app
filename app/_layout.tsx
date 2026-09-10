@@ -1,6 +1,7 @@
 import { setupNotificationCategories, AlarmType, ARRIVAL_EXPECTED_CHANNEL_IDS, sendDebugNotification } from '@/src/utils/notifications';
 import { openKakaoMapRoute, toTransportMode, type KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { extractInviteCodeFromUrl, setPendingInviteCode } from '@/src/utils/inviteDeepLink';
+import { resetToMainTabs } from '@/src/navigation/useAppNavigation';
 import { createJourneysApi } from '@/src/api/journeys';
 import { createAppointmentsApi } from '@/src/api/appointments';
 import { createAlarmsApi } from '@/src/api/alarms';
@@ -19,7 +20,7 @@ import { useAppointmentStatusStore } from '@/src/store/appointmentStatusStore';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { createMembersApi } from '@/src/api/members';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import * as Location from 'expo-location';
@@ -581,23 +582,14 @@ export default function RootLayout() {
   // 링크 탭)와 웜스타트(백그라운드에서 링크 탭) 양쪽 다 커버해야 해서 getInitialURL + 'url' 이벤트
   // 둘 다 등록한다. 로그인 전에 링크를 탔을 수도 있어 코드는 일단 AsyncStorage에 저장해두고,
   // MainCalendarScreen이 focus될 때 소비한다(consumePendingInviteCode) — 그래야 로그인 흐름과
-  // 경쟁하지 않는다. dismissAll() + replace를 함께 쓴다(2026-09-05, app/join.tsx와 동일 이유) —
-  // 다른 화면(예: profile-settings)을 보고 있는 상태에서 이 링크를 타면 그 화면 밑에 이미
-  // (tabs)가 깔려있는데, replace만으로는 지금 보고 있는 화면 하나만 (tabs)로 바꿔치기할 뿐 그
-  // 아래 원래 있던 (tabs) 인스턴스는 그대로 남아 스택에 2개가 쌓인다 — 그러면 뒤로가기를
-  // 눌러도 "또 다른 (tabs) 인스턴스"가 나와 앱이 안 꺼지는 것처럼 보인다. dismissTo만으로는
-  // 콜드스타트(백그라운드에서 프로세스가 이미 죽은 채로 이 딥링크로 새로 뜨는 경우) 타이밍에
-  // 따라 스택에 (tabs)가 아직 없어 실패하는 경우가 실기기 반복 재현으로 확인됐다 — dismissAll()로
-  // 스택 맨 밑까지 무조건 걷어낸 뒤 replace로 그 자리를 (tabs)로 확정하면 항상 하나만 남는다.
+  // 경쟁하지 않는다. 메인 탭 이동은 resetToMainTabs()(useAppNavigation.ts) 참고 — app/join.tsx의
+  // 동일 딥링크 처리와 이유가 같아 그쪽에 모아뒀다.
   useEffect(() => {
     const handleUrl = (url: string | null) => {
       const code = url ? extractInviteCodeFromUrl(url) : null;
       if (!code) return;
       dlog('FOREGROUND', `[inviteDeepLink] 초대코드 감지: ${code}`);
-      setPendingInviteCode(code).finally(() => {
-        router.dismissAll();
-        router.replace('/(tabs)');
-      });
+      setPendingInviteCode(code).finally(resetToMainTabs);
     };
 
     Linking.getInitialURL().then(handleUrl).catch(() => {});

@@ -1,10 +1,15 @@
 import { router } from 'expo-router';
 import { useAuthStore } from '@/src/store/authStore';
+import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
+import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { dlog } from '@/src/utils/deviceLogger';
 
 // 로컬 스프링으로 테스트하고 싶을 때: .env.local(gitignore 대상)에
 // EXPO_PUBLIC_API_BASE_URL=http://<내 노트북 LAN IP>:8080 추가 후 Metro 재시작(npx expo start -c)
-const defaultBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://gonow-api.uk';
+// export하는 이유: 그룹 초대 링크(inviteDeepLink 공유 문구)도 이 값을 써야 한다 —
+// 하드코딩된 운영 도메인을 썼다가, 로컬 스프링으로 테스트할 때 초대 링크가 로컬이 아니라
+// 운영 서버(거기 없는 초대코드)로 가버리는 버그가 실기기에서 발견됐다(2026-09-11).
+export const defaultBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://gonow-api.uk';
 
 export type ApiClientOptions = {
   baseUrl?: string;
@@ -91,6 +96,10 @@ export function createApiClient(options: ApiClientOptions = {}) {
       }
 
       dlog('AUTH', '[401] 재발급 실패 — 로그아웃 처리, 로그인 화면으로 이동');
+      // journeyId/appointmentId가 회원 무관 전역 시퀀스라, 안 비우면 다음 계정이 로그인
+      // 직후 이전 계정의 후보 카드를 잠깐 보게 될 수 있다(2026-09-10 발견).
+      useRouteCandidatesStore.getState().clearAll().catch(() => {});
+      useMemberSettingStore.getState().clear();
       useAuthStore.getState().setToken(null);
       useAuthStore.getState().setRefreshToken(null);
       useAuthStore.getState().setMemberId(null);

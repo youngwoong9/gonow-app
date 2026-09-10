@@ -2,7 +2,6 @@ import AddressSearchView, { SearchResult } from '@/src/components/common/Address
 import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
 import { createJourneysApi, ensureFutureDateTime, HomeJourneyPayload, JourneyDetail, maskToRepeatDays, repeatDaysToMask, targetTimeToAmpmHourMinute, toTargetTime } from '@/src/api/journeys';
 import { alarmService } from '@/src/services/alarmService';
-import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { extractApiErrorMessage } from '@/src/utils/notifications';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
 import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
@@ -244,11 +243,10 @@ export default function HomeAlarmSheet({ onClose, initialMode, editJourneyId, in
       }
 
       if (isEditMode && editAlarm.journeyId) {
-        const res = await journeysApi.updateHome(editAlarm.journeyId, payload);
         // priority_override는 이제 서버(Journey 엔티티)가 수정 시점에 직접 리셋한다
-        // (JourneyService.updateHomeJourney 참고) — 프론트가 따로 지울 것 없음. 캐시된
-        // 후보 카드는 예전 시각 기준이라 그대로 남아있으면 혼란을 주므로 이건 계속 비운다.
-        useRouteCandidatesStore.getState().clear(`j_${editAlarm.journeyId}`).catch(() => {});
+        // (JourneyService.updateHomeJourney 참고) — 프론트가 따로 지울 것 없음. 후보 카드
+        // 캐시 정리도 updateHome이 처리한다.
+        const res = await journeysApi.updateHome(editAlarm.journeyId, payload);
         if (res.data.journey_status === 'READY') {
           alarmService.start({ alarmType: 'home', destination: editAlarm.home_name, journeyId: editAlarm.journeyId, destLat: editAlarm.home_lat, destLng: editAlarm.home_lng, transportMode: toTransportMode(editAlarm.transport === 'car'), isLastMode: editAlarm.mode === 'lastTrain', repeatDays: payload.repeat_days });
         } else if (res.data.journey_status === 'SCHEDULED') {

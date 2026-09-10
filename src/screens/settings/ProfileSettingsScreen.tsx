@@ -2,6 +2,8 @@ import { createMembersApi } from '@/src/api/members';
 import { createAuthApi } from '@/src/api/auth';
 import { alarmService } from '@/src/services/alarmService';
 import { useAuthStore } from '@/src/store/authStore';
+import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
+import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from 'expo-router';
@@ -38,6 +40,10 @@ export default function ProfileSettingsScreen() {
         onPress: async () => {
           try { await createAuthApi({ getToken: () => useAuthStore.getState().token }).logout(); } catch {}
           await alarmService.stopAll();
+          // journeyId/appointmentId가 회원 무관 전역 시퀀스라, 안 비우면 다음 계정이 로그인
+          // 직후 이전 계정의 후보 카드를 잠깐 보게 될 수 있다(2026-09-10 발견).
+          await useRouteCandidatesStore.getState().clearAll().catch(() => {});
+          useMemberSettingStore.getState().clear();
           useAuthStore.getState().setToken(null);
           useAuthStore.getState().setRefreshToken(null);
           useAuthStore.getState().setMemberId(null);
