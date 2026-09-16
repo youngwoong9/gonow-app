@@ -1,6 +1,6 @@
-// 백엔드 scheduler.day-boundary-hour 기본값(새벽 4시)과 동일 — 프론트에서 서버 설정을
+// 백엔드 scheduler.day-boundary-hour 기본값(새벽 5시)과 동일 — 프론트에서 서버 설정을
 // 직접 조회할 방법이 없어 CLAUDE.md 문서화된 기본값을 그대로 상수화.
-const DAY_BOUNDARY_HOUR = 4;
+const DAY_BOUNDARY_HOUR = 5;
 
 export type AlarmTimeState =
   | 'confirmed' | 'pending_boundary' | 'pending_gps' | 'future'
@@ -36,6 +36,26 @@ function diffDays(planDate: string, todayStr: string): number {
   return Math.round((d1.getTime() - d2.getTime()) / 86400000);
 }
 
+// 막차 모드 전용 — target_time이 planDate(그 밤)보다 늦은 달력 날짜면 자정을 넘긴 것.
+// 이 카드(alarmTimeDisplay)와 MainCalendarScreen의 다가오는 일정 라벨이 동일 기준을 쓰도록 공용화.
+export function isLastModeCrossingMidnight(isLastMode: boolean | undefined, targetTime: string | null, planDate: string): boolean {
+  return !!isLastMode && targetTime != null && targetTime.slice(0, 10) > planDate;
+}
+
+// READY 이후 실시간 상태 표시 — 해당 없으면 null
+function activeStatusDisplay(myStatus: string | undefined, departureAlarmTime: string | null, targetLabel: string): AlarmTimeDisplay | null {
+  if (myStatus === 'DEPARTING') return { state: 'departing', heroText: '지금 출발하세요', subText: targetLabel };
+  if (myStatus === 'MOVING') return { state: 'moving', heroText: '이동 중', subText: targetLabel };
+  if (myStatus === 'NEARDEST') {
+    return departureAlarmTime
+      ? { state: 'neardest', heroText: `준비 시작 ${to24hFromIso(departureAlarmTime)}`, subText: targetLabel }
+      : { state: 'neardest', heroText: '곧 도착', subText: targetLabel };
+  }
+  if (myStatus === 'ARRIVED') return { state: 'arrived', heroText: '도착 완료', subText: targetLabel };
+  if (departureAlarmTime) return { state: 'confirmed', heroText: `준비 시작 ${to24hFromIso(departureAlarmTime)}`, subText: targetLabel };
+  return null;
+}
+
 /**
  * 알람 카드에 "몇 시까지 도착해야 하는지"뿐 아니라 "언제 출발 준비를 시작해야 하는지"를
  * 함께 보여주기 위한 표시 상태 계산. departureAlarmTime은 당일 READY 전환 + 첫 GPS 수신
@@ -46,6 +66,10 @@ export function getAlarmTimeDisplay(params: {
   targetAmpm: string;
   targetHour: string;
   targetMinute: string;
+  // 원본 target_time(ISO, 날짜 포함) — 막차 모드의 "다음날 새벽" 판정에만 쓴다. 다른 모드는
+  // planDate 자체가 이미 target_time의 실제 날짜라 이 값이 없어도 무방하지만, 일관성을 위해
+  // 항상 받는다.
+  targetTime: string | null;
   // 막차 모드에서 target_time이 서버 계산 전(null)이면 false로 넘어온다 — 그 외(false를 안 넘기는
   // 모든 경우: 개인/그룹/귀가-데드라인/계산 완료된 귀가-막차)는 기본값 true로 항상 유효한 값.
   hasTargetTime?: boolean;
@@ -60,16 +84,24 @@ export function getAlarmTimeDisplay(params: {
   isRepeating?: boolean;
   now?: Date;
 }): AlarmTimeDisplay {
-  const { targetAmpm, targetHour, targetMinute, hasTargetTime = true, departureAlarmTime, planDate, isLastMode, myStatus, isRepeating, now = new Date() } = params;
+  const { targetAmpm, targetHour, targetMinute, targetTime, hasTargetTime = true, departureAlarmTime, planDate, isLastMode, myStatus, isRepeating, now = new Date() } = params;
   const todayStr = toDateStr(now);
   // 막차 모드는 target_time이 채워지는 순간(=departureAlarmTime과 동시에 서버가 계산) 실제
   // 도착 목표 시각을 알 수 있으므로, 그 전까지만 "막차 기준"이라는 자리표시자를 쓴다.
   const targetTimeTrusted = isLastMode && isRepeating
     ? planDate === todayStr && hasTargetTime
     : hasTargetTime;
+  const crossesMidnight = isLastModeCrossingMidnight(isLastMode, targetTime, planDate);
   const targetLabel = (isLastMode && !targetTimeTrusted)
     ? '막차 기준'
+    : crossesMidnight
+    ? `다음날 새벽 ${to24h(targetAmpm, targetHour, targetMinute)}`
     : `목표 시각 ${to24h(targetAmpm, targetHour, targetMinute)}`;
+  // 막차 모드는 목적지(귀가지) 700m 이내일 때 서버가 아예 계산을 보류한다(대중교통을
+  // 탈 필요가 없는 도보 권역이라 막차 탐색 자체가 무의미 — gps_api/routes/alarm.py의
+  // walk_fallback 분기 참고). "출발지 확인 중"은 위치 자체를 못 잡은 것처럼 읽혀서
+  // 실제 이유(목적지 근처라 계산이 안 됨)와 어긋나므로 막차 모드에서는 문구를 분리한다.
+  const pendingGpsHero = isLastMode ? '이동 시 자동 계산' : '출발지 확인 중';
 
   // 이미 지난 날짜는 여정 레코드의 실시간 상태(myStatus)를 더 신뢰할 수 없다(반복 알람이면 그
   // 값이 이후 회차로 덮어써짐) — 하지만 서버의 "지각 정리" 스케줄러가 targetTime+1시간 안에
@@ -79,54 +111,28 @@ export function getAlarmTimeDisplay(params: {
     return { state: 'arrived', heroText: '도착 완료', subText: targetLabel };
   }
 
-  if (planDate === todayStr) {
-    // READY 이후(departureAlarmTime 도달~도착)엔 카운트다운이 무의미해지므로
-    // 실제 이동 상태(my_status)를 그대로 문구로 보여준다.
-    if (myStatus === 'DEPARTING') {
-      return { state: 'departing', heroText: '지금 출발하세요', subText: targetLabel };
-    }
-    if (myStatus === 'MOVING') {
-      return { state: 'moving', heroText: '이동 중', subText: targetLabel };
-    }
-    if (myStatus === 'NEARDEST') {
-      // departureAlarmTime은 이 구간에서도 alarmService.ts(DEPARTING/NEARDEST 폴링 가드,
-      // handlePersonalStatus 참고)가 falsy일 수 있다고 보고 조건부로만 갱신한다 — "NEARDEST면
-      // 항상 확정됨"은 그 가드 존재 자체와 모순되므로 null이면 안전한 문구로 폴백한다.
-      return departureAlarmTime
-        ? { state: 'neardest', heroText: `준비 시작 ${to24hFromIso(departureAlarmTime)}`, subText: targetLabel }
-        : { state: 'neardest', heroText: '곧 도착', subText: targetLabel };
-    }
-    if (myStatus === 'ARRIVED') {
-      return { state: 'arrived', heroText: '도착 완료', subText: targetLabel };
-    }
-
-    if (departureAlarmTime) {
-      return {
-        state: 'confirmed',
-        heroText: `준비 시작 ${to24hFromIso(departureAlarmTime)}`,
-        subText: targetLabel,
-      };
+  // 자정 넘은 목표시각으로 plan_date가 내일이어도(서비스데이는 오늘) 이미 READY 이후로
+  // 진행 중일 수 있다 — 반복 알람은 제외(레코드 상태가 다른 회차 것일 수 있음).
+  if (planDate === todayStr || (planDate > todayStr && !isRepeating)) {
+    const active = activeStatusDisplay(myStatus, departureAlarmTime, targetLabel);
+    if (active) return active;
+    // 이미 READY인데 departureAlarmTime이 아직 없으면(첫 GPS 계산 전) — planDate가 미래로
+    // 보여도 "미래 예정(SCHEDULED)"이 아니라 GPS 대기 중인 것뿐이다. future로 떨어지면 안 된다.
+    if (myStatus === 'READY') {
+      return { state: 'pending_gps', heroText: pendingGpsHero, subText: targetLabel };
     }
   }
 
-  // 목표 시각(targetLabel)은 항상 sub 자리로 통일 — hero는 "지금 무슨 상태인지"만 담당.
   if (planDate > todayStr) {
     const diff = diffDays(planDate, todayStr);
     return { state: 'future', heroText: `D-${diff}`, subText: targetLabel };
   }
 
-  // "04:00 계산 예정"은 아직 SCHEDULED 상태라 새벽 4시 전환을 기다려야 하는 경우에만 맞는
-  // 문구다. plan_date가 오늘이면 서버가 생성 시점에 바로 READY로 만들기 때문에(JourneyService
-  // 생성 로직 참고), 오늘 새벽 4시 이전에 만든 알람도 이미 READY 상태일 수 있다 — 이 경우는
-  // 새벽 4시를 기다리는 게 아니라 그냥 GPS 신호를 기다리는 것뿐이라 pending_gps로 내려가야 한다.
-  if (planDate === todayStr && myStatus !== 'READY' && now.getHours() < DAY_BOUNDARY_HOUR) {
-    return { state: 'pending_boundary', heroText: '04:00 계산 예정', subText: targetLabel };
+  // "05:00 계산 예정"은 아직 SCHEDULED 상태라 새벽 5시 전환을 기다려야 하는 경우에만 맞는
+  // 문구다 — 이미 READY면(생성 시점에 바로 READY가 된 경우 포함) GPS만 기다리는 거라 제외.
+  if (myStatus !== 'READY' && now.getHours() < DAY_BOUNDARY_HOUR) {
+    return { state: 'pending_boundary', heroText: '05:00 계산 예정', subText: targetLabel };
   }
 
-  // 막차 모드는 목적지(귀가지) 700m 이내일 때 서버가 아예 계산을 보류한다(대중교통을
-  // 탈 필요가 없는 도보 권역이라 막차 탐색 자체가 무의미 — gps_api/routes/alarm.py의
-  // walk_fallback 분기 참고). "출발지 확인 중"은 위치 자체를 못 잡은 것처럼 읽혀서
-  // 실제 이유(목적지 근처라 계산이 안 됨)와 어긋나므로 막차 모드에서는 문구를 분리한다.
-  const pendingGpsHero = isLastMode ? '이동 시 자동 계산' : '출발지 확인 중';
   return { state: 'pending_gps', heroText: pendingGpsHero, subText: targetLabel };
 }

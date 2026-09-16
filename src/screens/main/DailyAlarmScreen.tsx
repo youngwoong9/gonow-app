@@ -48,6 +48,8 @@ type AlarmCard = {
   transport: 'public' | 'car';
   departureAlarmTime: string | null;
   isLastMode?: boolean;
+  // 원본 target_time(ISO) — getAlarmTimeDisplay의 "다음날 새벽" 판정용
+  targetTime: string | null;
   // 막차 모드 target_time 확정 여부(getAlarmTimeDisplay의 hasTargetTime으로 전달) — 그 외
   // 알람 타입은 항상 undefined로 두고 기본값(true) 그대로 씀
   targetTimeKnown?: boolean;
@@ -73,6 +75,7 @@ function toAlarmCard(item: AlarmItem): AlarmCard {
     transport: item.transport_type === 'TRANSIT' ? 'public' : 'car',
     departureAlarmTime: item.departure_alarm_time,
     isLastMode: item.is_last_mode,
+    targetTime: item.target_time,
     targetTimeKnown: item.target_time != null,
     participantCount: item.participant_count ?? undefined,
     myStatus: item.my_status,
@@ -327,6 +330,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   targetAmpm: alarm.ampm,
                   targetHour: alarm.time.split(':')[0],
                   targetMinute: alarm.time.split(':')[1],
+                  targetTime: alarm.targetTime,
                   departureAlarmTime: alarm.departureAlarmTime,
                   planDate: viewDate,
                   myStatus: alarm.myStatus,
@@ -410,6 +414,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   targetAmpm: alarm.ampm,
                   targetHour: alarm.time.split(':')[0],
                   targetMinute: alarm.time.split(':')[1],
+                  targetTime: alarm.targetTime,
                   departureAlarmTime: alarm.departureAlarmTime,
                   planDate: viewDate,
                   myStatus: alarm.myStatus,
@@ -474,6 +479,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   targetAmpm: alarm.ampm,
                   targetHour: alarm.time.split(':')[0],
                   targetMinute: alarm.time.split(':')[1],
+                  targetTime: alarm.targetTime,
                   departureAlarmTime: alarm.departureAlarmTime,
                   planDate: viewDate,
                   isLastMode: alarm.isLastMode,

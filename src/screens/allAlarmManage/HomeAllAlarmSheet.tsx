@@ -39,12 +39,6 @@ const REPEAT_DAYS = [
 const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
 
-function addDaysStr(dateStr: string, days: number): string {
-  const d = new Date(dateStr + 'T00:00:00');
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
 type AlarmMode = 'lastTrain' | 'deadline';
 type Transport = 'public' | 'car';
 type ViewType = 'list' | 'edit' | 'homePlace' | 'date' | 'candidates';
@@ -67,6 +61,8 @@ interface HomeAlarm {
   isActive?: boolean;
   myStatus?: string;
   departureAlarmTime: string | null;
+  // 원본 target_time(ISO) — getAlarmTimeDisplay의 "다음날 새벽" 판정용
+  targetTime: string | null;
   // 막차 모드 target_time 확정 여부(getAlarmTimeDisplay의 hasTargetTime으로 전달)
   targetTimeKnown?: boolean;
 }
@@ -87,10 +83,12 @@ function fromAlarmItem(item: AlarmItem): HomeAlarm {
     repeat: maskToRepeatDays(item.repeat_days ?? 0),
     enabled: item.is_active,
     transport: item.transport_type === 'TRANSIT' ? 'public' : 'car',
-    date: item.plan_date,
+    // UI 표시 기준(calendar_date, 없으면 막차 모드라 plan_date로 대체) — MainCalendarScreen과 동일 규칙
+    date: item.calendar_date ?? item.plan_date,
     isActive: ['MOVING'].includes(item.my_status),
     myStatus: item.my_status,
     departureAlarmTime: item.departure_alarm_time,
+    targetTime: item.target_time,
     targetTimeKnown: item.target_time != null,
   };
 }
@@ -109,8 +107,12 @@ function fromJourneyDetail(d: JourneyDetail, planDate: string): HomeAlarm {
     repeat: maskToRepeatDays(d.repeat_days),
     enabled: d.is_active,
     transport: d.transport_type === 'TRANSIT' ? 'public' : 'car',
-    date: planDate,
+    // 데드라인 모드는 target_time의 실제 날짜를 써야 한다 — plan_date는 서비스데이로 정규화돼
+    // target_time 날짜와 다를 수 있다(자정 넘긴 목표시각). 막차 모드는 target_time이 서버
+    // 재계산 결과일 뿐이라 plan_date(=어느 밤인지)를 그대로 쓴다.
+    date: !d.is_last_mode && d.target_time ? d.target_time.slice(0, 10) : planDate,
     departureAlarmTime: null,
+    targetTime: d.target_time,
     targetTimeKnown: d.target_time != null,
   };
 }
@@ -141,7 +143,7 @@ const DEFAULT_ALARM: HomeAlarm = {
   id: '', mode: 'lastTrain', ampm: '오후', hour: '11', minute: '00',
   home_name: '', home_address: '', home_lat: undefined, home_lng: undefined,
   repeat: ['안함'], enabled: true, transport: 'public', date: '',
-  departureAlarmTime: null,
+  departureAlarmTime: null, targetTime: null,
 };
 
 export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
@@ -268,9 +270,6 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
     setView('edit');
   };
 
-  // 실제 저장 API 호출 — baseDate가 이 저장의 plan_date 기준이 된다(평소엔 editAlarm.date,
-  // "내일 막차로 생성" 확인 후엔 그 다음 날짜). lastTrainAlreadyMissed는 baseDate 기준으로
-  // 다시 판정되므로, baseDate가 이미 내일이면 자연히 통과한다.
   const saveWithBaseDate = async (baseDate: string) => {
     setSaving(true);
     try {
@@ -289,21 +288,15 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
 
       let payload: HomeJourneyPayload;
       if (editAlarm.mode === 'lastTrain') {
-        // 막차 모드는 "자정이 지났는지"가 아니라 서버(validateLastTrainNotAlreadyMissed)와
-        // 동일한 기준으로 판단한다 — 과거 날짜이거나, 오늘인데 막차 탐색 시간대(23시~다음날 01시)를
-        // 넘긴 새벽(01시~day-boundary-hour) 구간이면 오늘 밤 막차는 확정적으로 이미 지난 것이다.
-        const now = new Date();
+        // 막차 지남 여부는 서버가 실제 경로 조회로 판단(NO_ROUTE) — 여기선 과거 날짜만 막는다.
         const todayStr = getTodayStr();
-        const lastTrainAlreadyMissed = baseDate < todayStr
-          || (baseDate === todayStr && now.getHours() >= 1 && now.getHours() < 4);
-        if (lastTrainAlreadyMissed && !hasRepeat) {
-          // handleSave가 이 경우엔 이미 "내일로 생성" 확인 절차를 거쳐서 호출하므로 여기까지
-          // 오면 안 되지만, 방어적으로 동일한 에러를 유지한다.
-          Alert.alert('시간 오류', '오늘 밤 막차는 이미 지났습니다. 날짜를 다시 설정해주세요.');
+        const isPastDate = baseDate < todayStr;
+        if (isPastDate && !hasRepeat) {
+          Alert.alert('시간 오류', '이미 지난 날짜입니다. 날짜를 다시 설정해주세요.');
           setSaving(false);
           return;
         }
-        const plan_date = lastTrainAlreadyMissed && hasRepeat
+        const plan_date = isPastDate && hasRepeat
           ? ensureFutureDateTime(baseDate, rawTime, repeatMask).plan_date
           : baseDate;
         payload = { is_last_mode: true, plan_date, ...commonFields };
@@ -358,27 +351,6 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
     if (!editAlarm.date) { Alert.alert('날짜를 선택해주세요.'); return; }
     if (!(await checkCoreAlarmPermissions())) return;
 
-    const hasRepeat = !editAlarm.repeat.includes('안함') && editAlarm.repeat.length > 0;
-    if (editAlarm.mode === 'lastTrain' && !hasRepeat) {
-      const now = new Date();
-      const todayStr = getTodayStr();
-      const lastTrainAlreadyMissed = editAlarm.date < todayStr
-        || (editAlarm.date === todayStr && now.getHours() >= 1 && now.getHours() < 4);
-      if (lastTrainAlreadyMissed) {
-        // 버그47 UX 개선 — 무조건 에러로 막고 날짜를 직접 다시 고르게 하는 대신, 바로 다음
-        // 날짜(내일)로 생성할지 물어본다. 반복 알람은 이미 ensureFutureDateTime이 자동으로
-        // 다음 발생일을 찾아주므로 이 확인 절차가 필요 없다(!hasRepeat인 경우만 해당).
-        Alert.alert(
-          '시간 오류',
-          '오늘 밤 막차는 이미 지났습니다. 내일 막차로 생성하시겠습니까?',
-          [
-            { text: '취소', style: 'cancel' },
-            { text: '내일로 생성', onPress: () => { void saveWithBaseDate(addDaysStr(editAlarm.date, 1)); } },
-          ],
-        );
-        return;
-      }
-    }
     await saveWithBaseDate(editAlarm.date);
   };
 
@@ -460,6 +432,7 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
                 targetAmpm: alarm.ampm,
                 targetHour: alarm.hour,
                 targetMinute: alarm.minute,
+                targetTime: alarm.targetTime,
                 departureAlarmTime: alarm.departureAlarmTime,
                 planDate: nextOccurrenceDate(alarm.date, repeatDaysToMask(alarm.repeat)),
                 isLastMode: alarm.mode === 'lastTrain',

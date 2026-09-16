@@ -32,6 +32,7 @@ interface GroupAlarm {
   members: Member[]; inviteCode: string;
   transport: Transport;
   isCurrentUserHost?: boolean;
+  date?: string;
 }
 
 interface Props {
@@ -137,6 +138,9 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
           dest_lat: d.dest_lat,
           dest_lng: d.dest_lng,
           inviteCode: d.invite_code,
+          // plan_date는 서비스데이로 정규화돼 target_time 날짜와 다를 수 있다 — 실제 날짜는
+          // target_time 기준으로 보존해야 재저장 시 값이 밀리지 않는다.
+          date: d.target_time.slice(0, 10),
           isCurrentUserHost,
           members: d.participants.map((p) => ({
             id: String(p.member_id),
@@ -204,9 +208,12 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
           }
         } else {
           if (!(await checkCoreAlarmPermissions())) return;
+          // 원래 날짜(editAlarm.date)를 유지 — selectedDate(현재 보고 있는 달력 탭)로
+          // 덮어쓰면 자정 넘긴 목표시각의 실제 날짜가 밀린다.
+          const baseDate = editAlarm.date ?? selectedDate;
           const res = await appointmentsApi.updateAppointment(editAlarm.appointmentId, {
-            plan_date: selectedDate,
-            target_time: toTargetTime(selectedDate, editAlarm.ampm, editAlarm.hour, editAlarm.minute),
+            plan_date: baseDate,
+            target_time: toTargetTime(baseDate, editAlarm.ampm, editAlarm.hour, editAlarm.minute),
             dest_name: editAlarm.dest_name,
             dest_address: editAlarm.dest_address,
             dest_lat: editAlarm.dest_lat ?? 0,

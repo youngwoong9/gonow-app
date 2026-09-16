@@ -39,6 +39,9 @@ function fromJourneyDetail(d: JourneyDetail): HomeAlarm {
     repeat: maskToRepeatDays(d.repeat_days),
     enabled: d.is_active,
     transport: d.transport_type === 'TRANSIT' ? 'public' : 'car',
+    // 데드라인 모드는 target_time의 실제 날짜를 보존해야 한다 — plan_date는 서비스데이로
+    // 정규화돼 다를 수 있다. 막차 모드는 plan_date(=어느 밤인지) 그대로 쓴다.
+    date: !d.is_last_mode && d.target_time ? d.target_time.slice(0, 10) : d.plan_date,
   };
 }
 
@@ -53,12 +56,6 @@ const REPEAT_DAYS = [
 ];
 const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
-
-function addDaysStr(dateStr: string, days: number): string {
-  const d = new Date(dateStr + 'T00:00:00');
-  d.setDate(d.getDate() + days);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
 
 type AlarmMode = 'lastTrain' | 'deadline';
 type Transport = 'public' | 'car';
@@ -78,6 +75,7 @@ interface HomeAlarm {
   repeat: string[];
   enabled: boolean;
   transport: Transport;
+  date?: string;
 }
 
 interface Props {
@@ -181,10 +179,6 @@ export default function HomeAlarmSheet({ onClose, initialMode, editJourneyId, in
     setView('edit');
   };
 
-  // 실제 저장 API 호출 — baseDate가 이 저장의 plan_date 기준이 된다(평소엔 selectedDate,
-  // "내일 막차로 생성" 확인 후엔 그 다음 날짜). lastTrainAlreadyMissed는 baseDate 기준으로
-  // 다시 판정되므로, baseDate가 이미 내일이면 자연히 통과한다(서버 검증도 plan_date==오늘일
-  // 때만 막으므로 동일하게 통과).
   const saveWithBaseDate = async (baseDate: string) => {
     setSaving(true);
     try {
@@ -203,23 +197,16 @@ export default function HomeAlarmSheet({ onClose, initialMode, editJourneyId, in
 
       let payload: HomeJourneyPayload;
       if (editAlarm.mode === 'lastTrain') {
-        // 막차 모드는 "자정이 지났는지"가 아니라 서버(validateLastTrainNotAlreadyMissed)와
-        // 동일한 기준으로 판단한다 — 과거 날짜이거나, 오늘인데 막차 탐색 시간대(23시~다음날 01시)를
-        // 넘긴 새벽(01시~day-boundary-hour) 구간이면 오늘 밤 막차는 확정적으로 이미 지난 것이다.
-        // (그 외 시간대의 "오늘"은 자정이 지났어도 여전히 유효한 앵커 — 데드라인 모드의
-        // isPast 판정과 달리 하루 종일 지난 것으로 취급하면 안 된다.)
+        // 막차 지남 여부는 서버가 실제 경로 조회로 판단(NO_ROUTE) — 여기선 과거 날짜만 막는다.
         const now = new Date();
         const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        const lastTrainAlreadyMissed = baseDate < todayStr
-          || (baseDate === todayStr && now.getHours() >= 1 && now.getHours() < 4);
-        if (lastTrainAlreadyMissed && !hasRepeat) {
-          // handleSave가 이 경우엔 이미 "내일로 생성" 확인 절차를 거쳐서 호출하므로 여기까지
-          // 오면 안 되지만, 방어적으로 동일한 에러를 유지한다.
-          Alert.alert('시간 오류', '오늘 밤 막차는 이미 지났습니다. 날짜를 다시 설정해주세요.');
+        const isPastDate = baseDate < todayStr;
+        if (isPastDate && !hasRepeat) {
+          Alert.alert('시간 오류', '이미 지난 날짜입니다. 날짜를 다시 설정해주세요.');
           setSaving(false);
           return;
         }
-        const plan_date = lastTrainAlreadyMissed && hasRepeat
+        const plan_date = isPastDate && hasRepeat
           ? ensureFutureDateTime(baseDate, rawTime, repeatMask).plan_date
           : baseDate;
         payload = { is_last_mode: true, plan_date, ...commonFields };
@@ -280,28 +267,9 @@ export default function HomeAlarmSheet({ onClose, initialMode, editJourneyId, in
     }
     if (!(await checkCoreAlarmPermissions())) return;
 
-    const hasRepeat = !editAlarm.repeat.includes('안함') && editAlarm.repeat.length > 0;
-    if (editAlarm.mode === 'lastTrain' && !hasRepeat) {
-      const now = new Date();
-      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      const lastTrainAlreadyMissed = selectedDate < todayStr
-        || (selectedDate === todayStr && now.getHours() >= 1 && now.getHours() < 4);
-      if (lastTrainAlreadyMissed) {
-        // 버그47 UX 개선 — 무조건 에러로 막고 날짜를 직접 다시 고르게 하는 대신, 바로 다음
-        // 날짜(내일)로 생성할지 물어본다. 반복 알람은 이미 ensureFutureDateTime이 자동으로
-        // 다음 발생일을 찾아주므로 이 확인 절차가 필요 없다(!hasRepeat인 경우만 해당).
-        Alert.alert(
-          '시간 오류',
-          '오늘 밤 막차는 이미 지났습니다. 내일 막차로 생성하시겠습니까?',
-          [
-            { text: '취소', style: 'cancel' },
-            { text: '내일로 생성', onPress: () => { void saveWithBaseDate(addDaysStr(selectedDate, 1)); } },
-          ],
-        );
-        return;
-      }
-    }
-    await saveWithBaseDate(selectedDate);
+    // 기존 알람 수정이면 원래 날짜(editAlarm.date)를 유지 — selectedDate(현재 보고 있는 달력
+    // 탭)로 덮어쓰면 자정 넘긴 목표시각의 실제 날짜가 밀린다. 새 알람이면 date가 없어 selectedDate.
+    await saveWithBaseDate(editAlarm.date ?? selectedDate);
   };
 
   const handleDelete = async () => {

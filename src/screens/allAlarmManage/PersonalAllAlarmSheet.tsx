@@ -58,6 +58,7 @@ interface Alarm {
   isActive?: boolean;
   myStatus?: string;
   departureAlarmTime: string | null;
+  targetTime: string | null;
 }
 
 interface Props { onClose: () => void; initialEditId?: number; }
@@ -75,10 +76,12 @@ function fromAlarmItem(item: AlarmItem): Alarm {
     repeat: maskToRepeatDays(item.repeat_days ?? 0),
     enabled: item.is_active,
     transport: item.transport_type === 'TRANSIT' ? 'public' : 'car',
-    date: item.plan_date,
+    // UI 표시 기준(calendar_date, 개인은 항상 non-null이지만 방어적으로 plan_date 대체 유지)
+    date: item.calendar_date ?? item.plan_date,
     isActive: ['MOVING'].includes(item.my_status),
     myStatus: item.my_status,
     departureAlarmTime: item.departure_alarm_time,
+    targetTime: item.target_time,
   };
 }
 
@@ -95,8 +98,11 @@ function fromJourneyDetail(d: JourneyDetail, planDate: string): Alarm {
     repeat: maskToRepeatDays(d.repeat_days),
     enabled: d.is_active,
     transport: d.transport_type === 'TRANSIT' ? 'public' : 'car',
-    date: planDate,
+    // plan_date는 서비스데이로 정규화돼 target_time 날짜와 다를 수 있다(자정 넘긴 목표시각) —
+    // 실제 날짜는 target_time 기준으로 써야 재저장 시 값이 밀리지 않는다.
+    date: d.target_time ? d.target_time.slice(0, 10) : planDate,
     departureAlarmTime: null,
+    targetTime: d.target_time,
   };
 }
 
@@ -122,7 +128,7 @@ const DEFAULT_ALARM: Alarm = {
   id: '', ampm: '오전', hour: '7', minute: '00',
   dest_name: '', dest_address: '', dest_lat: undefined, dest_lng: undefined,
   repeat: ['안함'], enabled: true, transport: 'public', date: '',
-  departureAlarmTime: null,
+  departureAlarmTime: null, targetTime: null,
 };
 
 export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props) {
@@ -384,6 +390,7 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
                 targetAmpm: alarm.ampm,
                 targetHour: alarm.hour,
                 targetMinute: alarm.minute,
+                targetTime: alarm.targetTime,
                 departureAlarmTime: alarm.departureAlarmTime,
                 planDate: nextOccurrenceDate(alarm.date, repeatDaysToMask(alarm.repeat)),
                 myStatus: alarm.myStatus,

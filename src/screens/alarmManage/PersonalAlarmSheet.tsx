@@ -37,6 +37,9 @@ function fromJourneyDetail(d: JourneyDetail): Alarm {
     repeat: maskToRepeatDays(d.repeat_days),
     enabled: d.is_active,
     transport: d.transport_type === 'TRANSIT' ? 'public' : 'car',
+    // plan_date는 서비스데이로 정규화돼 target_time 날짜와 다를 수 있다 — 실제 날짜는
+    // target_time 기준으로 보존해야 재저장 시 값이 밀리지 않는다.
+    date: d.target_time ? d.target_time.slice(0, 10) : d.plan_date,
   };
 }
 
@@ -67,6 +70,7 @@ interface Alarm {
   repeat: string[];
   enabled: boolean;
   transport: Transport;
+  date?: string;
 }
 
 interface Props {
@@ -170,7 +174,10 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
     if (!(await checkCoreAlarmPermissions())) return;
     setSaving(true);
     try {
-      const rawTime = toTargetTime(selectedDate, editAlarm.ampm, editAlarm.hour, editAlarm.minute);
+      // 기존 알람 수정이면 원래 날짜(editAlarm.date)를 유지 — selectedDate(현재 보고 있는
+      // 달력 탭)로 덮어쓰면 자정 넘긴 목표시각의 실제 날짜가 밀린다.
+      const baseDate = editAlarm.date ?? selectedDate;
+      const rawTime = toTargetTime(baseDate, editAlarm.ampm, editAlarm.hour, editAlarm.minute);
       const isPast = new Date(rawTime) <= new Date();
       const hasRepeat = !editAlarm.repeat.includes('안함') && editAlarm.repeat.length > 0;
       const repeatMask = repeatDaysToMask(editAlarm.repeat);
@@ -180,8 +187,8 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
         return;
       }
       const { plan_date, target_time } = hasRepeat
-        ? ensureFutureDateTime(selectedDate, rawTime, repeatMask)
-        : { plan_date: selectedDate, target_time: rawTime };
+        ? ensureFutureDateTime(baseDate, rawTime, repeatMask)
+        : { plan_date: baseDate, target_time: rawTime };
 
       const payload: PersonalJourneyPayload = {
         plan_date,

@@ -86,6 +86,7 @@ interface GroupAlarm {
   isCurrentUserHost?: boolean;
   myStatus?: string;
   departureAlarmTime: string | null;
+  targetTime: string | null;
 }
 
 function toTargetTime(date: string, ampm: string, hour: string, minute: string): string {
@@ -113,9 +114,11 @@ function fromAlarmItem(item: AlarmItem): GroupAlarm {
     inviteCode: '',
     isArrivalActive: item.appointment_status !== 'WAITING',
     transport: item.transport_type === 'TRANSIT' ? 'public' : 'car',
-    date: item.plan_date,
+    // UI 표시 기준(calendar_date) — 그룹은 항상 non-null이지만 방어적으로 plan_date 대체 유지
+    date: item.calendar_date ?? item.plan_date,
     myStatus: item.my_status,
     departureAlarmTime: item.departure_alarm_time,
+    targetTime: item.target_time,
   };
 }
 
@@ -141,6 +144,7 @@ const DEFAULT_ALARM: GroupAlarm = {
   isArrivalActive: false,
   transport: 'public' as Transport,
   date: '',
+  targetTime: null,
   departureAlarmTime: null,
 };
 
@@ -350,7 +354,10 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
           place_lat: d.dest_lat,
           place_lng: d.dest_lng,
           inviteCode: d.invite_code,
-          date: d.plan_date,
+          // plan_date는 서비스데이로 정규화돼 target_time 날짜와 다를 수 있다(자정 넘긴
+          // 목표시각) — 실제 날짜는 target_time 기준으로 써야 재저장 시 값이 밀리지 않는다.
+          date: d.target_time.slice(0, 10),
+          targetTime: d.target_time,
           isCurrentUserHost,
           members: d.participants.map((p) => ({
             id: String(p.member_id),
@@ -678,6 +685,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                     targetAmpm: alarm.ampm,
                     targetHour: alarm.hour,
                     targetMinute: alarm.minute,
+                    targetTime: alarm.targetTime,
                     departureAlarmTime: alarm.departureAlarmTime,
                     planDate: alarm.date,
                     myStatus: alarm.myStatus,

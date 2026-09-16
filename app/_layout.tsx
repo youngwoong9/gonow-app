@@ -432,7 +432,7 @@ export default function RootLayout() {
         return;
       }
 
-      // FCM Data 메시지 (새벽 4시 READY 전환) → GPS 폴링 시작
+      // FCM Data 메시지 (새벽 5시 READY 전환) → GPS 폴링 시작
       // sync_event가 없는 경우도 READY로 간주 — 서버가 sync_event:'ready_transition' 태깅 전에
       // 배포된 구버전과의 하위호환용(서버가 먼저 배포돼도 구버전 클라이언트가 깨지지 않게).
       // sync_event가 다른 값(예: 오타난 미래 이벤트)이면 여기로 안 떨어지도록 명시적으로 검사한다.

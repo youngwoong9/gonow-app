@@ -6,6 +6,7 @@ import AlarmSettingsSheet from '@/src/screens/main/AlarmSettingsSheet';
 import DailyAlarmOverlay from '@/src/screens/main/DailyAlarmOverlay';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { targetTimeToAmpmHourMinute } from '@/src/api/journeys';
+import { isLastModeCrossingMidnight } from '@/src/utils/alarmTimeDisplay';
 import { AlarmCardType, ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { consumePendingInviteCode, useInviteCodeVersion } from '@/src/utils/inviteDeepLink';
 import { useCalendarStore } from '@/src/store/calendarStore';
@@ -334,19 +335,21 @@ export default function MainCalendarScreen() {
       counts[key][type]++;
     }
 
-    function expandAlarm(planDateRaw: string, repeatDays: number | null, type: 'personal' | 'group' | 'home', counts: AlarmCountMap) {
-      const baseKey = planDateRaw.split('T')[0]; // datetime 형식 대비 정규화
+    // displayDateRaw: 앵커 자신의 점(UI 표시 기준, calendar_date??plan_date) — planDateRaw: 반복
+    // 전개 시작점(서비스데이 기준, 항상 plan_date). 서로 다른 값이라 인자를 분리했다.
+    function expandAlarm(displayDateRaw: string, planDateRaw: string, repeatDays: number | null, type: 'personal' | 'group' | 'home', counts: AlarmCountMap) {
+      const baseKey = displayDateRaw.split('T')[0]; // datetime 형식 대비 정규화
 
       if (!repeatDays) {
         addCount(baseKey, type, counts);
         return;
       }
 
-      // 반복 알람: plan_date(생성일)는 무조건 카운트 — 생성한 날짜 자체도 유효한 발생일이다.
+      // 반복 알람: 앵커 발생일(표시 기준)은 무조건 카운트 — 생성한 날짜 자체도 유효한 발생일이다.
       addCount(baseKey, type, counts);
 
-      // 반복 알람: 각 요일별로 범위 내 모든 날짜에 카운트 (plan_date 제외 — 이미 위에서 카운트)
-      const planDate = new Date(baseKey);
+      // 반복 알람: 각 요일별로 범위 내 모든 날짜에 카운트 (앵커 발생일 제외 — 이미 위에서 카운트)
+      const planDate = new Date(planDateRaw.split('T')[0]);
       planDate.setHours(0, 0, 0, 0);
 
       for (let dow = 0; dow < 7; dow++) {
@@ -371,26 +374,24 @@ export default function MainCalendarScreen() {
       return Math.round((d1.getTime() - d2.getTime()) / 86400000);
     }
 
-    function formatUpcomingMeta(kind: AlarmKind, planDate: string, targetTime: string | null, isLastMode: boolean, isRepeating: boolean): string {
-      const dateLabel = planDate === todayStr
+    function formatUpcomingMeta(kind: AlarmKind, displayDate: string, targetTime: string | null, isLastMode: boolean, isRepeating: boolean): string {
+      const dateLabel = displayDate === todayStr
         ? '오늘'
-        : (() => { const d = new Date(planDate + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}`; })();
+        : (() => { const d = new Date(displayDate + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}`; })();
       // 막차+반복 조합은 target_time이 "오늘" 발생일에만 유효하다(alarmTimeDisplay.ts와 동일 이유
-      // — 레코드 필드 하나뿐이라 새벽 4시 READY 전환 때 오늘 것으로만 재계산됨). 오늘이 아닌
+      // — 레코드 필드 하나뿐이라 새벽 5시 READY 전환 때 오늘 것으로만 재계산됨). 오늘이 아닌
       // 발생일(dateKey)에 그 값을 그대로 쓰면 실제로는 무관한 시각이 새어나온다.
-      const targetTimeTrusted = isLastMode && isRepeating ? planDate === todayStr : true;
+      const targetTimeTrusted = isLastMode && isRepeating ? displayDate === todayStr : true;
       // 막차 모드에서 target_time이 서버 계산 전(null)이거나 이 발생일엔 신뢰할 수 없으면
       // 실제 시각 대신 자리표시자를 쓴다 (alarmTimeDisplay.ts의 "막차 기준"과 동일한 문구로 통일)
       if (targetTime == null || !targetTimeTrusted) {
         return `${KIND_META[kind].label} · ${dateLabel} 막차 기준`;
       }
       const { ampm, hour, minute } = targetTimeToAmpmHourMinute(targetTime);
-      // "다음날"은 귀가-막차 모드에만 적용한다. target_time은 여정마다 필드 하나뿐이라(occurrence별
-      // 저장 아님) 개인/그룹/귀가-데드라인은 그 날짜 부분이 애초에 신뢰할 수 있는 정보가 아니다
-      // (편집 화면도 시각만 보여주고 날짜는 신경 안 씀, plan_date와 다르게 저장돼 있어도 의미 없음).
-      // 귀가-막차만 서버가 매일 새벽 4시 READY 전환 때 그날 것으로 target_time을 실제로 다시
-      // 계산해 넣어주므로, 그 날짜가 plan_date보다 뒤라면(자정 넘긴 막차) 진짜 의미 있는 정보다.
-      if (isLastMode && targetTime.slice(0, 10) > planDate) {
+      // 막차 모드는 displayDate가 항상 plan_date(서비스데이)라, target_time이 그보다 뒤 날짜면
+      // 자정 넘긴 막차라는 뜻 — "다음날 새벽"으로 안내한다. 그 외 모드는 displayDate 자체가
+      // 이미 target_time의 실제 날짜(calendar_date)라 이 분기에 걸릴 일이 없다.
+      if (isLastModeCrossingMidnight(isLastMode, targetTime, displayDate)) {
         return `${KIND_META[kind].label} · 다음날 새벽 ${hour}:${minute}`;
       }
       return `${KIND_META[kind].label} · ${dateLabel} ${ampm} ${hour}:${minute}`;
@@ -412,13 +413,14 @@ export default function MainCalendarScreen() {
 
       const occurrences: { kind: AlarmKind; item: AlarmItem; dateKey: string }[] = [];
       items.forEach(({ kind, item }) => {
-        const baseKey = item.plan_date.split('T')[0];
+        const baseKey = (item.calendar_date ?? item.plan_date).split('T')[0];
         if (baseKey >= todayStr && diffDays(baseKey) <= 7) {
           occurrences.push({ kind, item, dateKey: baseKey });
         }
         if (!item.repeat_days) return;
 
-        const planDate = new Date(baseKey);
+        // 반복 전개 시작점은 항상 서비스데이(plan_date) 기준 — baseKey(표시 기준)와 다를 수 있다.
+        const planDate = new Date(item.plan_date.split('T')[0]);
         planDate.setHours(0, 0, 0, 0);
         for (let dow = 0; dow < 7; dow++) {
           if (!(item.repeat_days & DAY_TO_BIT[dow])) continue;
@@ -461,9 +463,9 @@ export default function MainCalendarScreen() {
       alarmsApi.getAlarmsByType('HOME'),
     ]).then(([personal, group, home]) => {
       const counts: AlarmCountMap = {};
-      (personal.data ?? []).forEach((a) => expandAlarm(a.plan_date, a.repeat_days, 'personal', counts));
-      (group.data ?? []).forEach((a) => expandAlarm(a.plan_date, a.repeat_days, 'group', counts));
-      (home.data ?? []).forEach((a) => expandAlarm(a.plan_date, a.repeat_days, 'home', counts));
+      (personal.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.plan_date, a.plan_date, a.repeat_days, 'personal', counts));
+      (group.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.plan_date, a.plan_date, a.repeat_days, 'group', counts));
+      (home.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.plan_date, a.plan_date, a.repeat_days, 'home', counts));
       setAlarmCounts(counts);
 
       setUpcoming(buildUpcoming([
