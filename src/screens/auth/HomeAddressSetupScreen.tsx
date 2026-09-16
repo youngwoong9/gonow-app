@@ -2,6 +2,7 @@ import AddressSearchView, { SearchResult } from '@/src/components/common/Address
 import { createMembersApi } from '@/src/api/members';
 import { usePlaces } from '@/src/hooks/usePlaces';
 import { useSignUpStore } from '@/src/store/signUpStore';
+import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { Feather } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
@@ -18,7 +19,7 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
   const router = useRouter();
   const setHomeInfo = useSignUpStore((s) => s.setHomeInfo);
 
-  const { places, searchKey, loadPlaces, savePlace, deletePlace, resetSearch } = usePlaces('HOME');
+  const { places, searchKey, loadPlaces, savePlace, deletePlace, resetSearch } = usePlaces();
 
   const [currentHome, setCurrentHome] = useState<SearchResult | null>(null);
   const [selected, setSelected] = useState<SearchResult | null>(null);
@@ -84,6 +85,7 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
           lat: String(selected.lat),
           lng: String(selected.lng),
         });
+        useMemberSettingStore.getState().setHomeLocal(selected.name, selected.address, selected.lat, selected.lng);
         await savePlace(selected);
         await loadAll();
         resetSearch();

@@ -165,17 +165,17 @@ export default function RootLayout() {
               }
               dlog('FOREGROUND', `[startReadyAlarms] appointmentId:${a.appointment_id} start() 호출`);
               alarmService.start({ alarmType: 'group', destination: a.dest_name, appointmentId: a.appointment_id, isActive: a.is_active, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING') });
-            } else if (a.alarm_type === 'HOME' && a.journey_id != null) {
+            } else if (a.alarm_type === 'LAST_TRANSIT' && a.journey_id != null) {
               if (alarmService.isRunning(a.journey_id)) {
-                dlog('FOREGROUND', `[startReadyAlarms] journeyId:${a.journey_id}(HOME) 이미 실행 중 — start() 스킵`);
+                dlog('FOREGROUND', `[startReadyAlarms] journeyId:${a.journey_id}(LAST_TRANSIT) 이미 실행 중 — start() 스킵`);
                 return;
               }
               if (alarmService.wasRecentlyStopped(a.journey_id)) {
-                dlog('FOREGROUND', `startReadyAlarms — journeyId:${a.journey_id}(HOME) 방금 stop()됨(서버 반영 전 stale 응답으로 추정) — 재시작 스킵`);
+                dlog('FOREGROUND', `startReadyAlarms — journeyId:${a.journey_id}(LAST_TRANSIT) 방금 stop()됨(서버 반영 전 stale 응답으로 추정) — 재시작 스킵`);
                 return;
               }
-              dlog('FOREGROUND', `[startReadyAlarms] journeyId:${a.journey_id}(HOME) start() 호출`);
-              alarmService.start({ alarmType: 'home', destination: a.dest_name, journeyId: a.journey_id, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING'), isLastMode: a.is_last_mode, repeatDays: a.repeat_days ?? undefined });
+              dlog('FOREGROUND', `[startReadyAlarms] journeyId:${a.journey_id}(LAST_TRANSIT) start() 호출`);
+              alarmService.start({ alarmType: 'lastTransit', destination: a.dest_name, journeyId: a.journey_id, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING'), isLastMode: true, repeatDays: a.repeat_days ?? undefined });
             } else if (a.alarm_type === 'PERSONAL' && a.journey_id != null) {
               if (alarmService.isRunning(a.journey_id)) {
                 dlog('FOREGROUND', `[startReadyAlarms] journeyId:${a.journey_id}(PERSONAL) 이미 실행 중 — start() 스킵`);
@@ -458,8 +458,8 @@ export default function RootLayout() {
                 dlog('FOREGROUND', `[FCM] journeyId:${id} 조회 실패`);
                 return;
               }
-              const type: AlarmType = res.data.journey_type === 'HOME' ? 'home' : 'personal';
-              await alarmService.start({ alarmType: type, destination: res.data.dest_name, journeyId: id, destLat: res.data.dest_lat, destLng: res.data.dest_lng, transportMode: toTransportMode(res.data.transport_type === 'DRIVING'), isLastMode: res.data.is_last_mode, repeatDays: res.data.repeat_days ?? undefined });
+              const type: AlarmType = res.data.journey_type === 'LAST_TRANSIT' ? 'lastTransit' : 'personal';
+              await alarmService.start({ alarmType: type, destination: res.data.dest_name, journeyId: id, destLat: res.data.dest_lat, destLng: res.data.dest_lng, transportMode: toTransportMode(res.data.transport_type === 'DRIVING'), isLastMode: type === 'lastTransit', repeatDays: res.data.repeat_days ?? undefined });
             } catch (e) {
               dlog('FOREGROUND', `[FCM] journeyId:${id} start 실패 error:${e}`);
             }

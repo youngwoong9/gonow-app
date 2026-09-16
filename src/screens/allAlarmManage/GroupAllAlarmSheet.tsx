@@ -162,7 +162,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
 
   const { alarmVersion, bumpAlarmVersion } = useCalendarStore();
   const { participantsVersion, deletedAppointmentId, setDeletedAppointmentId, removedAppointmentId, setRemovedAppointmentId } = useAppointmentStatusStore();
-  const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces('DEST');
+  const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces();
 
   useEffect(() => { loadPlaces().catch(() => {}); }, [loadPlaces]);
   const [view, setView] = useState<ViewType>('list');
@@ -170,12 +170,12 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
   // 시트는 터치 즉시 열고, 카드 목록 API 응답을 기다리는 동안엔 AlarmCardSkeleton으로
   // 대체한다(응답 도착 시 그 자리에 실제 카드로 교체) — loaded는 그 전환 시점만 표시.
   const [loaded, setLoaded] = useState(false);
-  // 후보 알림 카드(2026-09-04) — Personal/HomeAllAlarmSheet와 동일한 패턴을 그룹에도 적용.
+  // 후보 알림 카드(2026-09-04) — Personal/LastTransitAllAlarmSheet와 동일한 패턴을 그룹에도 적용.
   const [candidatesSheet, setCandidatesSheet] = useState<{ appointmentId: number; destination: string; myStatus?: string } | null>(null);
 
   // 참가자별 호스트 여부까지 N+1 조회하는 무거운 재조회라, alarmVersion이 짧은 간격으로 여러 번
   // 올라가면(GPS 응답 연속 수신 등) 먼저 나간 재조회가 나중 것보다 늦게 도착해 최신 상태를
-  // 덮어쓸 수 있다(2026-08-26 — 개인/귀가와 동일 계열 경쟁 조건). 세대가 바뀐 뒤 도착한 낡은
+  // 덮어쓸 수 있다(2026-08-26 — 개인/막차와 동일 계열 경쟁 조건). 세대가 바뀐 뒤 도착한 낡은
   // 응답은 버린다.
   const loadGenRef = useRef(0);
 
@@ -214,7 +214,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
   useEffect(() => { loadAlarms(); }, [loadAlarms, alarmVersion]);
 
   // 생성/수정 직후·후보 알림 카드 탭 직후엔 서버가 아직 반영 안 됐거나 alarmVersion이 안
-  // 오를 수 있어 목록의 "준비 시작 HH:MM"이 낡은 채로 남는다 — Personal/HomeAllAlarmSheet와
+  // 오를 수 있어 목록의 "준비 시작 HH:MM"이 낡은 채로 남는다 — Personal/LastTransitAllAlarmSheet와
   // 동일하게 실제 GPS 응답/대표 경로 교체 시점에 재조회 없이 바로 반영한다(2026-09-04 —
   // 그룹 후보 알림 카드 확장 때 이 구독이 빠져있었던 걸 재검토 중 발견).
   useEffect(() => {
@@ -694,7 +694,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                     ? <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.group.color} />
                     : <FontAwesome5 name="car-side" size={13} color={ALARM_TYPE_META.group.color} />}
                   onPress={() => {
-                    // 후보 알림 카드(2026-09-04) — Personal/HomeAllAlarmSheet와 동일하게 메인
+                    // 후보 알림 카드(2026-09-04) — Personal/LastTransitAllAlarmSheet와 동일하게 메인
                     // 영역 탭은 경로 후보 확인, 수정은 우측 연필 아이콘으로 이동. 이중
                     // 바텀시트 방지(2026-09-05) — 별도 시트 대신 같은 시트 내부 view 전환.
                     if (!alarm.appointmentId) return;

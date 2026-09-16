@@ -1,11 +1,8 @@
 import { getToken } from '@/src/store/authStore';
 import { createApiClient } from './client';
 
-export type PlaceType = 'HOME' | 'DEST';
-
 export type SavedPlace = {
   place_id: number;
-  place_type: PlaceType;
   name: string;
   address: string;
   lat: number;
@@ -14,7 +11,6 @@ export type SavedPlace = {
 
 export type SavePlacePayload = {
   place_id: number;
-  place_type: PlaceType;
   name: string;
   address: string;
   lat: number;
@@ -31,10 +27,11 @@ export function createPlacesApi() {
   const { request } = createApiClient({ getToken });
 
   return {
-    getPlaces: (placeType?: PlaceType) => {
-      const query = placeType ? `?place_type=${placeType}` : '';
-      return request<PlacesApiResponse<SavedPlace[]>>(`/api/places${query}`);
-    },
+    // 개인/그룹/막차 알람이 전부 공유하는 즐겨찾기 목록(2026-09-16, place_type 구분 폐기 —
+    // 등록된 귀가지는 Member.home으로 별도 관리되고, 나머지 즐겨찾기는 어느 알람을 만들다
+    // 검색했든 같은 목록으로 보여주는 게 사용자 기대에 맞다고 판단해 통합함).
+    getPlaces: () =>
+      request<PlacesApiResponse<SavedPlace[]>>('/api/places'),
 
     savePlace: (body: SavePlacePayload) =>
       request<PlacesApiResponse<{ place_id: number }>>('/api/places', {

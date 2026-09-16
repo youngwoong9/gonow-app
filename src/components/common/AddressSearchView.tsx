@@ -24,6 +24,11 @@ export interface SearchResult {
   isHome?: boolean;
 }
 
+// 등록된 귀가지 칩의 고정 id(addressSearchHelpers.ts의 withRegisteredHome/buildCurrentSelection
+// 참고) — 이 칩은 즐겨찾기(Place)가 아니라 Member.home에서 온 값이라 serverPlaceId가 없고,
+// 스와이프 삭제 대상도 아니다.
+export const REGISTERED_HOME_ID = 'registered_home';
+
 interface Props {
   initialResults?: SearchResult[];
   selectedId?: string;
@@ -111,7 +116,7 @@ function SwipeableResultItem({
         enabled={canDelete}
       >
         <Animated.View style={{ transform: [{ translateX }] }}>
-          <TouchableOpacity style={styles.resultItem} onPress={onSelect}>
+          <TouchableOpacity style={[styles.resultItem, item.isHome && styles.resultItemHome]} onPress={onSelect}>
             <View style={[styles.iconWrap, isSelected && styles.iconWrapSelected]}>
               <Feather
                 name={isSelected && selectedIsHome ? 'home' : (item.isHome ? 'home' : 'map-pin')}
@@ -122,6 +127,15 @@ function SwipeableResultItem({
             <View style={styles.info}>
               <View style={styles.nameRow}>
                 <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
+                {item.isHome && (
+                  <View style={[styles.badge, styles.badgeHome]}>
+                    <Text style={[styles.badgeText, styles.badgeTextHome]}>등록된 귀가지</Text>
+                  </View>
+                )}
+                {/* 귀가지 배지와 같이 떠도(현재 선택된 주소 == 등록된 귀가지, 막차 알람은
+                    기본값이라 흔한 경우) 문제없다 — name이 numberOfLines=1 + flexShrink:1이라
+                    배지가 늘어난 만큼 이름만 더 짧게 말줄임(…) 처리될 뿐, 줄바꿈이나 잘림
+                    사고는 안 난다. */}
                 {item.isCurrent && (
                   <View style={styles.badge}>
                     <Text style={styles.badgeText}>현재 설정된 주소</Text>
@@ -270,7 +284,10 @@ export default function AddressSearchView({
             selectedIsHome={selectedIsHome}
             onSelect={() => onSelect(item)}
             onDelete={() => handleDelete(item.id)}
-            canDelete={!isSearching}
+            // 등록된 귀가지 칩(REGISTERED_HOME_ID)은 스와이프로 지울 수 있는 대상이 아니다 —
+            // Member.home에서 온 값이라 여기서 지운다고 실제로 삭제되지도 않고, 그냥 목록에서만
+            // 사라지는 건 혼란스럽다(addressSearchHelpers.ts 참고).
+            canDelete={!isSearching && item.id !== REGISTERED_HOME_ID}
           />
         )}
       />
@@ -295,6 +312,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16, paddingVertical: 14,
     backgroundColor: '#FFFFFF',
   },
+  // 등록된 귀가지 행 전용 톤 — 즐겨찾기/검색 결과와 한눈에 구분되도록 아이콘/배지뿐 아니라
+  // 행 배경도 옅게 다르게 준다(2026-09-16, "일반 주소랑 비슷해 보인다"는 피드백으로 추가).
+  resultItemHome: { backgroundColor: '#FAFAFA' },
   iconWrap: {
     width: 32, height: 32, borderRadius: 16,
     backgroundColor: '#EEEEEE',
@@ -307,6 +327,9 @@ const styles = StyleSheet.create({
   address: { fontSize: 12, color: '#888888' },
   badge: { backgroundColor: '#E8F5E9', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
   badgeText: { fontSize: 10, color: '#30D158', fontWeight: '500' },
+  // "현재 설정된 주소" 배지(초록)와 헷갈리지 않도록 반대 톤(검정)으로 구분.
+  badgeHome: { backgroundColor: '#1A1A1A' },
+  badgeTextHome: { color: '#FFFFFF' },
   deleteBackground: {
     position: 'absolute', right: 12,
     top: '50%', marginTop: -24,

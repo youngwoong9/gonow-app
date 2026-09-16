@@ -6,6 +6,7 @@ import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
 import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { usePlaces } from '@/src/hooks/usePlaces';
+import { buildCurrentSelection, REGISTERED_HOME_ID, withRegisteredHome } from '@/src/utils/addressSearchHelpers';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
@@ -93,10 +94,13 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
   const snapPoints = useMemo(() => ['88%'], []);
   const { selectedDate, bumpAlarmVersion, setSelectedDate } = useCalendarStore();
 
-  const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces('DEST');
+  const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces();
 
   const [view, setView] = useState<ViewType>('edit');
   const [tempPlace, setTempPlace] = useState<SearchResult | null>(null);
+  // 목적지 검색 화면 진입 시점의 스냅샷 — tempPlace(탭할 때마다 바뀜)와 분리해서, 목록 순서/
+  // "현재 설정된 주소" 배지가 탭 중에 흔들리지 않게 한다(addressSearchHelpers.ts 참고).
+  const [initialSelection, setInitialSelection] = useState<SearchResult | null>(null);
   const [editAlarm, setEditAlarm] = useState<Alarm>(() => {
     if (initialMode === 'edit' && editJourneyId && initialAlarm) {
       return { ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId, dest_name: initialAlarm.place, ampm: initialAlarm.ampm, hour: initialAlarm.time?.split(':')[0] ?? '7', minute: initialAlarm.time?.split(':')[1] ?? '00', transport: initialAlarm.transport };
@@ -151,14 +155,9 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
     setView('edit');
   };
   const openPlace = () => {
-    setTempPlace(editAlarm.dest_name ? {
-      id: 'current_dest',
-      name: editAlarm.dest_name,
-      address: editAlarm.dest_address,
-      lat: editAlarm.dest_lat,
-      lng: editAlarm.dest_lng,
-      isCurrent: true,
-    } : null);
+    const current = buildCurrentSelection('current_dest', editAlarm.dest_name, editAlarm.dest_address, editAlarm.dest_lat, editAlarm.dest_lng);
+    setTempPlace(current);
+    setInitialSelection(current);
     setView('place');
   };
 
@@ -255,7 +254,9 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
         dest_lat: tempPlace.lat,
         dest_lng: tempPlace.lng,
       }));
-      savePlace(tempPlace).catch(() => {});
+      // 등록된 귀가지 칩은 Member.home에서 온 값이라 즐겨찾기(Place)로 다시 저장할 필요가
+      // 없다 — 그대로 저장하면 같은 주소의 중복 즐겨찾기가 생긴다.
+      if (tempPlace.id !== REGISTERED_HOME_ID) savePlace(tempPlace).catch(() => {});
     }
     setView('edit');
   };
@@ -397,7 +398,7 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
           </View>
           <AddressSearchView
             key={searchKey}
-            initialResults={tempPlace?.id === 'current_dest' ? [tempPlace!, ...places] : places}
+            initialResults={withRegisteredHome(places, initialSelection)}
             selectedId={tempPlace?.id}
             onSelect={(item) => setTempPlace(item)}
             onDeleteServerPlace={deletePlace}

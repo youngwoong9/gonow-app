@@ -21,7 +21,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 const ALARM_TYPES: { type: AlarmType; label: string; color: string; icon: string }[] = [
   { type: 'personal', label: '개인', color: '#4A90D9', icon: 'user' },
   { type: 'group', label: '그룹', color: '#9B59B6', icon: 'users' },
-  { type: 'home', label: '귀가', color: '#27AE60', icon: 'home' },
+  { type: 'lastTransit', label: '막차', color: '#27AE60', icon: 'home' },
 ];
 
 const STAGES: { stage: AlarmStage; label: string; desc: string; color: string }[] = [

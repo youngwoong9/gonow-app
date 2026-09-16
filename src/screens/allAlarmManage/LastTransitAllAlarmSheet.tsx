@@ -1,11 +1,10 @@
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
 import MiniCalendar from '@/src/components/common/MiniCalendar';
-import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
 import AlarmListCard from '@/src/components/common/AlarmListCard';
 import AlarmCardSkeleton from '@/src/components/common/AlarmCardSkeleton';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
-import { createJourneysApi, ensureFutureDateTime, getRepeatLabel, HomeJourneyPayload, JourneyDetail, maskToRepeatDays, nextOccurrenceDate, repeatDaysToMask, targetTimeToAmpmHourMinute, toTargetTime } from '@/src/api/journeys';
+import { createJourneysApi, ensureFutureDateTime, getRepeatLabel, LastTransitJourneyPayload, JourneyDetail, maskToRepeatDays, nextOccurrenceDate, repeatDaysToMask, targetTimeToAmpmHourMinute } from '@/src/api/journeys';
 import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { alarmService } from '@/src/services/alarmService';
 import RouteCandidatesView from '@/src/screens/alarmManage/RouteCandidatesView';
@@ -15,10 +14,11 @@ import { toTransportMode, canNavigateAlarm, handleNavigateAlarm } from '@/src/ut
 import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import { subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import { usePlaces } from '@/src/hooks/usePlaces';
+import { buildCurrentSelection, REGISTERED_HOME_ID, withRegisteredHome } from '@/src/utils/addressSearchHelpers';
 import { useCalendarStore } from '@/src/store/calendarStore';
-import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useMemberSettingStore } from '@/src/store/memberSettingStore';
+import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import { Picker } from '@react-native-picker/picker';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, BackHandler, Platform, StyleSheet, Text, ToastAndroid, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -36,54 +36,41 @@ const REPEAT_DAYS = [
   { short: '토', full: '토요일마다' },
   { short: '일', full: '일요일마다' },
 ];
-const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
-const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
 
-type AlarmMode = 'lastTrain' | 'deadline';
-type Transport = 'public' | 'car';
 type ViewType = 'list' | 'edit' | 'homePlace' | 'date' | 'candidates';
 
-interface HomeAlarm {
+interface LastTransitAlarm {
   id: string;
   journeyId?: number;
-  mode: AlarmMode;
-  ampm: string;
-  hour: string;
-  minute: string;
   home_name: string;
   home_address: string;
   home_lat?: number;
   home_lng?: number;
   repeat: string[];
   enabled: boolean;
-  transport: Transport;
   date: string;
   isActive?: boolean;
   myStatus?: string;
   departureAlarmTime: string | null;
   // 원본 target_time(ISO) — getAlarmTimeDisplay의 "다음날 새벽" 판정용
   targetTime: string | null;
-  // 막차 모드 target_time 확정 여부(getAlarmTimeDisplay의 hasTargetTime으로 전달)
+  // 막차 target_time 확정 여부(getAlarmTimeDisplay의 hasTargetTime으로 전달)
   targetTimeKnown?: boolean;
 }
 
 interface Props { onClose: () => void; initialEditId?: number; }
 
-function fromAlarmItem(item: AlarmItem): HomeAlarm {
-  const { ampm, hour, minute } = targetTimeToAmpmHourMinute(item.target_time);
+function fromAlarmItem(item: AlarmItem): LastTransitAlarm {
   return {
     id: String(item.journey_id),
     journeyId: item.journey_id ?? undefined,
-    mode: item.is_last_mode ? 'lastTrain' : 'deadline',
-    ampm, hour, minute,
     home_name: item.dest_name,
     home_address: '',
     home_lat: item.dest_lat,
     home_lng: item.dest_lng,
     repeat: maskToRepeatDays(item.repeat_days ?? 0),
     enabled: item.is_active,
-    transport: item.transport_type === 'TRANSIT' ? 'public' : 'car',
-    // UI 표시 기준(calendar_date, 없으면 막차 모드라 plan_date로 대체) — MainCalendarScreen과 동일 규칙
+    // UI 표시 기준(calendar_date, 없으면 막차라 plan_date로 대체) — MainCalendarScreen과 동일 규칙
     date: item.calendar_date ?? item.plan_date,
     isActive: ['MOVING'].includes(item.my_status),
     myStatus: item.my_status,
@@ -93,24 +80,18 @@ function fromAlarmItem(item: AlarmItem): HomeAlarm {
   };
 }
 
-function fromJourneyDetail(d: JourneyDetail, planDate: string): HomeAlarm {
-  const { ampm, hour, minute } = targetTimeToAmpmHourMinute(d.target_time);
+function fromJourneyDetail(d: JourneyDetail, planDate: string): LastTransitAlarm {
   return {
     id: String(d.journey_id),
     journeyId: d.journey_id,
-    mode: d.is_last_mode ? 'lastTrain' : 'deadline',
-    ampm, hour, minute,
     home_name: d.dest_name,
     home_address: d.dest_address,
     home_lat: d.dest_lat,
     home_lng: d.dest_lng,
     repeat: maskToRepeatDays(d.repeat_days),
     enabled: d.is_active,
-    transport: d.transport_type === 'TRANSIT' ? 'public' : 'car',
-    // 데드라인 모드는 target_time의 실제 날짜를 써야 한다 — plan_date는 서비스데이로 정규화돼
-    // target_time 날짜와 다를 수 있다(자정 넘긴 목표시각). 막차 모드는 target_time이 서버
-    // 재계산 결과일 뿐이라 plan_date(=어느 밤인지)를 그대로 쓴다.
-    date: !d.is_last_mode && d.target_time ? d.target_time.slice(0, 10) : planDate,
+    // target_time은 서버 재계산 결과일 뿐이라 plan_date(=어느 밤인지)를 그대로 쓴다.
+    date: planDate,
     departureAlarmTime: null,
     targetTime: d.target_time,
     targetTimeKnown: d.target_time != null,
@@ -139,27 +120,29 @@ function isRepeatingAlarm(repeat: string[]): boolean {
   return !repeat.includes('안함') && repeat.length > 0;
 }
 
-const DEFAULT_ALARM: HomeAlarm = {
-  id: '', mode: 'lastTrain', ampm: '오후', hour: '11', minute: '00',
-  home_name: '', home_address: '', home_lat: undefined, home_lng: undefined,
-  repeat: ['안함'], enabled: true, transport: 'public', date: '',
+const DEFAULT_ALARM: LastTransitAlarm = {
+  id: '', home_name: '', home_address: '', home_lat: undefined, home_lng: undefined,
+  repeat: ['안함'], enabled: true, date: '',
   departureAlarmTime: null, targetTime: null,
 };
 
-export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
+export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Props) {
   const bottomSheetRef = useRef<BottomSheet>(null);
   const insets = useSafeAreaInsets();
   const snapPoints = useMemo(() => ['88%'], []);
   const { bumpAlarmVersion, alarmVersion } = useCalendarStore();
-  const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces('HOME');
+  const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces();
 
   const [view, setView] = useState<ViewType>('list');
-  const [alarms, setAlarms] = useState<HomeAlarm[]>([]);
+  const [alarms, setAlarms] = useState<LastTransitAlarm[]>([]);
   // 시트는 터치 즉시 열고, 카드 목록 API 응답을 기다리는 동안엔 AlarmCardSkeleton으로
   // 대체한다(응답 도착 시 그 자리에 실제 카드로 교체) — loaded는 그 전환 시점만 표시.
   const [loaded, setLoaded] = useState(false);
-  const [editAlarm, setEditAlarm] = useState<HomeAlarm>(DEFAULT_ALARM);
+  const [editAlarm, setEditAlarm] = useState<LastTransitAlarm>(DEFAULT_ALARM);
   const [tempPlace, setTempPlace] = useState<SearchResult | null>(null);
+  // 귀가지 검색 화면 진입 시점의 스냅샷 — tempPlace(탭할 때마다 바뀜)와 분리해서, 목록 순서/
+  // "현재 설정된 주소" 배지가 탭 중에 흔들리지 않게 한다(addressSearchHelpers.ts 참고).
+  const [initialSelection, setInitialSelection] = useState<SearchResult | null>(null);
   const [saving, setSaving] = useState(false);
   // 후보 알림 카드(2026-09-04) — DailyAlarmScreen과 동일한 패턴을 여기(타입별 전체 목록
   // 시트)에도 적용. 이 화면은 이번 세션 초반엔 빠져있었던 곳이라 뒤늦게 추가.
@@ -177,7 +160,7 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
   const loadAlarms = useCallback(async () => {
     const gen = ++loadGenRef.current;
     try {
-      const res = await alarmsApi.getAlarmsByType('HOME');
+      const res = await alarmsApi.getAlarmsByType('LAST_TRANSIT');
       if (loadGenRef.current !== gen) return;
       setAlarms((res.data ?? []).map(fromAlarmItem));
     } catch {
@@ -236,11 +219,17 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
   const handleSheetChange = useCallback((index: number) => { if (index === -1) onClose(); }, [onClose]);
 
   const openAdd = () => {
-    setEditAlarm({ ...DEFAULT_ALARM, ...targetTimeToAmpmHourMinute(new Date().toISOString()), minute: '00', date: getTodayStr() });
+    // 새 막차 알람은 목적지가 거의 항상 "집"이라 등록된 귀가지로 기본값을 채운다(수정 가능).
+    const { homeName, homeAddress, homeLat, homeLng } = useMemberSettingStore.getState();
+    setEditAlarm({
+      ...DEFAULT_ALARM,
+      date: getTodayStr(),
+      ...(homeName ? { home_name: homeName, home_address: homeAddress ?? '', home_lat: homeLat ?? undefined, home_lng: homeLng ?? undefined } : {}),
+    });
     setView('edit');
   };
 
-  const openEdit = async (alarm: HomeAlarm) => {
+  const openEdit = async (alarm: LastTransitAlarm) => {
     if (alarm.isActive) return;
     if (alarm.journeyId) {
       try {
@@ -256,16 +245,18 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
   };
 
   const openHomePlace = () => {
-    setTempPlace(editAlarm.home_name ? {
-      id: 'current_home', name: editAlarm.home_name, address: editAlarm.home_address, lat: editAlarm.home_lat, lng: editAlarm.home_lng, isHome: true, isCurrent: true,
-    } : null);
+    const current = buildCurrentSelection('current_home', editAlarm.home_name, editAlarm.home_address, editAlarm.home_lat, editAlarm.home_lng);
+    setTempPlace(current);
+    setInitialSelection(current);
     setView('homePlace');
   };
 
   const handleHomePlaceConfirm = () => {
     if (tempPlace?.lat && tempPlace?.lng) {
       setEditAlarm((prev) => ({ ...prev, home_name: tempPlace.name, home_address: tempPlace.address, home_lat: tempPlace.lat, home_lng: tempPlace.lng }));
-      savePlace(tempPlace).catch(() => {});
+      // 등록된 귀가지 칩은 Member.home에서 온 값이라 즐겨찾기(Place)로 다시 저장할 필요가
+      // 없다 — 그대로 저장하면 같은 주소의 중복 즐겨찾기가 생긴다.
+      if (tempPlace.id !== REGISTERED_HOME_ID) savePlace(tempPlace).catch(() => {});
     }
     setView('edit');
   };
@@ -273,12 +264,21 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
   const saveWithBaseDate = async (baseDate: string) => {
     setSaving(true);
     try {
-      const rawTime = editAlarm.mode === 'lastTrain'
-        ? `${baseDate}T00:00:00`
-        : toTargetTime(baseDate, editAlarm.ampm, editAlarm.hour, editAlarm.minute);
+      // 막차 지남 여부는 서버가 실제 경로 조회로 판단(NO_ROUTE) — 여기선 과거 날짜만 막는다.
+      const todayStr = getTodayStr();
       const hasRepeat = !editAlarm.repeat.includes('안함') && editAlarm.repeat.length > 0;
       const repeatMask = repeatDaysToMask(editAlarm.repeat);
-      const commonFields = {
+      const isPastDate = baseDate < todayStr;
+      if (isPastDate && !hasRepeat) {
+        Alert.alert('시간 오류', '이미 지난 날짜입니다. 날짜를 다시 설정해주세요.');
+        setSaving(false);
+        return;
+      }
+      const plan_date = isPastDate && hasRepeat
+        ? ensureFutureDateTime(baseDate, `${baseDate}T00:00:00`, repeatMask).plan_date
+        : baseDate;
+      const payload: LastTransitJourneyPayload = {
+        plan_date,
         dest_name: editAlarm.home_name,
         dest_address: editAlarm.home_address,
         dest_lat: editAlarm.home_lat!,
@@ -286,53 +286,20 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
         repeat_days: repeatMask,
       };
 
-      let payload: HomeJourneyPayload;
-      if (editAlarm.mode === 'lastTrain') {
-        // 막차 지남 여부는 서버가 실제 경로 조회로 판단(NO_ROUTE) — 여기선 과거 날짜만 막는다.
-        const todayStr = getTodayStr();
-        const isPastDate = baseDate < todayStr;
-        if (isPastDate && !hasRepeat) {
-          Alert.alert('시간 오류', '이미 지난 날짜입니다. 날짜를 다시 설정해주세요.');
-          setSaving(false);
-          return;
-        }
-        const plan_date = isPastDate && hasRepeat
-          ? ensureFutureDateTime(baseDate, rawTime, repeatMask).plan_date
-          : baseDate;
-        payload = { is_last_mode: true, plan_date, ...commonFields };
-      } else {
-        const isPast = new Date(rawTime) <= new Date();
-        if (isPast && !hasRepeat) {
-          Alert.alert('시간 오류', '이미 지난 시간입니다. 시간을 다시 설정해주세요.');
-          setSaving(false);
-          return;
-        }
-        const { plan_date, target_time } = isPast && hasRepeat
-          ? ensureFutureDateTime(baseDate, rawTime, repeatMask)
-          : { plan_date: baseDate, target_time: rawTime };
-        payload = {
-          is_last_mode: false,
-          plan_date,
-          target_time,
-          transport_type: editAlarm.transport === 'public' ? 'TRANSIT' : 'DRIVING',
-          ...commonFields,
-        };
-      }
-
       if (isEditMode && editAlarm.journeyId) {
         // priority_override는 이제 서버(Journey 엔티티)가 수정 시점에 직접 리셋한다
-        // (JourneyService.updateHomeJourney 참고) — 프론트가 따로 지울 것 없음. 후보 카드
-        // 캐시 정리도 updateHome이 처리한다.
-        const res = await journeysApi.updateHome(editAlarm.journeyId, payload);
+        // (JourneyService.updateLastTransitJourney 참고) — 프론트가 따로 지울 것 없음. 후보 카드
+        // 캐시 정리도 updateLastTransit이 처리한다.
+        const res = await journeysApi.updateLastTransit(editAlarm.journeyId, payload);
         if (res.data.journey_status === 'READY') {
-          alarmService.start({ alarmType: 'home', destination: editAlarm.home_name, journeyId: editAlarm.journeyId, destLat: editAlarm.home_lat, destLng: editAlarm.home_lng, transportMode: toTransportMode(editAlarm.transport === 'car'), isLastMode: editAlarm.mode === 'lastTrain', repeatDays: payload.repeat_days });
+          alarmService.start({ alarmType: 'lastTransit', destination: editAlarm.home_name, journeyId: editAlarm.journeyId, destLat: editAlarm.home_lat, destLng: editAlarm.home_lng, transportMode: toTransportMode(false), isLastMode: true, repeatDays: payload.repeat_days });
         } else if (res.data.journey_status === 'SCHEDULED') {
           alarmService.stop(editAlarm.journeyId);
         }
       } else {
-        const res = await journeysApi.createHome(payload);
+        const res = await journeysApi.createLastTransit(payload);
         if (res.data.journey_status === 'READY') {
-          alarmService.start({ alarmType: 'home', destination: editAlarm.home_name, journeyId: res.data.journey_id, destLat: editAlarm.home_lat, destLng: editAlarm.home_lng, transportMode: toTransportMode(editAlarm.transport === 'car'), isLastMode: editAlarm.mode === 'lastTrain', repeatDays: payload.repeat_days });
+          alarmService.start({ alarmType: 'lastTransit', destination: editAlarm.home_name, journeyId: res.data.journey_id, destLat: editAlarm.home_lat, destLng: editAlarm.home_lng, transportMode: toTransportMode(false), isLastMode: true, repeatDays: payload.repeat_days });
         }
       }
       await loadAlarms();
@@ -367,7 +334,7 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
     setView('list');
   };
 
-  const toggleAlarm = (alarm: HomeAlarm) => {
+  const toggleAlarm = (alarm: LastTransitAlarm) => {
     const newEnabled = !alarm.enabled;
     setAlarms((prev) => prev.map((a) => a.id === alarm.id ? { ...a, enabled: newEnabled } : a));
     if (alarm.journeyId) {
@@ -377,21 +344,21 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
       if (!newEnabled) {
         alarmService.stop(alarm.journeyId);
       } else if (!!alarm.myStatus && ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'].includes(alarm.myStatus)) {
-        alarmService.start({ alarmType: 'home', destination: alarm.home_name, journeyId: alarm.journeyId, destLat: alarm.home_lat, destLng: alarm.home_lng, transportMode: toTransportMode(alarm.transport === 'car'), isLastMode: alarm.mode === 'lastTrain', repeatDays: repeatDaysToMask(alarm.repeat) });
+        alarmService.start({ alarmType: 'lastTransit', destination: alarm.home_name, journeyId: alarm.journeyId, destLat: alarm.home_lat, destLng: alarm.home_lng, transportMode: toTransportMode(false), isLastMode: true, repeatDays: repeatDaysToMask(alarm.repeat) });
       }
     }
   };
 
-  // DRIVING/TRANSIT 공통 카카오맵 딥링크 — 단일 딥링크 설계 (docs/reference/kakao-map-deeplink-spec.md §2.2~2.4 참고)
-  const canNavigate = (alarm: HomeAlarm) => canNavigateAlarm(alarm.myStatus);
+  // 막차는 항상 대중교통 — 단일 딥링크 설계 (docs/reference/kakao-map-deeplink-spec.md §2.2~2.4 참고)
+  const canNavigate = (alarm: LastTransitAlarm) => canNavigateAlarm(alarm.myStatus);
 
   // 매번 새로 GPS를 잡아 열기까지 1~2초 걸릴 수 있어(kakaoMapDeeplink.ts 참고),
   // 버튼이 멈춘 건지 헷갈리지 않도록 눌린 카드의 id만 로딩 표시한다.
   const [navigatingId, setNavigatingId] = useState<string | null>(null);
-  const handleNavigate = async (alarm: HomeAlarm) => {
+  const handleNavigate = async (alarm: LastTransitAlarm) => {
     setNavigatingId(alarm.id);
     try {
-      await handleNavigateAlarm(alarm.home_lat, alarm.home_lng, alarm.transport === 'car');
+      await handleNavigateAlarm(alarm.home_lat, alarm.home_lng, false);
     } finally {
       setNavigatingId(null);
     }
@@ -417,7 +384,7 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
         <View style={{ flex: 1 }}>
           <View style={styles.header}>
             <TouchableOpacity style={styles.headerBtn} onPress={onClose}><Feather name="x" size={22} color="#1A1A1A" /></TouchableOpacity>
-            <Text style={styles.title}>귀가</Text>
+            <Text style={styles.title}>막차</Text>
             <View style={{ width: 36 }} />
           </View>
           <View style={styles.datePillContainer}>
@@ -428,14 +395,15 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
               if (!a.date) return 1; if (!b.date) return -1;
               return a.date.localeCompare(b.date);
             }).map((alarm) => {
+              const { ampm, hour, minute } = targetTimeToAmpmHourMinute(alarm.targetTime);
               const display = getAlarmTimeDisplay({
-                targetAmpm: alarm.ampm,
-                targetHour: alarm.hour,
-                targetMinute: alarm.minute,
+                targetAmpm: ampm,
+                targetHour: hour,
+                targetMinute: minute,
                 targetTime: alarm.targetTime,
                 departureAlarmTime: alarm.departureAlarmTime,
                 planDate: nextOccurrenceDate(alarm.date, repeatDaysToMask(alarm.repeat)),
-                isLastMode: alarm.mode === 'lastTrain',
+                isLastMode: true,
                 hasTargetTime: alarm.targetTimeKnown,
                 isRepeating: isRepeatingAlarm(alarm.repeat),
                 myStatus: alarm.myStatus,
@@ -456,16 +424,13 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
                 bumpAlarmVersion();
               }}>
                 <AlarmListCard
-                  type="home"
+                  type="lastTransit"
                   place={alarm.home_name}
                   dateLabel={alarm.date ? formatCardDate(alarm.date) : undefined}
                   dimmed={dimmed}
                   display={display}
                   trailing={<>
-                    {alarm.mode === 'lastTrain' || alarm.transport === 'public'
-                      ? <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.home.color} />
-                      : <FontAwesome5 name="car-side" size={13} color={ALARM_TYPE_META.home.color} />
-                    }
+                    <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.lastTransit.color} />
                     {getRepeatLabel(alarm.repeat) !== '안함' && (
                       <Text style={styles.repeatLabel}>· {getRepeatLabel(alarm.repeat)}</Text>
                     )}
@@ -508,75 +473,32 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
         <>
           <View style={styles.header}>
             <TouchableOpacity style={styles.headerBtn} onPress={() => setView('list')}><Feather name="x" size={22} color="#1A1A1A" /></TouchableOpacity>
-            <Text style={styles.title}>{isEditMode ? '귀가 알람 수정' : '귀가 알람 추가'}</Text>
+            <Text style={styles.title}>{isEditMode ? '막차 알람 수정' : '막차 알람 추가'}</Text>
             <TouchableOpacity style={styles.saveBtn} onPress={handleSave} disabled={saving}>
               {saving ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Feather name="check" size={20} color="#FFFFFF" />}
             </TouchableOpacity>
           </View>
 
           <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldGroupLabel}>기준</Text>
-              <SegmentedToggle
-                value={editAlarm.mode}
-                onChange={(v) => setEditAlarm((prev) => ({ ...prev, mode: v }))}
-                options={[
-                  { value: 'lastTrain', label: '막차' },
-                  { value: 'deadline', label: '데드라인' },
-                ]}
-              />
-            </View>
-
             <TouchableOpacity style={styles.fieldRow} onPress={() => setView('date')} activeOpacity={0.7}>
-              <Feather name="calendar" size={17} color={ALARM_TYPE_META.home.color} />
+              <Feather name="calendar" size={17} color={ALARM_TYPE_META.lastTransit.color} />
               <Text style={styles.fieldValue}>{editAlarm.date ? formatDateLabel(editAlarm.date) : '날짜 선택'}</Text>
               <Feather name="chevron-right" size={16} color="#B0B0B4" />
             </TouchableOpacity>
 
-            {editAlarm.mode === 'lastTrain' ? (
-              <View style={styles.lastTrainInfo}>
-                <Text style={styles.lastTrainBig}>막차</Text>
-                <Text style={styles.lastTrainDesc}>설정한 귀가지까지의 막차를 기준으로 알람을 드립니다.</Text>
-              </View>
-            ) : (
-              <View style={styles.timeCard}>
-                <Text style={styles.timeCardLabel}>목표 시각</Text>
-                <View style={styles.pickerContainer}>
-                  <Picker selectedValue={editAlarm.ampm} onValueChange={(v) => setEditAlarm((prev) => ({ ...prev, ampm: v }))} style={styles.picker} itemStyle={styles.pickerItem}>
-                    <Picker.Item label="오전" value="오전" color="#1A1A1A" /><Picker.Item label="오후" value="오후" color="#1A1A1A" />
-                  </Picker>
-                  <Picker selectedValue={editAlarm.hour} onValueChange={(v) => setEditAlarm((prev) => ({ ...prev, hour: v }))} style={styles.picker} itemStyle={styles.pickerItem}>
-                    {HOURS.map((h) => <Picker.Item key={h} label={h} value={h} color="#1A1A1A" />)}
-                  </Picker>
-                  <Picker selectedValue={editAlarm.minute} onValueChange={(v) => setEditAlarm((prev) => ({ ...prev, minute: v }))} style={styles.picker} itemStyle={styles.pickerItem}>
-                    {MINUTES.map((m) => <Picker.Item key={m} label={m} value={m} color="#1A1A1A" />)}
-                  </Picker>
-                </View>
-              </View>
-            )}
+            <View style={styles.lastTransitInfo}>
+              <Text style={styles.lastTransitBig}>막차</Text>
+              <Text style={styles.lastTransitDesc}>설정한 귀가지까지의 막차를 기준으로 알람을 드립니다.</Text>
+            </View>
 
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldGroupLabel}>귀가지</Text>
               <TouchableOpacity style={styles.fieldRow} onPress={openHomePlace} activeOpacity={0.7}>
-                <Feather name="map-pin" size={17} color={ALARM_TYPE_META.home.color} />
+                <Feather name="map-pin" size={17} color={ALARM_TYPE_META.lastTransit.color} />
                 <Text style={styles.fieldValue}>{editAlarm.home_name || '귀가지 선택'}</Text>
                 <Feather name="chevron-right" size={16} color="#B0B0B4" />
               </TouchableOpacity>
             </View>
-
-            {editAlarm.mode === 'deadline' && (
-              <View style={styles.fieldGroup}>
-                <Text style={styles.fieldGroupLabel}>이동 수단</Text>
-                <SegmentedToggle
-                  value={editAlarm.transport}
-                  onChange={(v) => setEditAlarm((prev) => ({ ...prev, transport: v }))}
-                  options={[
-                    { value: 'public', label: '대중교통', icon: (sel) => <MaterialCommunityIcons name="bus-side" size={16} color={sel ? '#1A1A1A' : '#8A8A8E'} /> },
-                    { value: 'car', label: '자가용', icon: (sel) => <FontAwesome5 name="car-side" size={14} color={sel ? '#1A1A1A' : '#8A8A8E'} /> },
-                  ]}
-                />
-              </View>
-            )}
 
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldGroupLabel}>반복</Text>
@@ -632,11 +554,10 @@ export default function HomeAllAlarmSheet({ onClose, initialEditId }: Props) {
           </View>
           <AddressSearchView
             key={searchKey}
-            initialResults={tempPlace?.id === 'current_home' ? [tempPlace!, ...places] : places}
+            initialResults={withRegisteredHome(places, initialSelection)}
             selectedId={tempPlace?.id}
             onSelect={(item) => setTempPlace(item)}
             onDeleteServerPlace={deletePlace}
-            selectedIsHome
           />
         </>
       )}
@@ -665,18 +586,15 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFCE0C', alignItems: 'center', justifyContent: 'center',
     shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.2, shadowRadius: 6, elevation: 4,
   },
-  saveBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: ALARM_TYPE_META.home.color, alignItems: 'center', justifyContent: 'center' },
+  saveBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: ALARM_TYPE_META.lastTransit.color, alignItems: 'center', justifyContent: 'center' },
   datePillContainer: { alignItems: 'center', marginBottom: 12 },
   datePill: { backgroundColor: '#E8E8E8', borderRadius: 20, paddingHorizontal: 20, paddingVertical: 7 },
   datePillText: { fontSize: 13, fontWeight: '600', color: '#FF453A' },
   content: { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
   repeatLabel: { fontSize: 12, color: '#888888' },
-  lastTrainInfo: { alignItems: 'center', paddingVertical: 24, backgroundColor: '#F7F7F8', borderRadius: 16, marginBottom: 16 },
-  lastTrainBig: { fontSize: 36, fontWeight: '700', color: '#1A1A1A', marginBottom: 10 },
-  lastTrainDesc: { fontSize: 13, color: '#888888', textAlign: 'center', lineHeight: 20, paddingHorizontal: 24 },
-  pickerContainer: { flexDirection: 'row', backgroundColor: '#F7F7F8', borderRadius: 14, overflow: 'hidden', height: Platform.OS === 'ios' ? 200 : 56, marginTop: 8 },
-  picker: { flex: 1 },
-  pickerItem: { fontSize: 20, color: '#1A1A1A', height: 200 },
+  lastTransitInfo: { alignItems: 'center', paddingVertical: 24, backgroundColor: '#F7F7F8', borderRadius: 16, marginBottom: 16 },
+  lastTransitBig: { fontSize: 36, fontWeight: '700', color: '#1A1A1A', marginBottom: 10 },
+  lastTransitDesc: { fontSize: 13, color: '#888888', textAlign: 'center', lineHeight: 20, paddingHorizontal: 24 },
   fieldGroup: { marginBottom: 16 },
   fieldGroupLabel: { fontSize: 12, fontWeight: '600', color: '#8A8A8E', marginBottom: 8 },
   fieldRow: {
@@ -684,8 +602,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#F7F7F8', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 14, marginBottom: 16,
   },
   fieldValue: { flex: 1, fontSize: 15, fontWeight: '600', color: '#1A1A1A' },
-  timeCard: { backgroundColor: '#F7F7F8', borderRadius: 18, padding: 12, marginBottom: 16 },
-  timeCardLabel: { fontSize: 12, fontWeight: '600', color: '#8A8A8E', textAlign: 'center' },
   dayPillRow: { flexDirection: 'row', justifyContent: 'space-between' },
   dayPill: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#F0F0F1', alignItems: 'center', justifyContent: 'center' },
   dayPillSelected: { backgroundColor: '#FFCE0C' },

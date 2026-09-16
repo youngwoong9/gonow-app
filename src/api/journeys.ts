@@ -23,22 +23,8 @@ export type PersonalJourneyPayload = {
   repeat_days: number;
 };
 
-export type HomeJourneyDeadlinePayload = {
+export type LastTransitJourneyPayload = {
   title?: string;
-  is_last_mode: false;
-  plan_date: string;
-  target_time: string;
-  dest_name: string;
-  dest_address: string;
-  dest_lat: number;
-  dest_lng: number;
-  transport_type: TransportType;
-  repeat_days: number;
-};
-
-export type HomeJourneyLastModePayload = {
-  title?: string;
-  is_last_mode: true;
   plan_date: string;
   dest_name: string;
   dest_address: string;
@@ -46,8 +32,6 @@ export type HomeJourneyLastModePayload = {
   dest_lng: number;
   repeat_days: number;
 };
-
-export type HomeJourneyPayload = HomeJourneyDeadlinePayload | HomeJourneyLastModePayload;
 
 export type JourneyStatus = 'SCHEDULED' | 'READY' | 'DEPARTING' | 'MOVING' | 'ARRIVED' | 'NEARDEST';
 
@@ -131,10 +115,9 @@ export type LocationResponse = {
 
 export type JourneyDetail = {
   journey_id: number;
-  journey_type: 'PERSONAL' | 'HOME';
-  is_last_mode: boolean;
+  journey_type: 'PERSONAL' | 'LAST_TRANSIT';
   plan_date: string;
-  // 막차 모드에서 서버가 아직 계산 전이면 null — 데드라인 모드는 항상 non-null
+  // 막차(journey_type === 'LAST_TRANSIT')에서 서버가 아직 계산 전이면 null — 개인은 항상 non-null
   target_time: string | null;
   dest_name: string;
   dest_address: string;
@@ -280,14 +263,14 @@ export function createJourneysApi() {
     getJourney: (journeyId: number) =>
       request<JourneyDetailResponse>(`/api/journeys/${journeyId}`, { method: 'GET' }),
 
-    createHome: (body: HomeJourneyPayload) =>
-      request<JourneyResponse>('/api/journeys/home', {
+    createLastTransit: (body: LastTransitJourneyPayload) =>
+      request<JourneyResponse>('/api/journeys/last-transit', {
         method: 'POST',
         body: JSON.stringify(body),
       }),
 
-    updateHome: (journeyId: number, body: HomeJourneyPayload) =>
-      request<JourneyResponse>(`/api/journeys/home/${journeyId}`, {
+    updateLastTransit: (journeyId: number, body: LastTransitJourneyPayload) =>
+      request<JourneyResponse>(`/api/journeys/last-transit/${journeyId}`, {
         method: 'PUT',
         body: JSON.stringify(body),
       }).then((res) => { clearJourneyCandidates(journeyId); return res; }),

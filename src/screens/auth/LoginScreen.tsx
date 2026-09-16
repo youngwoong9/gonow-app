@@ -57,7 +57,7 @@ export default function LoginScreen() {
         const profileRes = await createMembersApi().getMyProfile();
         if (profileRes.data?.nickname) setNickname(profileRes.data.nickname);
         if (profileRes.data) {
-          useMemberSettingStore.getState().setLocal(profileRes.data.transit_type, profileRes.data.priority_type);
+          useMemberSettingStore.getState().hydrateFromProfile(profileRes.data);
         }
       } catch (e) {
         console.log('[LoginScreen] 닉네임 조회 실패:', e);
@@ -87,9 +87,9 @@ export default function LoginScreen() {
           if (a.alarm_type === 'GROUP' && a.appointment_id != null) {
             if (alarmService.isRunning(undefined, a.appointment_id)) return;
             alarmService.start({ alarmType: 'group', destination: a.dest_name, appointmentId: a.appointment_id, isActive: a.is_active, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING') });
-          } else if (a.alarm_type === 'HOME' && a.journey_id != null) {
+          } else if (a.alarm_type === 'LAST_TRANSIT' && a.journey_id != null) {
             if (alarmService.isRunning(a.journey_id)) return;
-            alarmService.start({ alarmType: 'home', destination: a.dest_name, journeyId: a.journey_id, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING'), isLastMode: a.is_last_mode, repeatDays: a.repeat_days ?? undefined });
+            alarmService.start({ alarmType: 'lastTransit', destination: a.dest_name, journeyId: a.journey_id, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING'), isLastMode: true, repeatDays: a.repeat_days ?? undefined });
           } else if (a.alarm_type === 'PERSONAL' && a.journey_id != null) {
             if (alarmService.isRunning(a.journey_id)) return;
             alarmService.start({ alarmType: 'personal', destination: a.dest_name, journeyId: a.journey_id, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING'), repeatDays: a.repeat_days ?? undefined });
@@ -109,7 +109,7 @@ export default function LoginScreen() {
             destLng: a.dest_lng,
             destination: a.dest_name,
             transportMode: toTransportMode(a.transport_type === 'DRIVING'),
-            isLastMode: a.is_last_mode,
+            isLastMode: a.alarm_type === 'LAST_TRANSIT',
             repeatDays: a.repeat_days ?? undefined,
           });
           dlog('FOREGROUND', `[LoginScreen] 반복 여정 파킹 복원 — key:${key} repeatDays:${a.repeat_days}`);

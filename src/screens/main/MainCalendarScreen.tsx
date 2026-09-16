@@ -1,6 +1,6 @@
 import ArrivalDashboardSheet from '@/src/screens/alarmManage/ArrivalDashboardSheet';
 import GroupAllAlarmSheet from '@/src/screens/allAlarmManage/GroupAllAlarmSheet';
-import HomeAllAlarmSheet from '@/src/screens/allAlarmManage/HomeAllAlarmSheet';
+import LastTransitAllAlarmSheet from '@/src/screens/allAlarmManage/LastTransitAllAlarmSheet';
 import PersonalAllAlarmSheet from '@/src/screens/allAlarmManage/PersonalAllAlarmSheet';
 import AlarmSettingsSheet from '@/src/screens/main/AlarmSettingsSheet';
 import DailyAlarmOverlay from '@/src/screens/main/DailyAlarmOverlay';
@@ -61,7 +61,7 @@ function locdateToString(locdate: number): string {
 }
 
 type EventMap = Record<string, { label: string; color: string }[]>;
-type AlarmCountMap = Record<string, { personal: number; group: number; home: number }>;
+type AlarmCountMap = Record<string, { personal: number; group: number; lastTransit: number }>;
 type AlarmKind = AlarmCardType;
 interface UpcomingItem {
   id: string;
@@ -75,7 +75,7 @@ interface UpcomingItem {
   dateKey: string;
 }
 
-// 개인/귀가/그룹 아이콘·색상은 alarmTypeMeta.ts가 유일한 소스 — 카드 배지와 항상 같은 값을 쓴다.
+// 개인/막차/그룹 아이콘·색상은 alarmTypeMeta.ts가 유일한 소스 — 카드 배지와 항상 같은 값을 쓴다.
 const KIND_META = ALARM_TYPE_META;
 
 function getOffsetFromBase(baseYear: number, baseMonth: number, targetYear: number, targetMonth: number) {
@@ -199,7 +199,7 @@ const CalendarMonth = memo(function CalendarMonth({
                     const dots: string[] = [];
                     if (c?.personal) dots.push(KIND_META.personal.color);
                     if (c?.group) dots.push(KIND_META.group.color);
-                    if (c?.home) dots.push(KIND_META.home.color);
+                    if (c?.lastTransit) dots.push(KIND_META.lastTransit.color);
                     if (dots.length === 0) return null;
                     return (
                       <View style={[styles.dotRow, !isCur && { opacity: 0.35 }]}>
@@ -230,7 +230,7 @@ export default function MainCalendarScreen() {
   const [showSettings, setShowSettings] = useState(false);
   const [showPersonalSheet, setShowPersonalSheet] = useState(false);
   const [showGroupSheet, setShowGroupSheet] = useState(false);
-  const [showHomeSheet, setShowHomeSheet] = useState(false);
+  const [showLastTransitSheet, setShowLastTransitSheet] = useState(false);
   const [showArrivalSheet, setShowArrivalSheet] = useState(false);
   const [selectedGroupAlarm, setSelectedGroupAlarm] = useState<any>(null);
   const [showDailyAlarm, setShowDailyAlarm] = useState(false);
@@ -262,11 +262,11 @@ export default function MainCalendarScreen() {
   const months = Array.from({ length: TOTAL_MONTHS }, (_, i) => i);
 
   const monthStats = useMemo(() => {
-    const stats = { personal: 0, group: 0, home: 0 };
+    const stats = { personal: 0, group: 0, lastTransit: 0 };
     getCalendarWeeks(selectedYear, selectedMonth).forEach((week) => week.forEach((day) => {
       if (day.month !== 'cur') return;
       const c = alarmCounts[day.fullDate];
-      if (c) { stats.personal += c.personal; stats.group += c.group; stats.home += c.home; }
+      if (c) { stats.personal += c.personal; stats.group += c.group; stats.lastTransit += c.lastTransit; }
     }));
     return stats;
   }, [selectedYear, selectedMonth, alarmCounts]);
@@ -330,14 +330,14 @@ export default function MainCalendarScreen() {
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }
 
-    function addCount(key: string, type: 'personal' | 'group' | 'home', counts: AlarmCountMap) {
-      if (!counts[key]) counts[key] = { personal: 0, group: 0, home: 0 };
+    function addCount(key: string, type: 'personal' | 'group' | 'lastTransit', counts: AlarmCountMap) {
+      if (!counts[key]) counts[key] = { personal: 0, group: 0, lastTransit: 0 };
       counts[key][type]++;
     }
 
     // displayDateRaw: 앵커 자신의 점(UI 표시 기준, calendar_date??plan_date) — planDateRaw: 반복
     // 전개 시작점(서비스데이 기준, 항상 plan_date). 서로 다른 값이라 인자를 분리했다.
-    function expandAlarm(displayDateRaw: string, planDateRaw: string, repeatDays: number | null, type: 'personal' | 'group' | 'home', counts: AlarmCountMap) {
+    function expandAlarm(displayDateRaw: string, planDateRaw: string, repeatDays: number | null, type: 'personal' | 'group' | 'lastTransit', counts: AlarmCountMap) {
       const baseKey = displayDateRaw.split('T')[0]; // datetime 형식 대비 정규화
 
       if (!repeatDays) {
@@ -449,7 +449,7 @@ export default function MainCalendarScreen() {
           kind,
           targetId: (item.journey_id ?? item.appointment_id) as number,
           title: item.dest_name,
-          meta: formatUpcomingMeta(kind, dateKey, item.target_time, item.is_last_mode, !!item.repeat_days),
+          meta: formatUpcomingMeta(kind, dateKey, item.target_time, item.alarm_type === 'LAST_TRANSIT', !!item.repeat_days),
           dday: dateKey === todayStr ? 'D-DAY' : `D-${diffDays(dateKey)}`,
           color: KIND_META[kind].color,
           bg: KIND_META[kind].bg,
@@ -460,18 +460,18 @@ export default function MainCalendarScreen() {
     Promise.all([
       alarmsApi.getAlarmsByType('PERSONAL'),
       alarmsApi.getAlarmsByType('GROUP'),
-      alarmsApi.getAlarmsByType('HOME'),
+      alarmsApi.getAlarmsByType('LAST_TRANSIT'),
     ]).then(([personal, group, home]) => {
       const counts: AlarmCountMap = {};
       (personal.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.plan_date, a.plan_date, a.repeat_days, 'personal', counts));
       (group.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.plan_date, a.plan_date, a.repeat_days, 'group', counts));
-      (home.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.plan_date, a.plan_date, a.repeat_days, 'home', counts));
+      (home.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.plan_date, a.plan_date, a.repeat_days, 'lastTransit', counts));
       setAlarmCounts(counts);
 
       setUpcoming(buildUpcoming([
         ...(personal.data ?? []).map((item) => ({ kind: 'personal' as const, item })),
         ...(group.data ?? []).map((item) => ({ kind: 'group' as const, item })),
-        ...(home.data ?? []).map((item) => ({ kind: 'home' as const, item })),
+        ...(home.data ?? []).map((item) => ({ kind: 'lastTransit' as const, item })),
       ]));
     }).catch(() => {});
   }, [alarmVersion, todayStr]);
@@ -551,7 +551,7 @@ export default function MainCalendarScreen() {
   const inviteCodeVersion = useInviteCodeVersion();
   useEffect(() => { checkPendingInvite(); }, [inviteCodeVersion, checkPendingInvite]);
 
-  // 하단바(개인/그룹/귀가/설정) 버튼은 새 화면으로 이동하는 게 아니라 이 화면 위에 바텀시트를
+  // 하단바(개인/그룹/막차/설정) 버튼은 새 화면으로 이동하는 게 아니라 이 화면 위에 바텀시트를
   // 띄우는 것뿐이라 내비게이션 스택은 그대로다 — 그래서 시트가 열려있는 채로 뒤로가기를 누르면
   // (시트를 안 닫고) 곧장 종료 안내가 뜨는 게 비직관적이었다(2026-08-25 발견). 열린 시트가
   // 있으면 그 시트부터 닫고, 아무 시트도 없을 때만 종료 안내 로직(useDoubleBackToExit)을 탄다.
@@ -565,10 +565,10 @@ export default function MainCalendarScreen() {
       if (showSettings) { setShowSettings(false); return true; }
       if (showPersonalSheet) { setShowPersonalSheet(false); return true; }
       if (showGroupSheet) { setShowGroupSheet(false); return true; }
-      if (showHomeSheet) { setShowHomeSheet(false); return true; }
+      if (showLastTransitSheet) { setShowLastTransitSheet(false); return true; }
       if (showDailyAlarm) { setShowDailyAlarm(false); setDailyAlarmAutoEdit(null); return true; }
       return false;
-    }, [showArrivalSheet, showSettings, showPersonalSheet, showGroupSheet, showHomeSheet, showDailyAlarm]),
+    }, [showArrivalSheet, showSettings, showPersonalSheet, showGroupSheet, showLastTransitSheet, showDailyAlarm]),
   });
 
   const renderItem = useCallback(({ item }: { item: number }) => {
@@ -645,10 +645,10 @@ export default function MainCalendarScreen() {
         </View>
         <View style={styles.statCard}>
           <View style={styles.statLabelRow}>
-            <View style={[styles.statDot, { backgroundColor: KIND_META.home.color }]} />
-            <Text style={styles.statLabel}>귀가</Text>
+            <View style={[styles.statDot, { backgroundColor: KIND_META.lastTransit.color }]} />
+            <Text style={styles.statLabel}>막차</Text>
           </View>
-          <Text style={styles.statCount}>{monthStats.home}<Text style={styles.statUnit}> 건</Text></Text>
+          <Text style={styles.statCount}>{monthStats.lastTransit}<Text style={styles.statUnit}> 건</Text></Text>
         </View>
       </View>
 
@@ -723,7 +723,7 @@ export default function MainCalendarScreen() {
           <Text style={styles.todayBtnLabel}>오늘</Text>
         </TouchableOpacity>
         <View style={styles.rightBtns}>
-          {/* 개인/귀가/그룹 — 아이콘·색상은 KIND_META(alarmTypeMeta.ts) 하나만 참조 */}
+          {/* 개인/막차/그룹 — 아이콘·색상은 KIND_META(alarmTypeMeta.ts) 하나만 참조 */}
           <TouchableOpacity style={styles.rightBtn} onPress={() => setShowPersonalSheet(true)} activeOpacity={0.7}>
             <Feather name={KIND_META.personal.icon} size={24} color={KIND_META.personal.color} />
             <Text style={[styles.rightBtnLabel, { color: KIND_META.personal.color }]}>{KIND_META.personal.label}</Text>
@@ -732,9 +732,9 @@ export default function MainCalendarScreen() {
             <Feather name={KIND_META.group.icon} size={24} color={KIND_META.group.color} />
             <Text style={[styles.rightBtnLabel, { color: KIND_META.group.color }]}>{KIND_META.group.label}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.rightBtn} onPress={() => setShowHomeSheet(true)} activeOpacity={0.7}>
-            <Feather name={KIND_META.home.icon} size={24} color={KIND_META.home.color} />
-            <Text style={[styles.rightBtnLabel, { color: KIND_META.home.color }]}>{KIND_META.home.label}</Text>
+          <TouchableOpacity style={styles.rightBtn} onPress={() => setShowLastTransitSheet(true)} activeOpacity={0.7}>
+            <Feather name={KIND_META.lastTransit.icon} size={24} color={KIND_META.lastTransit.color} />
+            <Text style={[styles.rightBtnLabel, { color: KIND_META.lastTransit.color }]}>{KIND_META.lastTransit.label}</Text>
           </TouchableOpacity>
           {/* 설정 */}
           <TouchableOpacity style={styles.rightBtn} onPress={() => setShowSettings(true)} activeOpacity={0.7}>
@@ -766,9 +766,9 @@ export default function MainCalendarScreen() {
           onInviteCodeConsumed={() => setPendingInviteCode(null)}
         />
       )}
-      {showHomeSheet && (
-        <HomeAllAlarmSheet
-          onClose={() => setShowHomeSheet(false)}
+      {showLastTransitSheet && (
+        <LastTransitAllAlarmSheet
+          onClose={() => setShowLastTransitSheet(false)}
         />
       )}
       {showArrivalSheet && selectedGroupAlarm?.appointmentId && (

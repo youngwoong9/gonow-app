@@ -15,7 +15,6 @@ import { useCalendarStore } from '@/src/store/calendarStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -56,7 +55,7 @@ type AlarmCard = {
   participantCount?: number;
   myStatus?: string;
   appointmentStatus?: string;
-  // 개인/귀가 전용 — 반복 요일 비트마스크(버그45, ARRIVED 파킹 판단용)
+  // 개인/막차 전용 — 반복 요일 비트마스크(버그45, ARRIVED 파킹 판단용)
   repeatDays?: number;
 };
 
@@ -74,7 +73,7 @@ function toAlarmCard(item: AlarmItem): AlarmCard {
     enabled: item.is_active,
     transport: item.transport_type === 'TRANSIT' ? 'public' : 'car',
     departureAlarmTime: item.departure_alarm_time,
-    isLastMode: item.is_last_mode,
+    isLastMode: item.alarm_type === 'LAST_TRANSIT',
     targetTime: item.target_time,
     targetTimeKnown: item.target_time != null,
     participantCount: item.participant_count ?? undefined,
@@ -96,17 +95,16 @@ interface Props {
   onPersonalEdit: (journeyId: number, alarm: AlarmCard) => void;
   onGroupAdd: () => void;
   onGroupEdit: (appointmentId: number, alarm: AlarmCard) => void;
-  onHomeAdd: () => void;
-  onHomeEdit: (journeyId: number, alarm: AlarmCard) => void;
+  onLastTransitAdd: () => void;
+  onLastTransitEdit: (journeyId: number, alarm: AlarmCard) => void;
   onArrivalPress: (appointmentId: number) => void;
   // "다가오는 일정" 카드 탭 등 외부에서 특정 알람의 수정 화면으로 바로 이어서 열고 싶을 때
   // 사용 — 이 날짜의 알람 목록이 로드되면 해당 id를 찾아 카드 탭과 동일한 경로로 수정 시트를 연다.
-  autoEditKind?: 'personal' | 'group' | 'home';
+  autoEditKind?: 'personal' | 'group' | 'lastTransit';
   autoEditId?: number;
 }
 
-export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, onPersonalEdit, onGroupAdd, onGroupEdit, onHomeAdd, onHomeEdit, onArrivalPress, autoEditKind, autoEditId }: Props) {
-  const router = useRouter();
+export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, onPersonalEdit, onGroupAdd, onGroupEdit, onLastTransitAdd, onLastTransitEdit, onArrivalPress, autoEditKind, autoEditId }: Props) {
   const { selectedMonth, setSelectedDate, alarmVersion, bumpAlarmVersion } = useCalendarStore();
   // 이 시트 안에서 보여줄 날짜 — initialDate로 한 번만 시드하고, 캘린더 쪽 store의 selectedDate
   // 갱신(지연됨)과는 완전히 독립적으로 움직인다.
@@ -121,7 +119,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   const snapPoints = useMemo(() => ['88%'], []);
   const handleSheetChange = useCallback((index: number) => { if (index === -1) onClose(); }, [onClose]);
 
-  // 후보 알림 카드(2026-09-02 착수) — 개인/귀가/그룹 카드 메인 영역을 탭하면 수정화면 대신 이걸
+  // 후보 알림 카드(2026-09-02 착수) — 개인/막차/그룹 카드 메인 영역을 탭하면 수정화면 대신 이걸
   // 연다(수정은 카드 우측의 별도 연필 아이콘으로 이동). 이중 바텀시트 방지(2026-09-05) —
   // 별도 시트를 새로 띄우는 대신 이 시트 안에서 view만 'list'↔'candidates'로 전환한다.
   type ViewType = 'list' | 'candidates';
@@ -146,7 +144,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
 
   const [personal, setPersonal] = useState<AlarmCard[]>([]);
   const [group, setGroup] = useState<AlarmCard[]>([]);
-  const [home, setHome] = useState<AlarmCard[]>([]);
+  const [lastTransit, setLastTransit] = useState<AlarmCard[]>([]);
   // 시트는 터치 즉시 열고, 카드 목록 API 응답을 기다리는 동안엔 AlarmCardSkeleton으로
   // 대체한다(응답 도착 시 그 자리에 실제 카드로 교체) — loaded는 그 전환 시점만 표시.
   const [loaded, setLoaded] = useState(false);
@@ -168,13 +166,13 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
     try {
       const res = await alarmsApi.getAlarms(viewDate);
       if (loadGenRef.current !== gen) return;
-      // 서버 조회 쿼리(findAllByPlanDate)가 반복 요일만 보고 매칭해서, 그 여정이 생성되기
+      // 서버 조회 쿼리(findAllByDisplayDate)가 반복 요일만 보고 매칭해서, 그 여정이 생성되기
       // 전(=앵커 plan_date보다 이른) 날짜를 조회해도 유령처럼 매칭되는 버그가 있다(2026-08-24
       // 발견). 조회한 날짜가 여정 앵커보다 이르면 클라이언트에서 걸러낸다.
       const data = (res.data ?? []).filter((a) => viewDate >= a.plan_date.split('T')[0]);
       setPersonal(data.filter((a) => a.alarm_type === 'PERSONAL').map(toAlarmCard));
       setGroup(data.filter((a) => a.alarm_type === 'GROUP').map(toAlarmCard));
-      setHome(data.filter((a) => a.alarm_type === 'HOME').map(toAlarmCard));
+      setLastTransit(data.filter((a) => a.alarm_type === 'LAST_TRANSIT').map(toAlarmCard));
     } catch {
     } finally {
       setLoaded(true);
@@ -200,7 +198,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
       );
       if (update.journeyId != null) {
         setPersonal(patch);
-        setHome(patch);
+        setLastTransit(patch);
       } else if (update.appointmentId != null) {
         setGroup(patch);
       }
@@ -210,9 +208,9 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   // "다가오는 일정" 카드 탭으로 진입한 경우, 이 날짜의 목록이 로드되면 해당 알람을 찾아 카드
   // 탭과 동일한 경로(후보 알림 카드)로 시트를 자동으로 연다. viewDate가 initialDate로 첫
   // 렌더부터 정확한 값이라 보통 첫 로드에서 바로 찾지만, API 응답이 늦을 수 있으니 못 찾으면
-  // 다음 로드를 기다리는 방어 로직은 유지한다. 개인/귀가/그룹 전부 카드 메인 탭과 동일하게
+  // 다음 로드를 기다리는 방어 로직은 유지한다. 개인/막차/그룹 전부 카드 메인 탭과 동일하게
   // openCandidates로 연결한다(수정 화면 진입은 카드 우측 연필 아이콘 전용) — 그룹도
-  // 2026-09-05부터 개인/귀가와 동일하게 통일(이전엔 WAITING일 때만 수정 화면으로 갔었음).
+  // 2026-09-05부터 개인/막차와 동일하게 통일(이전엔 WAITING일 때만 수정 화면으로 갔었음).
   const consumedAutoEditRef = useRef(false);
   useEffect(() => {
     if (!autoEditKind || autoEditId == null || consumedAutoEditRef.current) return;
@@ -221,8 +219,8 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
       if (!alarm) return;
       consumedAutoEditRef.current = true;
       openCandidates({ journeyId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus });
-    } else if (autoEditKind === 'home') {
-      const alarm = home.find((a) => a.journeyId === autoEditId);
+    } else if (autoEditKind === 'lastTransit') {
+      const alarm = lastTransit.find((a) => a.journeyId === autoEditId);
       if (!alarm) return;
       consumedAutoEditRef.current = true;
       openCandidates({ journeyId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus });
@@ -233,12 +231,9 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
       openCandidates({ appointmentId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoEditKind, autoEditId, personal, home, group]);
+  }, [autoEditKind, autoEditId, personal, lastTransit, group]);
 
-  // alarmType은 isLastMode(막차 모드 여부)로 유추하면 안 된다 — HOME 여정도 데드라인 모드
-  // (is_last_mode=false)면 PERSONAL로 잘못 판정된다. 호출부가 이미 personal/home 중 어느
-  // 목록(setPersonal/setHome)에서 토글했는지 알고 있으므로 명시적으로 받는다.
-  const toggleAlarm = (setter: React.Dispatch<React.SetStateAction<AlarmCard[]>>, alarm: AlarmCard, alarmType: 'personal' | 'home' = 'personal') => {
+  const toggleAlarm = (setter: React.Dispatch<React.SetStateAction<AlarmCard[]>>, alarm: AlarmCard, alarmType: 'personal' | 'lastTransit' = 'personal') => {
     const newEnabled = !alarm.enabled;
     setter((prev) => prev.map((a) => a.id === alarm.id ? { ...a, enabled: newEnabled } : a));
     if (alarm.journeyId) {
@@ -291,11 +286,6 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
         }}>
           <Feather name="chevron-left" size={20} color="#1A1A1A" />
           <Text style={styles.backMonth}>{selectedMonth}월</Text>
-        </TouchableOpacity>
-        <TouchableOpacity onPress={() => router.push('/profile-settings' as any)}>
-          <View style={styles.profileIcon}>
-            <Feather name="user" size={18} color="#1A1A1A" />
-          </View>
         </TouchableOpacity>
       </View>
 
@@ -423,7 +413,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   ? <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.group.color} />
                   : <FontAwesome5 name="car-side" size={13} color={ALARM_TYPE_META.group.color} />}
                 onPress={() => {
-                  // 후보 알림 카드(2026-09-04) — 개인/귀가와 동일하게 메인 영역 탭은 경로 후보
+                  // 후보 알림 카드(2026-09-04) — 개인/막차와 동일하게 메인 영역 탭은 경로 후보
                   // 확인으로 바뀐다(수정은 우측 연필 아이콘으로 이동). 진행 중이어도 조회 자체는
                   // 막을 이유가 없으므로(RouteCandidatesView가 상태 기반으로 자체 read-only
                   // 처리함) isGroupActive 가드는 onEditPress 쪽으로만 둔다.
@@ -452,15 +442,15 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
           })}
         </View>
 
-        {/* 귀가 섹션 */}
+        {/* 막차 섹션 */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>귀가</Text>
-            <TouchableOpacity style={[styles.sectionAddBtn, { backgroundColor: ALARM_TYPE_META.home.bg }]} onPress={onHomeAdd}>
-              <Feather name="plus" size={18} color={ALARM_TYPE_META.home.color} />
+            <Text style={styles.sectionTitle}>막차</Text>
+            <TouchableOpacity style={[styles.sectionAddBtn, { backgroundColor: ALARM_TYPE_META.lastTransit.bg }]} onPress={onLastTransitAdd}>
+              <Feather name="plus" size={18} color={ALARM_TYPE_META.lastTransit.color} />
             </TouchableOpacity>
           </View>
-          {!loaded ? <AlarmCardSkeleton /> : home.map((alarm) => (
+          {!loaded ? <AlarmCardSkeleton /> : lastTransit.map((alarm) => (
             <SwipeableAlarmCard key={alarm.id} onDelete={async () => {
               if (!alarm.journeyId) return;
               try {
@@ -468,11 +458,11 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
                 alarmService.stop(alarm.journeyId);
               } catch { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
-              setHome(prev => prev.filter(a => a.id !== alarm.id));
+              setLastTransit(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
             }}>
               <AlarmListCard
-                type="home"
+                type="lastTransit"
                 place={alarm.place}
                 dimmed={viewDate < todayStr || (alarm.myStatus === 'ARRIVED' && viewDate === todayStr)}
                 display={getAlarmTimeDisplay({
@@ -488,9 +478,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   myStatus: alarm.myStatus,
                 })}
                 trailing={<>
-                  {alarm.isLastMode || alarm.transport === 'public'
-                    ? <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.home.color} />
-                    : <FontAwesome5 name="car-side" size={13} color={ALARM_TYPE_META.home.color} />}
+                  <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.lastTransit.color} />
                   {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0)) !== '안함' && (
                     <Text style={styles.repeatLabel}>· {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0))}</Text>
                   )}
@@ -508,13 +496,13 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                       : Alert.alert('', '이동 중에는 수정할 수 없어요.');
                     return;
                   }
-                  alarm.journeyId && onHomeEdit(alarm.journeyId, alarm);
+                  alarm.journeyId && onLastTransitEdit(alarm.journeyId, alarm);
                 }}
                 canNavigate={canNavigate(alarm)}
                 navigating={navigatingId === alarm.id}
                 onNavigatePress={() => handleNavigate(alarm)}
                 enabled={alarm.enabled}
-                onToggle={() => toggleAlarm(setHome, alarm, 'home')}
+                onToggle={() => toggleAlarm(setLastTransit, alarm, 'lastTransit')}
               />
             </SwipeableAlarmCard>
           ))}
@@ -560,14 +548,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '500',
     color: '#1A1A1A',
-  },
-  profileIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#F0F0F0',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   dateTitle: {
     fontSize: 13,

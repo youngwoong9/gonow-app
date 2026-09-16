@@ -1,4 +1,4 @@
-import { createPlacesApi, PlaceType, SavedPlace } from '@/src/api/places';
+import { createPlacesApi, SavedPlace } from '@/src/api/places';
 import { SearchResult } from '@/src/components/common/AddressSearchView';
 import { useCallback, useState } from 'react';
 
@@ -21,23 +21,23 @@ function parseKakaoId(searchResultId: string): number {
     : 0;
 }
 
-export function usePlaces(placeType: PlaceType) {
+// 개인/그룹/막차 알람이 전부 공유하는 즐겨찾기 목록(2026-09-16, place_type 구분 폐기).
+export function usePlaces() {
   const [places, setPlaces] = useState<SearchResult[]>([]);
   const [searchKey, setSearchKey] = useState(0);
 
   const loadPlaces = useCallback(async () => {
     try {
-      const res = await placesApi.getPlaces(placeType);
+      const res = await placesApi.getPlaces();
       setPlaces(res.data.map(toSearchResult));
     } catch {}
-  }, [placeType]);
+  }, []);
 
   const savePlace = useCallback(async (item: SearchResult): Promise<void> => {
     if (item.serverPlaceId || !item.lat || !item.lng) return;
     try {
       const res = await placesApi.savePlace({
         place_id: parseKakaoId(item.id),
-        place_type: placeType,
         name: item.name,
         address: item.address,
         lat: item.lat,
@@ -45,10 +45,10 @@ export function usePlaces(placeType: PlaceType) {
       });
       setPlaces((prev) => [
         ...prev,
-        { ...toSearchResult({ place_id: res.data.place_id, place_type: placeType, name: item.name, address: item.address, lat: item.lat!, lng: item.lng! }) },
+        { ...toSearchResult({ place_id: res.data.place_id, name: item.name, address: item.address, lat: item.lat!, lng: item.lng! }) },
       ]);
     } catch {}
-  }, [placeType]);
+  }, []);
 
   const deletePlace = useCallback((serverPlaceId: number) => {
     placesApi.deletePlace(serverPlaceId).catch(() => {});

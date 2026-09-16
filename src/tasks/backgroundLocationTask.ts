@@ -63,7 +63,7 @@ export type AlarmNavInfo = {
   destination?: string; // NEARDEST 지오펜스 진입 시 도착 확인 알림 문구용(nearDestGeofenceTask.ts)
   transportMode?: KakaoMapTransportMode;
   isLastMode?: boolean;
-  // 개인/귀가(Journey) 전용 — 반복 요일 비트마스크(0/undefined면 반복 없음). 그룹(Appointment)은
+  // 개인/막차(Journey) 전용 — 반복 요일 비트마스크(0/undefined면 반복 없음). 그룹(Appointment)은
   // 항상 undefined. ARRIVED 도달 시 nav info를 "파킹"(다음 회차까지 유지)할지 판단하는 근거(버그45).
   repeatDays?: number;
 };
@@ -751,7 +751,7 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
         const res = await patchLocation(`/api/journeys/${id}/location`, token, lat, lng);
         const { journey_status, preparation_time, journey_type, dest_name, which_station, interval, departure_alarm_time, candidates, no_candidates_reason } = res?.data ?? {};
         dlog('POLLING', `/location 응답 — journeyId:${id} status:${journey_status} interval:${interval}`);
-        const type: AlarmType = journey_type === 'HOME' ? 'home' : 'personal';
+        const type: AlarmType = journey_type === 'LAST_TRANSIT' ? 'lastTransit' : 'personal';
         // 헤드리스 경로도 동일하게 갱신 — routeCandidatesStore가 AsyncStorage에 영속화하므로
         // 앱이 완전 종료된 별도 JS 컨텍스트에서 실행돼도 다음에 앱을 열 때 최신값이 복원된다.
         useRouteCandidatesStore.getState().setCandidates(`j_${id}`, candidates, departure_alarm_time, no_candidates_reason);

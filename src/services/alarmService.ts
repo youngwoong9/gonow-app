@@ -69,9 +69,9 @@ interface AlarmTarget {
   // 카카오맵 딥링크 by= 값 — DRIVING/TRANSIT 공통 지원(단일 딥링크 설계,
   // docs/reference/kakao-map-deeplink-spec.md §2.2~2.4 참고)
   transportMode?: KakaoMapTransportMode;
-  // home 타입 전용 — 막차 모드 여부(3·4단계 알람 문구 분기용, 버그30)
+  // lastTransit 타입 전용 — 3·4단계 알람 문구 분기용(버그30, 항상 true로 전달됨)
   isLastMode?: boolean;
-  // 개인/귀가(Journey) 전용 — 반복 요일 비트마스크(0/undefined면 반복 없음). 그룹은 항상
+  // 개인/막차(Journey) 전용 — 반복 요일 비트마스크(0/undefined면 반복 없음). 그룹은 항상
   // undefined. ARRIVED 도달 시 nav info를 파킹할지 판단하는 근거(버그45).
   repeatDays?: number;
 }
@@ -444,7 +444,7 @@ class AlarmRunner {
       dlog('FOREGROUND', `journeyId:${this.target!.journeyId} /location 응답 status:${journey_status}`);
       if (!this.target) return;
       if (journey_status === 'NEARDEST' && Platform.OS === 'android') {
-        // NEARDEST 진입 — 폴링 타이머를 재예약하지 않고 지오펜스로 감시를 넘긴다(개인/귀가는 isActive 무관하게 항상 알림)
+        // NEARDEST 진입 — 폴링 타이머를 재예약하지 않고 지오펜스로 감시를 넘긴다(개인/막차는 isActive 무관하게 항상 알림)
         // 안드로이드 전용(iOS는 지오펜싱 불가라 기존 폴링 유지 — READY 분기와 동일 이유)
         // READY 지오펜스가 등록돼 있었을 수 있다(예: departing_transition FCM으로 러너를 재개시켰는데
         // 그 사이 목적지 100m 이내까지 들어온 경우) — 방치하면 READY/NEARDEST 지오펜스가 동시에 남는다.
@@ -519,7 +519,7 @@ class AlarmRunner {
       const res = await patchLocation(`/api/appointments/${this.target.appointmentId}/participants/location`, token, lat, lng);
       if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 데이터 없음 — appointmentId:${this.target.appointmentId}`); return; }
       const { participant_status, appointment_status, estimated_arrival, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason } = res.data;
-      // 개인/귀가와 동일하게 그룹도 store에 갱신한다(pollPersonal 참고).
+      // 개인/막차와 동일하게 그룹도 store에 갱신한다(pollPersonal 참고).
       useRouteCandidatesStore.getState().setCandidates(`a_${this.target.appointmentId}`, candidates, departure_alarm_time, no_candidates_reason);
       dlog('FOREGROUND', `[포그라운드] /location 응답 — appointmentId:${this.target.appointmentId} participantStatus:${participant_status} appointmentStatus:${appointment_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time}`);
       useAppointmentStatusStore.getState().setStatus(this.target.appointmentId, appointment_status);
@@ -528,7 +528,7 @@ class AlarmRunner {
       if (interval !== null) {
         // pollPersonal과 동일 이유(위 주석 참고) — interval은 서버가 실제로 재계산했을 때만
         // non-null이므로 이때만 재조회한다. (그룹은 target_time이 방장 고정값이라 GPS로 안
-        // 바뀌지만, 개인/귀가와 동일한 신호에 맞춰 일관되게 유지)
+        // 바뀌지만, 개인/막차와 동일한 신호에 맞춰 일관되게 유지)
         useCalendarStore.getState().bumpAlarmVersion();
         const effectiveInterval = DEBUG_FORCE_INTERVAL_SEC ?? interval;
         dlog('FOREGROUND', `[포그라운드] interval 갱신 — appointmentId:${this.target!.appointmentId} ${this.intervalSec}s → ${effectiveInterval}s${DEBUG_FORCE_INTERVAL_SEC != null ? `(서버값 ${interval}s 무시, 테스트 강제)` : ''}`);
@@ -715,7 +715,7 @@ class AlarmRunner {
         }
         // 그룹(Appointment)은 repeatDays 개념이 없어 target.repeatDays가 항상 undefined다 —
         // isRepeatingJourney()가 false를 반환해 실질적으로 기존과 동일하게 동작(no-op 통일,
-        // 버그45는 개인/귀가 전용).
+        // 버그45는 개인/막차 전용).
         this.stop(isRepeatingJourney(this.target?.repeatDays));
       }
     }

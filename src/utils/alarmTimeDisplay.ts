@@ -36,7 +36,7 @@ function diffDays(planDate: string, todayStr: string): number {
   return Math.round((d1.getTime() - d2.getTime()) / 86400000);
 }
 
-// 막차 모드 전용 — target_time이 planDate(그 밤)보다 늦은 달력 날짜면 자정을 넘긴 것.
+// 막차 전용 — target_time이 planDate(그 밤)보다 늦은 달력 날짜면 자정을 넘긴 것.
 // 이 카드(alarmTimeDisplay)와 MainCalendarScreen의 다가오는 일정 라벨이 동일 기준을 쓰도록 공용화.
 export function isLastModeCrossingMidnight(isLastMode: boolean | undefined, targetTime: string | null, planDate: string): boolean {
   return !!isLastMode && targetTime != null && targetTime.slice(0, 10) > planDate;
@@ -66,18 +66,18 @@ export function getAlarmTimeDisplay(params: {
   targetAmpm: string;
   targetHour: string;
   targetMinute: string;
-  // 원본 target_time(ISO, 날짜 포함) — 막차 모드의 "다음날 새벽" 판정에만 쓴다. 다른 모드는
+  // 원본 target_time(ISO, 날짜 포함) — 막차의 "다음날 새벽" 판정에만 쓴다. 그 외(개인/그룹)는
   // planDate 자체가 이미 target_time의 실제 날짜라 이 값이 없어도 무방하지만, 일관성을 위해
   // 항상 받는다.
   targetTime: string | null;
-  // 막차 모드에서 target_time이 서버 계산 전(null)이면 false로 넘어온다 — 그 외(false를 안 넘기는
-  // 모든 경우: 개인/그룹/귀가-데드라인/계산 완료된 귀가-막차)는 기본값 true로 항상 유효한 값.
+  // 막차에서 target_time이 서버 계산 전(null)이면 false로 넘어온다 — 그 외(false를 안 넘기는
+  // 모든 경우: 개인/그룹/계산 완료된 막차)는 기본값 true로 항상 유효한 값.
   hasTargetTime?: boolean;
   departureAlarmTime: string | null;
   planDate: string; // "YYYY-MM-DD"
   isLastMode?: boolean;
   myStatus?: string;
-  // 반복 알람 여부(repeat_days 존재 여부). 막차 모드의 target_time은 여정 레코드에 값이
+  // 반복 알람 여부(repeat_days 존재 여부). 막차의 target_time은 여정 레코드에 값이
   // 하나뿐이라(발생일별로 안 나뉨) 반복 알람이면 "오늘 계산된 값"이 미래/과거 발생일에도
   // 그대로 새어나간다 — 그래서 막차+반복 조합에서만 hasTargetTime을 오늘 카드 한정으로만
   // 신뢰한다. 비반복(막차 포함 전부)은 발생일이 하나뿐이라 언제나 신뢰해도 안전하다.
@@ -86,7 +86,7 @@ export function getAlarmTimeDisplay(params: {
 }): AlarmTimeDisplay {
   const { targetAmpm, targetHour, targetMinute, targetTime, hasTargetTime = true, departureAlarmTime, planDate, isLastMode, myStatus, isRepeating, now = new Date() } = params;
   const todayStr = toDateStr(now);
-  // 막차 모드는 target_time이 채워지는 순간(=departureAlarmTime과 동시에 서버가 계산) 실제
+  // 막차는 target_time이 채워지는 순간(=departureAlarmTime과 동시에 서버가 계산) 실제
   // 도착 목표 시각을 알 수 있으므로, 그 전까지만 "막차 기준"이라는 자리표시자를 쓴다.
   const targetTimeTrusted = isLastMode && isRepeating
     ? planDate === todayStr && hasTargetTime
@@ -97,10 +97,10 @@ export function getAlarmTimeDisplay(params: {
     : crossesMidnight
     ? `다음날 새벽 ${to24h(targetAmpm, targetHour, targetMinute)}`
     : `목표 시각 ${to24h(targetAmpm, targetHour, targetMinute)}`;
-  // 막차 모드는 목적지(귀가지) 700m 이내일 때 서버가 아예 계산을 보류한다(대중교통을
+  // 막차는 목적지(귀가지) 700m 이내일 때 서버가 아예 계산을 보류한다(대중교통을
   // 탈 필요가 없는 도보 권역이라 막차 탐색 자체가 무의미 — gps_api/routes/alarm.py의
   // walk_fallback 분기 참고). "출발지 확인 중"은 위치 자체를 못 잡은 것처럼 읽혀서
-  // 실제 이유(목적지 근처라 계산이 안 됨)와 어긋나므로 막차 모드에서는 문구를 분리한다.
+  // 실제 이유(목적지 근처라 계산이 안 됨)와 어긋나므로 막차에서는 문구를 분리한다.
   const pendingGpsHero = isLastMode ? '이동 시 자동 계산' : '출발지 확인 중';
 
   // 이미 지난 날짜는 여정 레코드의 실시간 상태(myStatus)를 더 신뢰할 수 없다(반복 알람이면 그

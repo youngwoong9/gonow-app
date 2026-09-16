@@ -15,7 +15,7 @@ import type { KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { dlog } from '@/src/utils/deviceLogger';
 
 export type AlarmStage = 1 | 2 | 3 | 4;
-export type AlarmType = 'personal' | 'group' | 'home';
+export type AlarmType = 'personal' | 'group' | 'lastTransit';
 
 // 도착 예정/완료는 FCM이라 앱이 완전히 꺼진 상태에서도 OS가 직접 채널ID로 표시함 — 그래서
 // 로컬 AsyncStorage 토글이 아니라 스프링(MemberSetting.arrivalExpectedSoundMode/
@@ -202,7 +202,7 @@ const STAGE_CONFIG = {
 // 색(🔴)은 여전히 가장 급한 상황이라 유지, 문구만 "이미 늦었다"는 사실 위주로 교체.
 const LATE_STAGE4_TITLE = '🔴 지각 구간';
 
-const TYPE_NAMES = { personal: '개인', group: '그룹', home: '귀가' };
+const TYPE_NAMES = { personal: '개인', group: '그룹', lastTransit: '막차' };
 
 const STAGE_MESSAGES: Record<AlarmType, Record<AlarmStage, string>> = {
   personal: {
@@ -217,18 +217,19 @@ const STAGE_MESSAGES: Record<AlarmType, Record<AlarmStage, string>> = {
     3: '지금 바로 출발하세요! 그룹 약속에 늦고 있어요.',
     4: '즉시 출발! 그룹원들이 기다리고 있습니다!',
   },
-  home: {
-    // 3·4단계는 데드라인 모드(자가용 포함) 기준 중립 문구 — 막차 모드는 아래
-    // HOME_LAST_TRAIN_MESSAGES로 교체됨(버그30 — isLastMode 무관하게 "막차"로 고정돼 있던 문제 수정)
-    1: '귀가 준비를 시작하세요. 아직 여유가 있어요.',
-    2: '귀가 시간이 다가오고 있어요. 준비하세요!',
-    3: '지금 바로 출발하세요! 귀가가 늦어지고 있어요.',
-    4: '즉시 출발! 더 늦으면 귀가가 어렵습니다!',
+  lastTransit: {
+    // 3·4단계는 isLastMode를 안 넘기는 호출(sendAlarm 단순 테스트 경로) 전용 중립 문구 — 실제
+    // 스케줄된 알람은 항상 isLastMode:true라 아래 LAST_TRAIN_MESSAGES로 교체됨(버그30 — isLastMode
+    // 무관하게 "막차"로 고정돼 있던 문제 수정)
+    1: '막차 준비를 시작하세요. 아직 여유가 있어요.',
+    2: '막차 시간이 다가오고 있어요. 준비하세요!',
+    3: '지금 바로 출발하세요! 막차를 놓칠 수 있어요.',
+    4: '즉시 출발! 더 늦으면 막차를 놓칩니다!',
   },
 };
 
-// 귀가 알람이 막차 모드(isLastMode)일 때 3·4단계에 덮어쓸 문구 — 데드라인 모드는 위 STAGE_MESSAGES.home 그대로 사용
-const HOME_LAST_TRAIN_MESSAGES: Partial<Record<AlarmStage, string>> = {
+// isLastMode일 때 3·4단계에 덮어쓸 문구 — isLastMode를 안 넘기는 호출은 위 STAGE_MESSAGES.lastTransit 그대로 사용
+const LAST_TRAIN_MESSAGES: Partial<Record<AlarmStage, string>> = {
   3: '지금 출발하지 않으면 막차를 놓칠 수 있어요!',
   4: '즉시 출발! 막차 시간이 얼마 남지 않았어요!',
 };
@@ -239,9 +240,9 @@ const HOME_LAST_TRAIN_MESSAGES: Partial<Record<AlarmStage, string>> = {
 const LATE_STAGE4_MESSAGES: Record<AlarmType, string> = {
   personal: '이미 출발 시각이 지났어요! 지금 바로 출발하세요.',
   group: '이미 출발 시각이 지났어요! 그룹원들이 기다리고 있어요, 지금 바로 출발하세요.',
-  home: '이미 출발 시각이 지났어요! 지금 바로 출발하세요.',
+  lastTransit: '이미 출발 시각이 지났어요! 지금 바로 출발하세요.',
 };
-const LATE_HOME_LAST_TRAIN_MESSAGE = '이미 출발 시각이 지났어요! 막차를 놓쳤을 수 있어요, 지금 바로 출발하세요.';
+const LATE_LAST_TRAIN_MESSAGE = '이미 출발 시각이 지났어요! 막차를 놓쳤을 수 있어요, 지금 바로 출발하세요.';
 
 const ARRIVAL_SOUND_RAW_NAME = 'arrived';
 
@@ -537,9 +538,9 @@ function buildAlarmBody(
   isLastMode?: boolean,
   isLate?: boolean,
 ): string {
-  const isHomeLastTrain = type === 'home' && isLastMode;
-  const stageMsg = isHomeLastTrain && HOME_LAST_TRAIN_MESSAGES[stage]
-    ? HOME_LAST_TRAIN_MESSAGES[stage]!
+  const isLastTransitWithConfirmedMode = type === 'lastTransit' && isLastMode;
+  const stageMsg = isLastTransitWithConfirmedMode && LAST_TRAIN_MESSAGES[stage]
+    ? LAST_TRAIN_MESSAGES[stage]!
     : STAGE_MESSAGES[type][stage];
 
   let message: string;
@@ -548,7 +549,7 @@ function buildAlarmBody(
   } else if (whichStation && stage === 4) {
     message = isLate ? `이미 늦었어요! ${whichStation}으로 즉시 출발하세요!` : `${whichStation}으로 즉시 출발하세요!`;
   } else if (stage === 4 && isLate) {
-    message = isHomeLastTrain ? LATE_HOME_LAST_TRAIN_MESSAGE : LATE_STAGE4_MESSAGES[type];
+    message = isLastTransitWithConfirmedMode ? LATE_LAST_TRAIN_MESSAGE : LATE_STAGE4_MESSAGES[type];
   } else {
     message = stageMsg;
   }

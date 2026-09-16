@@ -31,7 +31,7 @@ const READY_GEOFENCE_REGIONS_KEY = 'gonow_ready_geofence_regions';
 type ReadyRegions = Record<string, {
   anchor: { latitude: number; longitude: number };
   // 막차 모드 700m 미만(target_time 미확정) 동안은 dest 자체를 등록하지 않는다 — 확정 전엔
-  // isLastTrainTimeConfirmed() 가드 때문에 NEARDEST로 전이할 수 없어 dest ENTER가 무의미하고,
+  // isLastTransitTimeConfirmed() 가드 때문에 NEARDEST로 전이할 수 없어 dest ENTER가 무의미하고,
   // 이미 반경 안인 채로 등록하면 즉시 재발화하는 라이브록 위험만 있다(enterReadyGeofenceMode
   // armDest 참고). target_time이 확정되는 순간부터 정상적으로 채워진다.
   dest?: { latitude: number; longitude: number };
@@ -130,7 +130,7 @@ export async function getReadyAnchor(key: string): Promise<{ latitude: number; l
 // armDest: 막차 모드 700m 미만이라 target_time이 아직 미확정이면 false로 넘겨서 목적지 100m
 // 지오펜스를 등록하지 않는다(호출부에서 departureAlarmTime != null로 판단 — 미확정 동안엔 Flask가
 // departureAlarmTime도 함께 null로 반환하므로 이 값이 곧 확정 여부의 신뢰할 수 있는 대리 신호).
-// 나머지 모든 모드(개인/귀가-데드라인/target_time 확정된 막차)는 이 값이 항상 non-null이라
+// 나머지 모든 경우(개인/target_time 확정된 막차)는 이 값이 항상 non-null이라
 // 실질적으로 항상 true. 기본값을 두지 않고 호출부마다 명시하게 강제한다 — 기본값(true)이 있으면
 // 나중에 새 호출부가 실수로 이 인자를 빠뜨렸을 때 조용히 구버전 동작(라이브록 재발 가능)으로
 // 폴백해버리는데, 필수 인자로 두면 그 실수를 컴파일 타임에 막을 수 있다.

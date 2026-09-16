@@ -106,7 +106,7 @@ function SegmentBar({ segments }: { segments: RouteSegment[] }) {
   );
 }
 
-// 노선명이 비어있을 때(2026-09-10 실기기 발견) 보여줄 문구 — 데드라인 모드에서 그 구간의
+// 노선명이 비어있을 때(2026-09-10 실기기 발견) 보여줄 문구 — 목표 시각이 확정된 여정에서 그 구간의
 // 유일한 버스 lane이 특수/한정 운행으로 제외되고 대체 lane이 없으면(bus_schedule.py
 // _select_best_lane이 None 반환) segments[i].line_name이 빈 문자열로 온다. 백엔드는 이
 // 구간을 버퍼 0으로 관대히 흡수해 후보 자체는 살려두는 기존 정책이라(안전한 쪽 근사),
@@ -300,7 +300,7 @@ interface Props {
   // 이 뷰가 속한 부모 시트의 목록 화면으로 돌아간다 — 예전엔 이 컴포넌트가 자기 BottomSheet를
   // 따로 띄워서 "시트 전체 닫기"였지만, 지금은 부모 시트 내부의 view 전환이라 "한 단계 뒤로"다.
   onBack: () => void;
-  // journeyId(개인/귀가) 또는 appointmentId(그룹) 중 정확히 하나만 넘긴다 — alarmService.ts의
+  // journeyId(개인/막차) 또는 appointmentId(그룹) 중 정확히 하나만 넘긴다 — alarmService.ts의
   // key(journeyId, appointmentId) 관례와 동일.
   journeyId?: number;
   appointmentId?: number;

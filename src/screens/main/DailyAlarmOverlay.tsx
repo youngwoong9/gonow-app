@@ -1,12 +1,12 @@
 import ArrivalDashboardSheet from '@/src/screens/alarmManage/ArrivalDashboardSheet';
 import GroupAlarmSheet from '@/src/screens/alarmManage/GroupAlarmSheet';
-import HomeAlarmSheet from '@/src/screens/alarmManage/HomeAlarmSheet';
+import LastTransitAlarmSheet from '@/src/screens/alarmManage/LastTransitAlarmSheet';
 import PersonalAlarmSheet from '@/src/screens/alarmManage/PersonalAlarmSheet';
 import DailyAlarmScreen from '@/src/screens/main/DailyAlarmScreen';
 import { useCallback, useEffect, useState } from 'react';
 import { BackHandler, Platform } from 'react-native';
 
-type PersonalHomeSheetState = { mode: 'add' | 'edit'; id?: number; alarm?: any } | null;
+type PersonalLastTransitSheetState = { mode: 'add' | 'edit'; id?: number; alarm?: any } | null;
 type GroupSheetState = { mode: 'create' | 'edit'; id?: number; alarm?: any } | null;
 
 interface Props {
@@ -17,14 +17,14 @@ interface Props {
   initialDate: string;
   // "다가오는 일정" 카드 탭으로 진입한 경우(MainCalendarScreen) — 날짜별 리스트가 로드되면
   // 해당 알람의 수정 화면까지 자동으로 이어서 연다.
-  autoEditKind?: 'personal' | 'group' | 'home';
+  autoEditKind?: 'personal' | 'group' | 'lastTransit';
   autoEditId?: number;
 }
 
 export default function DailyAlarmOverlay({ onClose, initialDate, autoEditKind, autoEditId }: Props) {
-  const [personalSheet, setPersonalSheet] = useState<PersonalHomeSheetState>(null);
+  const [personalSheet, setPersonalSheet] = useState<PersonalLastTransitSheetState>(null);
   const [groupSheet, setGroupSheet] = useState<GroupSheetState>(null);
-  const [homeSheet, setHomeSheet] = useState<PersonalHomeSheetState>(null);
+  const [lastTransitSheet, setLastTransitSheet] = useState<PersonalLastTransitSheetState>(null);
   const [showArrivalSheet, setShowArrivalSheet] = useState(false);
   const [selectedGroupAlarm, setSelectedGroupAlarm] = useState<any>(null);
 
@@ -41,13 +41,13 @@ export default function DailyAlarmOverlay({ onClose, initialDate, autoEditKind, 
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (showArrivalSheet) { setShowArrivalSheet(false); return true; }
-      if (homeSheet) { setHomeSheet(null); return true; }
+      if (lastTransitSheet) { setLastTransitSheet(null); return true; }
       if (groupSheet) { setGroupSheet(null); return true; }
       if (personalSheet) { setPersonalSheet(null); return true; }
       return false;
     });
     return () => sub.remove();
-  }, [showArrivalSheet, homeSheet, groupSheet, personalSheet]);
+  }, [showArrivalSheet, lastTransitSheet, groupSheet, personalSheet]);
 
   return (
     <>
@@ -60,8 +60,8 @@ export default function DailyAlarmOverlay({ onClose, initialDate, autoEditKind, 
         onPersonalEdit={(journeyId, alarm) => setPersonalSheet({ mode: 'edit', id: journeyId, alarm })}
         onGroupAdd={() => setGroupSheet({ mode: 'create' })}
         onGroupEdit={(appointmentId, alarm) => setGroupSheet({ mode: 'edit', id: appointmentId, alarm })}
-        onHomeAdd={() => setHomeSheet({ mode: 'add' })}
-        onHomeEdit={(journeyId, alarm) => setHomeSheet({ mode: 'edit', id: journeyId, alarm })}
+        onLastTransitAdd={() => setLastTransitSheet({ mode: 'add' })}
+        onLastTransitEdit={(journeyId, alarm) => setLastTransitSheet({ mode: 'edit', id: journeyId, alarm })}
         onArrivalPress={(appointmentId) => {
           setSelectedGroupAlarm({ appointmentId });
           setShowArrivalSheet(true);
@@ -89,12 +89,12 @@ export default function DailyAlarmOverlay({ onClose, initialDate, autoEditKind, 
           appointmentId={selectedGroupAlarm.appointmentId}
         />
       )}
-      {homeSheet && (
-        <HomeAlarmSheet
-          onClose={() => setHomeSheet(null)}
-          initialMode={homeSheet.mode}
-          editJourneyId={homeSheet.id}
-          initialAlarm={homeSheet.alarm}
+      {lastTransitSheet && (
+        <LastTransitAlarmSheet
+          onClose={() => setLastTransitSheet(null)}
+          initialMode={lastTransitSheet.mode}
+          editJourneyId={lastTransitSheet.id}
+          initialAlarm={lastTransitSheet.alarm}
         />
       )}
     </>

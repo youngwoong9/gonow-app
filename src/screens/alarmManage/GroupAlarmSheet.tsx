@@ -67,7 +67,7 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
   const { selectedDate, bumpAlarmVersion } = useCalendarStore();
   const { participantsVersion, deletedAppointmentId, setDeletedAppointmentId, removedAppointmentId, setRemovedAppointmentId } = useAppointmentStatusStore();
 
-  const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces('DEST');
+  const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces();
 
   const [view, setView] = useState<ViewType>('edit');
   const [editAlarm, setEditAlarm] = useState<GroupAlarm>(() => {

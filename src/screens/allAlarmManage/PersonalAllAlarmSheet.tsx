@@ -14,6 +14,7 @@ import { subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import AlarmListCard from '@/src/components/common/AlarmListCard';
 import AlarmCardSkeleton from '@/src/components/common/AlarmCardSkeleton';
 import { usePlaces } from '@/src/hooks/usePlaces';
+import { buildCurrentSelection, REGISTERED_HOME_ID, withRegisteredHome } from '@/src/utils/addressSearchHelpers';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
@@ -118,7 +119,7 @@ function formatCardDate(dateStr: string): string {
 // 이 화면은 백그라운드 GPS 추적 때문에 자정을 넘겨서도 계속 떠 있을 수 있는 앱(모듈은 앱
 // 시작/마지막 리로드 시점에 딱 한 번만 평가됨)이라, 모듈 최상단 상수로 고정해두면 자정이
 // 지나도 값이 안 바뀌는 버그가 생긴다 — "추가" 시 기본 날짜가 어제로 뜨게 됨. 호출 시점마다
-// 새로 계산한다(HomeAllAlarmSheet.tsx와 동일 이유, 2026-08-25 발견).
+// 새로 계산한다(LastTransitAllAlarmSheet.tsx와 동일 이유, 2026-08-25 발견).
 function getTodayStr(): string {
   const t = new Date();
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
@@ -136,7 +137,7 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
   const insets = useSafeAreaInsets();
   const snapPoints = useMemo(() => ['88%'], []);
   const { bumpAlarmVersion, alarmVersion } = useCalendarStore();
-  const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces('DEST');
+  const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces();
 
   const [view, setView] = useState<ViewType>('list');
   const [alarms, setAlarms] = useState<Alarm[]>([]);
@@ -145,6 +146,9 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
   const [loaded, setLoaded] = useState(false);
   const [editAlarm, setEditAlarm] = useState<Alarm>(DEFAULT_ALARM);
   const [tempPlace, setTempPlace] = useState<SearchResult | null>(null);
+  // 목적지 검색 화면 진입 시점의 스냅샷 — tempPlace(탭할 때마다 바뀜)와 분리해서, 목록 순서/
+  // "현재 설정된 주소" 배지가 탭 중에 흔들리지 않게 한다(addressSearchHelpers.ts 참고).
+  const [initialSelection, setInitialSelection] = useState<SearchResult | null>(null);
   const [saving, setSaving] = useState(false);
   // 후보 알림 카드(2026-09-04) — DailyAlarmScreen과 동일한 패턴을 여기(타입별 전체 목록
   // 시트)에도 적용. 이 화면은 이번 세션 초반엔 빠져있었던 곳이라 뒤늦게 추가.
@@ -241,16 +245,18 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
   };
 
   const openPlace = () => {
-    setTempPlace(editAlarm.dest_name ? {
-      id: 'current_dest', name: editAlarm.dest_name, address: editAlarm.dest_address, lat: editAlarm.dest_lat, lng: editAlarm.dest_lng, isCurrent: true,
-    } : null);
+    const current = buildCurrentSelection('current_dest', editAlarm.dest_name, editAlarm.dest_address, editAlarm.dest_lat, editAlarm.dest_lng);
+    setTempPlace(current);
+    setInitialSelection(current);
     setView('place');
   };
 
   const handlePlaceConfirm = () => {
     if (tempPlace?.lat && tempPlace?.lng) {
       setEditAlarm((prev) => ({ ...prev, dest_name: tempPlace.name, dest_address: tempPlace.address, dest_lat: tempPlace.lat, dest_lng: tempPlace.lng }));
-      savePlace(tempPlace).catch(() => {});
+      // 등록된 귀가지 칩은 Member.home에서 온 값이라 즐겨찾기(Place)로 다시 저장할 필요가
+      // 없다 — 그대로 저장하면 같은 주소의 중복 즐겨찾기가 생긴다.
+      if (tempPlace.id !== REGISTERED_HOME_ID) savePlace(tempPlace).catch(() => {});
     }
     setView('edit');
   };
@@ -567,7 +573,7 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
           </View>
           <AddressSearchView
             key={searchKey}
-            initialResults={tempPlace?.id === 'current_dest' ? [tempPlace!, ...places] : places}
+            initialResults={withRegisteredHome(places, initialSelection)}
             selectedId={tempPlace?.id}
             onSelect={(item) => setTempPlace(item)}
             onDeleteServerPlace={deletePlace}
