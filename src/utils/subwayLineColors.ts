@@ -68,6 +68,34 @@ export function getBusTypeColor(busType: number | null | undefined): string {
   return BUS_TYPE_COLORS[busType] ?? BUS_SEGMENT_COLOR;
 }
 
+// 네이버/카카오맵처럼 "5511(지선)"으로 유형을 병기하기 위한 라벨 — ODsay 버스노선 타입 전체를
+// 담는다(색상 매핑은 공식 색이 없는 일반/좌석/외곽까지 굳이 안 정하지만, 라벨은 값이 있는 한
+// 다 보여주는 게 맞다).
+const BUS_TYPE_LABELS: Record<number, string> = {
+  1: '일반',
+  2: '좌석',
+  11: '간선',
+  6: '간선급행',
+  26: '급행간선',
+  15: '급행',
+  12: '지선',
+  20: '농어촌',
+  13: '순환',
+  14: '광역',
+  4: '직행좌석',
+  3: '마을',
+  5: '공항',
+  16: '관광',
+  22: '시외',
+  30: '한강버스',
+  10: '외곽',
+};
+
+export function getBusTypeLabel(busType: number | null | undefined): string | null {
+  if (busType == null) return null;
+  return BUS_TYPE_LABELS[busType] ?? null;
+}
+
 export function getSubwayLineColor(lineName: string | null | undefined): string {
   if (!lineName) return DEFAULT_LINE_COLOR;
 
@@ -79,4 +107,20 @@ export function getSubwayLineColor(lineName: string | null | undefined): string 
   if (match && NUMBERED_LINE_COLORS[match[1]]) return NUMBERED_LINE_COLORS[match[1]];
 
   return DEFAULT_LINE_COLOR;
+}
+
+// ODsay 지하철 노선 타입 중 "수도권/대전/대구/광주/부산 N호선"의 지역 접두어를 뗀다(멀티모달
+// API는 이 접두어를 붙여서 주고 subwayPathSchedule은 안 붙여서 줘서 소스별로 표기가 갈리던 걸
+// 통일). 인천1·2호선은 지역명이 고유 브랜드라 제외 목록에 없음 — 그대로 유지된다. "부산-김해
+// 경전철"처럼 접두어 뒤가 "N호선" 형태가 아니면 오탐 방지를 위해 건드리지 않는다.
+const REGION_LINE_PREFIXES = ['수도권', '대전', '대구', '광주', '부산'];
+
+export function formatSubwayLineName(lineName: string | null | undefined): string {
+  if (!lineName) return '';
+  for (const prefix of REGION_LINE_PREFIXES) {
+    if (!lineName.startsWith(prefix)) continue;
+    const rest = lineName.slice(prefix.length).trimStart();
+    if (/^\d+\s*호선$/.test(rest)) return rest;
+  }
+  return lineName;
 }

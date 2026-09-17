@@ -5,7 +5,7 @@ import { createAppointmentsApi } from '@/src/api/appointments';
 import { type PriorityType } from '@/src/api/members';
 import { alarmService } from '@/src/services/alarmService';
 import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
-import { getSubwayLineColor, getBusTypeColor } from '@/src/utils/subwayLineColors';
+import { getSubwayLineColor, getBusTypeColor, getBusTypeLabel, formatSubwayLineName } from '@/src/utils/subwayLineColors';
 import { Feather } from '@expo/vector-icons';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -95,6 +95,64 @@ function segmentColor(seg: RouteSegment): string {
   return '#D1D1D6';
 }
 
+// 점선 밀도(px) — 세그먼트 실측 폭을 이 값으로 나눠 점 개수를 정하므로, 막대가 길어지면
+// 점도 자동으로 늘어난다. RN의 borderStyle:'dashed'는 실기기(안드로이드)에서 한쪽 변만
+// 있을 때 실선으로 그려지는 걸 확인해(2026-09-17) 직접 점을 그리는 방식으로 바꿨다.
+const DASH_UNIT_PX = 8;
+
+// 색상만으로는 버스/지하철이 안 구별돼서(둘 다 진한 색 막대) 질감을 얹는다 — 지하철은
+// 위아래 실선(레일), 버스는 위아래 점선(차선).
+function SegmentTexture({ type, width }: { type: RouteSegment['type']; width: number }) {
+  if (type === 'SUBWAY') {
+    return (
+      <>
+        <View style={[styles.segmentAccentLine, { top: 3 }]} pointerEvents="none" />
+        <View style={[styles.segmentAccentLine, { bottom: 3 }]} pointerEvents="none" />
+      </>
+    );
+  }
+  if (type === 'BUS') {
+    if (width <= 0) return null;
+    const dashCount = Math.max(2, Math.round(width / DASH_UNIT_PX));
+    const dashes = Array.from({ length: dashCount }, (_, i) => i);
+    return (
+      <>
+        <View style={[styles.segmentDashRow, { top: 3 }]} pointerEvents="none">
+          {dashes.map((i) => <View key={i} style={styles.segmentDash} />)}
+        </View>
+        <View style={[styles.segmentDashRow, { bottom: 3 }]} pointerEvents="none">
+          {dashes.map((i) => <View key={i} style={styles.segmentDash} />)}
+        </View>
+      </>
+    );
+  }
+  return null;
+}
+
+// 구간 하나 — 실측 폭(onLayout)을 알아야 점선 개수를 정할 수 있어 세그먼트별로 상태를 갖는다.
+function SegmentBarItem({ seg }: { seg: RouteSegment }) {
+  const [width, setWidth] = useState(0);
+  const isRide = seg.type === 'SUBWAY' || seg.type === 'BUS';
+  const bg = segmentColor(seg);
+  const textColor = isRide ? '#FFFFFF' : '#5A5A5F';
+  const isZero = seg.duration_min <= 0;
+  const labelMinWidth = isZero ? 14 : 20 + String(seg.duration_min).length * 8;
+  return (
+    <View
+      style={[
+        styles.segment,
+        { flex: Math.max(seg.duration_min, 0.5), minWidth: labelMinWidth, backgroundColor: bg },
+      ]}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+    >
+      <SegmentTexture type={seg.type} width={width} />
+      <Text style={[styles.segmentText, { color: textColor }]} numberOfLines={1}>
+        {isZero ? '−' : `${seg.duration_min}분`}
+      </Text>
+    </View>
+  );
+}
+
 // 구간별 진행 막대바 — 도보/지하철/버스/환승도보 비율대로 폭을 나누고 구간마다 소요시간 숫자를
 // 표기한다(노선/역 정보는 아래 RouteSummary가 텍스트로 보여주므로 막대는 "비율 + 시간"만).
 // 순수 비율(flex)만으로 폭을 정하면 짧은 구간은 라벨("7분")이 잘려 "7.." 처럼 보이거나 아예
@@ -107,26 +165,7 @@ function segmentColor(seg: RouteSegment): string {
 function SegmentBar({ segments }: { segments: RouteSegment[] }) {
   return (
     <View style={styles.segmentBar}>
-      {segments.map((seg, i) => {
-        const isRide = seg.type === 'SUBWAY' || seg.type === 'BUS';
-        const bg = segmentColor(seg);
-        const textColor = isRide ? '#FFFFFF' : '#5A5A5F';
-        const isZero = seg.duration_min <= 0;
-        const labelMinWidth = isZero ? 14 : 20 + String(seg.duration_min).length * 8;
-        return (
-          <View
-            key={i}
-            style={[
-              styles.segment,
-              { flex: Math.max(seg.duration_min, 0.5), minWidth: labelMinWidth, backgroundColor: bg },
-            ]}
-          >
-            <Text style={[styles.segmentText, { color: textColor }]} numberOfLines={1}>
-              {isZero ? '−' : `${seg.duration_min}분`}
-            </Text>
-          </View>
-        );
-      })}
+      {segments.map((seg, i) => <SegmentBarItem key={i} seg={seg} />)}
     </View>
   );
 }
@@ -138,13 +177,19 @@ function SegmentBar({ segments }: { segments: RouteSegment[] }) {
 // 프론트는 빈 텍스트로 어색하게 보이지 않도록 이 문구로 대체한다.
 const NO_LINE_NAME_LABEL = '노선 미상';
 
+// "5511(지선)"처럼 버스 번호 뒤에 유형 라벨을 병기 — 매핑 없는 유형(일반/좌석 등)은 번호만.
+function withBusTypeLabel(name: string, busType: number | null | undefined): string {
+  const label = getBusTypeLabel(busType);
+  return label ? `${name}(${label})` : name;
+}
+
 // 세그먼트의 노선명 부분 — SUBWAY는 노선 공식색, BUS는 대안 유무와 무관하게 항상 유형별
 // 색(간선/지선/마을 등)을 입힌다(2026-09-09). 대안 노선이 여러 개면(alt_lines, 플라스크가
 // 배차간격→유형우선순위 순으로 이미 정렬해서 보냄) 노선별로 자기 유형색 뱃지로 갈라서
 // "동작08(초록), 150(파랑) 환승"처럼 보여주고, 대안이 없으면 노선 하나만 같은 방식으로 칠한다.
 function LineNameSpan({ segment }: { segment: RouteSegment }) {
   if (segment.type === 'SUBWAY') {
-    const name = segment.line_name || NO_LINE_NAME_LABEL;
+    const name = segment.line_name ? formatSubwayLineName(segment.line_name) : NO_LINE_NAME_LABEL;
     const color = segment.line_name ? getSubwayLineColor(segment.line_name) : '#8E8E93';
     return <Text style={{ color, fontWeight: '700' }}>{name}</Text>;
   }
@@ -157,13 +202,35 @@ function LineNameSpan({ segment }: { segment: RouteSegment }) {
         {alts.map((alt, i) => (
           <Text key={alt.name}>
             {i > 0 ? ', ' : ''}
-            <Text style={{ color: getBusTypeColor(alt.bus_type), fontWeight: '700' }}>{alt.name}</Text>
+            <Text style={{ color: getBusTypeColor(alt.bus_type), fontWeight: '700' }}>{withBusTypeLabel(alt.name, alt.bus_type)}</Text>
           </Text>
         ))}
       </>
     );
   }
   return <>{segment.line_name}</>;
+}
+
+// BUS 구간의 노선명 줄 — 정류장 이름 줄 바로 아래에 항상 별도 줄로 둔다(지하철처럼 정류장
+// 옆 괄호에 붙이지 않음, 대안 노선이면 노선별로 한 줄씩). 배차간격은 첫 승차 구간에서만
+// 병기한다(showInterval — 네이버지도처럼 환승 구간은 노선명만, 간격은 "상세보기" 영역이라
+// 생략). 요일(평일/토/공휴일) 라벨은 공휴일 판별 로직이 없어서 붙이지 않는다.
+function BusLineRows({ segment, showInterval }: { segment: RouteSegment; showInterval: boolean }) {
+  const lines = segment.alt_lines && segment.alt_lines.length > 0
+    ? segment.alt_lines
+    : [{ name: segment.line_name || NO_LINE_NAME_LABEL, bus_type: segment.bus_type ?? null, interval_min: segment.interval_min ?? null }];
+  const rows = showInterval ? lines.filter((l) => l.interval_min != null) : lines;
+  if (rows.length === 0) return null;
+  return (
+    <>
+      {rows.map((l) => (
+        <Text key={l.name} style={styles.routeSummaryDirection} numberOfLines={1}>
+          <Text style={{ color: getBusTypeColor(l.bus_type), fontWeight: '700' }}>{withBusTypeLabel(l.name, l.bus_type)}</Text>
+          {showInterval ? ` | 배차간격 ${l.interval_min}분` : ''}
+        </Text>
+      ))}
+    </>
+  );
 }
 
 // 승차/환승/하차 타임라인 — SUBWAY/BUS 구간(2026-09-09, BUS 확장)의 start_name/end_name을
@@ -185,7 +252,10 @@ function RouteSummary({ segments, boardingTime }: { segments: RouteSegment[]; bo
     <View style={styles.routeSummary}>
       <View style={styles.routeSummaryLine}>
         <View style={[styles.routeSummaryDot, { backgroundColor: segmentColor(first) }]} />
-        <Text style={styles.routeSummaryText} numberOfLines={1}>{first.start_name} (<LineNameSpan segment={first} /> 승차)</Text>
+        <Text style={styles.routeSummaryText} numberOfLines={1}>
+          {first.start_name}
+          {first.type !== 'BUS' && <> (<LineNameSpan segment={first} />)</>}
+        </Text>
       </View>
       {directionLabel && (
         <Text style={styles.routeSummaryDirection} numberOfLines={1}>
@@ -193,13 +263,20 @@ function RouteSummary({ segments, boardingTime }: { segments: RouteSegment[]; bo
           {directionLabel}
         </Text>
       )}
+      {first.type === 'BUS' && <BusLineRows segment={first} showInterval />}
       {rideSegments.slice(0, -1).map((from, i) => {
         const to = rideSegments[i + 1];
         return (
-          <View key={i} style={styles.routeSummaryLine}>
-            <View style={[styles.routeSummaryDot, { backgroundColor: segmentColor(to) }]} />
-            <Text style={styles.routeSummaryText} numberOfLines={1}>{from.end_name} (<LineNameSpan segment={to} /> 환승)</Text>
-          </View>
+          <React.Fragment key={i}>
+            <View style={styles.routeSummaryLine}>
+              <View style={[styles.routeSummaryDot, { backgroundColor: segmentColor(to) }]} />
+              <Text style={styles.routeSummaryText} numberOfLines={1}>
+                {from.end_name}
+                {to.type !== 'BUS' && <> (<LineNameSpan segment={to} />)</>}
+              </Text>
+            </View>
+            {to.type === 'BUS' && <BusLineRows segment={to} showInterval={false} />}
+          </React.Fragment>
         );
       })}
       <View style={styles.routeSummaryLine}>
@@ -571,7 +648,7 @@ const styles = StyleSheet.create({
   // "출발 마감"은 지각 마지노선이라 준비 시작보다 더 눈에 띄게(빨간 계열, 굵게)
   deadlineText: { color: '#FF3B30', fontWeight: '700' },
   segmentBar: {
-    flexDirection: 'row', height: 22, borderRadius: 11,
+    flexDirection: 'row', height: 28, borderRadius: 14,
     overflow: 'hidden', marginTop: 8, marginBottom: 10,
   },
   segment: {
@@ -579,6 +656,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   segmentText: { fontSize: 10, fontWeight: '700' },
+  // 지하철 = 레일(위아래 실선), 버스 = 차선(위아래 점선) — segmentColor만으로는 구분 안 돼서.
+  // 위아래 가장자리에 바짝 붙여 숫자와 여백을 확보하고, 숫자(불투명 흰색)보다 옅게 해서
+  // 숫자가 더 눈에 띄게 한다.
+  segmentAccentLine: {
+    position: 'absolute', left: 3, right: 3, height: 0,
+    borderTopWidth: 1.5, borderColor: 'rgba(255,255,255,0.35)',
+  },
+  segmentDashRow: {
+    position: 'absolute', left: 3, right: 3, height: 1.5,
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+  },
+  segmentDash: { width: 3, height: 1.5, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.4)' },
   routeSummary: { marginTop: 10, marginBottom: 4, gap: 4 },
   routeSummaryLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   routeSummaryDot: { width: 8, height: 8, borderRadius: 4 },

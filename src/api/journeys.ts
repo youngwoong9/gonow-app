@@ -58,10 +58,9 @@ export type RouteSegment = {
   // 값으로 유형별(간선/지선/마을 등) 색을 매긴다(2026-09-09).
   bus_type?: number | null;
   // 대안 노선이 2개 이상 합쳐진 BUS 세그먼트에서만 채워짐(2026-09-09) — 막대바는 대표색
-  // 하나로 통일하되(segmentColor), 목록 텍스트에서는 노선별로 원래 유형색을 따로 보여줄 때 씀.
-  alt_lines?: { name: string; bus_type: number | null }[] | null;
-  // 배차간격(분, BUS 구간에서만) — 화면엔 안 씀, 백엔드가 대안 노선을 배차간격 순으로
-  // 정렬(alt_lines 순서)할 때만 쓰는 값이 그대로 실려온다(2026-09-09).
+  // 하나로 통일하되(segmentColor), 목록 텍스트에서는 노선별로 원래 유형색+배차간격을 보여줄 때 씀.
+  alt_lines?: { name: string; bus_type: number | null; interval_min: number | null }[] | null;
+  // 배차간격(분, BUS 구간에서만) — 대표 노선의 값, 첫 승차 구간 UI 표시에 사용.
   interval_min?: number | null;
   // "OO행 | OO역 방면" 표기용(SUBWAY만) — bound_for는 종착지, next_stop_name은 다음 정차역.
   bound_for?: string | null;
