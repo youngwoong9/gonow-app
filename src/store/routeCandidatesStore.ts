@@ -31,13 +31,9 @@ interface JourneyCandidates {
   // 일치하는지 검사해서, 다음 재계산이 다른 대표를 들고 오면 자동으로 null로 풀린다 —
   // "이미 서버가 되돌린 값을 계속 대표인 것처럼 보여주는" 거짓 표시를 방지.
   manualDepartureAlarmTime: string | null;
-  // manualDepartureAlarmTime과 함께 저장되는 후보 식별용 서명(2026-09-10) — 물리적으로 다른
-  // 두 경로가 우연히 departure_alarm_time까지 완전히 같은 값으로 계산될 수 있어(멀티모달
-  // 전환 후 실기기에서 발견: 서로 다른 정류장/버스인데 총 소요시간이 분 단위까지 같음),
-  // 시각만으로는 "그 카드"를 못 가려낸다. 세그먼트 시퀀스로 만든 서명까지 같이 비교해야
-  // 정확히 그 카드 하나만 "현재 알림"으로 표시된다(RouteCandidatesView.tsx의
-  // candidateSignature() 참고).
-  manualCandidateSignature: string | null;
+  // manualDepartureAlarmTime과 함께 비교하는 물리적 경로 식별자 — 두 후보의 시각이 우연히
+  // 같아도 route_id로 확실히 구분한다.
+  manualRouteId: string | null;
 }
 
 interface RouteCandidatesState {
@@ -53,7 +49,7 @@ interface RouteCandidatesState {
   // 카드 수동 선택 pin(2026-09-09) — RouteCandidatesView의 handleSelect가 카드 탭 직후
   // 호출한다. setCandidates와 분리한 이유: 이건 폴링 결과 반영이 아니라 "방금 유저가 이
   // 카드를 골랐다"는 별도 사실이기 때문.
-  pinManualSelection: (key: string, departureAlarmTime: string, candidateSignature: string) => Promise<void>;
+  pinManualSelection: (key: string, departureAlarmTime: string, routeId: string) => Promise<void>;
   getCandidates: (key: string) => JourneyCandidates | undefined;
   clear: (key: string) => Promise<void>;
   clearAll: () => Promise<void>;
@@ -100,17 +96,17 @@ export const useRouteCandidatesStore = create<RouteCandidatesState>((set, get) =
           && currentDepartureAlarmTime != null
           && prev.manualDepartureAlarmTime === currentDepartureAlarmTime;
         const manualDepartureAlarmTime = manualPinStillValid ? prev!.manualDepartureAlarmTime : null;
-        const manualCandidateSignature = manualPinStillValid ? prev!.manualCandidateSignature : null;
+        const manualRouteId = manualPinStillValid ? prev!.manualRouteId : null;
         let next: JourneyCandidates;
         if (candidates && candidates.length > 0) {
-          next = { candidates, noCandidatesReason: null, manualDepartureAlarmTime, manualCandidateSignature };
+          next = { candidates, noCandidatesReason: null, manualDepartureAlarmTime, manualRouteId };
         } else if (noCandidatesReason) {
           // 확정된 이유로 후보가 없음 — prev가 있어도 이번에 확정된 사실이 더 최신이므로 덮어쓴다.
-          next = { candidates: [], noCandidatesReason, manualDepartureAlarmTime, manualCandidateSignature };
+          next = { candidates: [], noCandidatesReason, manualDepartureAlarmTime, manualRouteId };
         } else if (prev) {
           // 이번 폴링엔 candidates가 없다 — 후보 목록은 유지하고 manualDepartureAlarmTime
           // 유효성만 최신화한다.
-          next = { ...prev, manualDepartureAlarmTime, manualCandidateSignature };
+          next = { ...prev, manualDepartureAlarmTime, manualRouteId };
         } else {
           return; // 보여줄 후보 자체가 없으면 할 것 없음
         }
@@ -119,14 +115,14 @@ export const useRouteCandidatesStore = create<RouteCandidatesState>((set, get) =
         await persist(byKey);
       });
     },
-    pinManualSelection: (key, departureAlarmTime, candidateSignature) =>
+    pinManualSelection: (key, departureAlarmTime, routeId) =>
       withWriteLock(async () => {
         const prev = get().byKey[key];
         if (!prev) return; // 후보 목록 자체가 없으면 pin할 대상이 없음
         const next: JourneyCandidates = {
           ...prev,
           manualDepartureAlarmTime: departureAlarmTime,
-          manualCandidateSignature: candidateSignature,
+          manualRouteId: routeId,
         };
         const byKey = { ...get().byKey, [key]: next };
         set({ byKey });

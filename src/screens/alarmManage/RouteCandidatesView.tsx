@@ -3,7 +3,6 @@ import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { createJourneysApi, type RouteCandidate, type RouteSegment } from '@/src/api/journeys';
 import { createAppointmentsApi } from '@/src/api/appointments';
 import { type PriorityType } from '@/src/api/members';
-import { formatAmPmClock } from '@/src/utils/timeFormat';
 import { alarmService } from '@/src/services/alarmService';
 import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import { getSubwayLineColor, getBusTypeColor } from '@/src/utils/subwayLineColors';
@@ -18,8 +17,8 @@ const appointmentsApi = createAppointmentsApi();
 // 정렬 옵션 — GoNow PriorityType 3종과 1:1 대응(네이버 지도의 "최적경로순"/"빠른도착순"은
 // 도입 안 함, 2026-09-10). 플라스크 candidate_sort_key()(transit_route.py)와 동일한 5단계
 // 결정론적 비교를 프론트에서 그대로 재현한다 — 선택한 축이 1순위, 나머지 두 축은 기본 순서
-// (시간→환승→도보) 유지, 4순위 첫 역/정류장까지 도보시간, 5순위 candidateSignature(경로
-// 식별자, 이 파일 하단 정의 — 백엔드의 _route_shape_key와 동일한 역할). 정렬에 필요한 값이
+// (시간→환승→도보) 유지, 4순위 첫 역/정류장까지 도보시간, 5순위 route_id(물리적 경로 고유
+// 식별자). 정렬에 필요한 값이
 // 이미 candidate JSON에 다 있어서 서버 재호출 없이 클라이언트에서 바로 재정렬한다.
 const SORT_OPTIONS: { key: PriorityType; label: string }[] = [
   { key: 'MIN_TIME', label: '최단시간순' },
@@ -46,14 +45,40 @@ const SORT_METRIC_ORDER: Record<PriorityType, NumericCandidateField[]> = {
 // 실제로 채택된(대표) 카드에만 "현재 알림" 배지 + 굵은 파란 테두리를 주고, [최단시간]/
 // [최소환승] 태그는 "왜 이 카드가 존재하는지"를 알려주는 순수 정보성 표시라 모든 카드에 유지한다.
 
-const formatClock = formatAmPmClock;
-
 function formatDurationMin(durationSec: number): string {
   const min = Math.round(durationSec / 60);
   if (min < 60) return `${min}분`;
   const h = Math.floor(min / 60);
   const m = min % 60;
   return m === 0 ? `${h}시간` : `${h}시간 ${m}분`;
+}
+
+// 자정(0시)만 12 대신 0으로 표기 — 정오(12시)는 그대로 12.
+function formatColonClock(isoString: string): string {
+  const d = new Date(isoString);
+  const h = d.getHours();
+  const period = h < 12 ? '오전' : '오후';
+  const displayHour = h === 0 ? 0 : h > 12 ? h - 12 : h;
+  return `${period} ${displayHour}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+// 오늘보다 늦은 달력 날짜면 "다음날" 표기 — 자정을 넘겨 재계산되면 자연히 사라진다.
+function isNextCalendarDay(isoString: string): boolean {
+  const target = new Date(isoString);
+  const now = new Date();
+  const startOfNow = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfTarget = new Date(target.getFullYear(), target.getMonth(), target.getDate());
+  return startOfTarget > startOfNow;
+}
+
+function formatArrivalClock(isoString: string): string {
+  const prefix = isNextCalendarDay(isoString) ? '다음날 ' : '';
+  return `${prefix}${formatColonClock(isoString)} 도착`;
+}
+
+function formatBoardingClock24(isoString: string): string {
+  const d = new Date(isoString);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 const PRIORITY_LABELS: Record<string, string> = {
@@ -144,13 +169,17 @@ function LineNameSpan({ segment }: { segment: RouteSegment }) {
 // 승차/환승/하차 타임라인 — SUBWAY/BUS 구간(2026-09-09, BUS 확장)의 start_name/end_name을
 // 이어붙여서 만든다. 구버전 캐시라 이 필드가 없는 경우(하나라도 비어있으면) "undefined"를
 // 보여주는 대신 그냥 숨긴다.
-function RouteSummary({ segments }: { segments: RouteSegment[] }) {
+function RouteSummary({ segments, boardingTime }: { segments: RouteSegment[]; boardingTime: string }) {
   const rideSegments = useMemo(() => segments.filter((s) => s.type === 'SUBWAY' || s.type === 'BUS'), [segments]);
   const hasFullInfo = rideSegments.length > 0 && rideSegments.every((s) => s.start_name && s.end_name);
   if (!hasFullInfo) return null;
 
   const first = rideSegments[0];
   const last = rideSegments[rideSegments.length - 1];
+  // "OO행 | OO역 방면" — 승차 구간(SUBWAY)에만 있는 값이라 BUS가 첫 구간이면 표시 안 됨.
+  const directionLabel = first.bound_for
+    ? `${first.bound_for}행${first.next_stop_name ? ` | ${first.next_stop_name} 방면` : ''}`
+    : null;
 
   return (
     <View style={styles.routeSummary}>
@@ -158,6 +187,12 @@ function RouteSummary({ segments }: { segments: RouteSegment[] }) {
         <View style={[styles.routeSummaryDot, { backgroundColor: segmentColor(first) }]} />
         <Text style={styles.routeSummaryText} numberOfLines={1}>{first.start_name} (<LineNameSpan segment={first} /> 승차)</Text>
       </View>
+      {directionLabel && (
+        <Text style={styles.routeSummaryDirection} numberOfLines={1}>
+          <Text style={styles.routeSummaryBoardingTime}>{formatBoardingClock24(boardingTime)} </Text>
+          {directionLabel}
+        </Text>
+      )}
       {rideSegments.slice(0, -1).map((from, i) => {
         const to = rideSegments[i + 1];
         return (
@@ -175,17 +210,8 @@ function RouteSummary({ segments }: { segments: RouteSegment[] }) {
   );
 }
 
-// 후보 하나를 물리적 경로 기준으로 식별하는 서명(2026-09-10) — departure_alarm_time만으로는
-// 서로 다른 두 경로가 우연히 같은 값을 가질 수 있어(멀티모달 전환 후 실기기에서 발견: 정류장/
-// 버스가 전혀 다른데 총 소요시간이 분 단위까지 같음) "현재 알림" pin 판별에 시각과 함께
-// 같이 써야 한다(pinManualSelection 호출부, isCurrent 계산부 참고).
-function candidateSignature(c: RouteCandidate): string {
-  return (c.segments ?? []).map((s) => `${s.type}:${s.line_name ?? ''}`).join('|');
-}
-
-// SORT_METRIC_ORDER의 1~3순위를 먼저 비교하고, 그래도 동점이면 4순위(첫 역/정류장까지
-// 도보시간) → 5순위(candidateSignature, deterministic ID)로 내려간다 — 플라스크
-// candidate_sort_key()와 동일한 5단계.
+// SORT_METRIC_ORDER의 1~3순위를 먼저 비교하고, 동점이면 4순위(첫 역/정류장까지 도보시간)
+// → 5순위(route_id)로 내려간다 — 플라스크 candidate_sort_key()와 동일한 5단계.
 function compareCandidates(a: RouteCandidate, b: RouteCandidate, sortOption: PriorityType): number {
   for (const key of SORT_METRIC_ORDER[sortOption]) {
     const diff = a[key] - b[key];
@@ -193,26 +219,13 @@ function compareCandidates(a: RouteCandidate, b: RouteCandidate, sortOption: Pri
   }
   const walkDiff = a.walk_to_station_min - b.walk_to_station_min;
   if (walkDiff !== 0) return walkDiff;
-  const aSig = candidateSignature(a);
-  const bSig = candidateSignature(b);
-  return aSig < bSig ? -1 : aSig > bSig ? 1 : 0;
-}
-
-function FlowStep({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.flowStep}>
-      <Text style={styles.flowLabel} numberOfLines={1}>{label}</Text>
-      <Text style={styles.flowValue} numberOfLines={1}>{value}</Text>
-    </View>
-  );
+  const aId = a.route_id ?? '';
+  const bId = b.route_id ?? '';
+  return aId < bId ? -1 : aId > bId ? 1 : 0;
 }
 
 function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: { candidate: RouteCandidate; isCurrent: boolean; selecting: boolean; disabled: boolean; onPress: () => void }) {
   const segments = candidate.segments;
-  const rideSegments = useMemo(
-    () => (segments ?? []).filter((s) => s.type === 'SUBWAY' || s.type === 'BUS'),
-    [segments],
-  );
   const priorityLabels = (candidate.priority_types ?? []).map((t) => PRIORITY_LABELS[t]).filter(Boolean);
   // 현재 알림(대표) 카드는 READY가 아니게 돼도 흐리지 않는다 — 유저가 "내가 탈 경로"로 계속
   // 참고할 수 있어야 하므로, 흐림 처리는 더 이상 선택 가능성이 없는 미채택 카드에만 준다.
@@ -226,71 +239,54 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: {
       onPress={onPress}
     >
       <View style={styles.cardTop}>
-        <Text style={styles.durationText}>소요 {formatDurationMin(candidate.duration_sec)}</Text>
+        <View style={styles.cardTopLeft}>
+          <Text style={styles.durationText}>{formatDurationMin(candidate.duration_sec)}</Text>
+          <Text style={styles.separator}>|</Text>
+          <Text style={styles.arrivalText}>{formatArrivalClock(candidate.arrival_time)}</Text>
+        </View>
         <View style={styles.badgeRow}>
           {priorityLabels.map((label) => (
             <View key={label} style={styles.reasonBadge}>
               <Text style={styles.reasonBadgeText}>{label}</Text>
             </View>
           ))}
-          {selecting ? (
-            <ActivityIndicator size="small" color="#0A84FF" />
-          ) : isCurrent ? (
-            <View style={styles.currentBadge}>
-              <Text style={styles.currentBadgeText}>현재 알림</Text>
-            </View>
-          ) : null}
         </View>
       </View>
 
       <View style={styles.prepRow}>
-        <Feather name="clock" size={12} color="#8E8E93" />
-        <Text style={styles.prepText}>준비 시작 {formatClock(candidate.departure_alarm_time)}</Text>
+        <Text style={styles.prepText}>준비 시작 {formatColonClock(candidate.departure_alarm_time)}</Text>
         {/* departure_deadline은 구버전 캐시엔 없을 수 있다 — 없으면 "NaN시 NaN분" 대신 생략
             (RouteSummary와 동일한 방어). 다음 폴링이 오면 자연스럽게 채워진다. */}
         {candidate.departure_deadline && (
           <>
             <Feather name="arrow-right" size={10} color="#C7C7CC" />
-            <Text style={[styles.prepText, styles.deadlineText]}>출발 마감 {formatClock(candidate.departure_deadline)}</Text>
+            <Text style={[styles.prepText, styles.deadlineText]}>출발 마감 {formatColonClock(candidate.departure_deadline)}</Text>
           </>
         )}
-      </View>
-
-      <View style={styles.flowRow}>
-        <FlowStep label={`${candidate.which_station} 탑승`} value={formatClock(candidate.boarding_time)} />
-        <Feather name="arrow-right" size={14} color="#C7C7CC" style={styles.flowArrow} />
-        <FlowStep label="도착 예정" value={formatClock(candidate.arrival_time)} />
       </View>
 
       {segments && segments.length > 0 && (
         <>
           <SegmentBar segments={segments} />
-          <RouteSummary segments={segments} />
+          <RouteSummary segments={segments} boardingTime={candidate.boarding_time} />
         </>
       )}
 
       <View style={styles.divider} />
 
       <View style={styles.metaRow}>
-        {rideSegments.length > 0 ? (
-          <View style={styles.lineDotsRow}>
-            {rideSegments.map((seg, i) => (
-              <React.Fragment key={i}>
-                {i > 0 && <Feather name="arrow-right" size={10} color="#C7C7CC" style={styles.lineDotsArrow} />}
-                <View style={[styles.lineDot, { backgroundColor: segmentColor(seg) }]} />
-              </React.Fragment>
-            ))}
-            <Text style={styles.metaText}>
-              {candidate.transfer_count === 0 ? ' 환승 없음' : ` 환승 ${candidate.transfer_count}회`}
-            </Text>
+        <Text style={styles.metaText}>
+          {candidate.transfer_count === 0 ? '환승 없음' : `환승 ${candidate.transfer_count}회`}
+          {' '}<Text style={styles.separator}>|</Text>{' '}
+          도보 {candidate.total_walk_time}분
+        </Text>
+        {selecting ? (
+          <ActivityIndicator size="small" color="#0A84FF" />
+        ) : isCurrent ? (
+          <View style={styles.currentBadge}>
+            <Text style={styles.currentBadgeText}>현재 알림</Text>
           </View>
-        ) : (
-          <Text style={styles.metaText}>
-            {candidate.transfer_count === 0 ? '환승 없음' : `환승 ${candidate.transfer_count}회`}
-          </Text>
-        )}
-        <Text style={styles.metaDot}>·</Text>
-        <Text style={styles.metaText}>도보 {candidate.total_walk_time}분</Text>
+        ) : null}
       </View>
     </TouchableOpacity>
   );
@@ -400,7 +396,7 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
         // 직접 pin하는 수밖에 없다. 다음 실제 재계산이 오면(항상 회원 전역 설정 기준으로 새
         // 대표가 다시 뽑힘) manualPinStillValid 검사로 이 pin은 자동 해제된다.
         useRouteCandidatesStore.getState().pinManualSelection(
-          storeKey, candidate.departure_alarm_time, candidateSignature(candidate),
+          storeKey, candidate.departure_alarm_time, candidate.route_id ?? '',
         );
         alarmService.applyPrioritySelection(journeyId, appointmentId, candidate.departure_alarm_time, candidate.which_station);
         // 알람 목록 화면(DailyAlarmScreen)의 "준비 시작 HH:MM"이 재조회 없이 바로 갱신되도록
@@ -493,7 +489,7 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
                   isCurrent={
                     data.manualDepartureAlarmTime != null
                       ? candidate.departure_alarm_time === data.manualDepartureAlarmTime
-                        && candidateSignature(candidate) === data.manualCandidateSignature
+                        && candidate.route_id === data.manualRouteId
                       : !!candidate.is_representative
                   }
                   selecting={selectingIndex === index}
@@ -561,26 +557,19 @@ const styles = StyleSheet.create({
   // READY가 아니게 되어(DEPARTING 이후) 더 이상 대표 경로를 바꿀 수 없는 상태 — 탭 자체가
   // 막혀있다는 걸 흐린 카드로 시각적으로 알림
   cardDisabled: { opacity: 0.5 },
-  cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  cardTopLeft: { flexDirection: 'row', alignItems: 'baseline', flexShrink: 1 },
   durationText: { fontSize: 15, fontWeight: '700', color: '#1A1A1A' },
+  arrivalText: { fontSize: 13, fontWeight: '600', color: '#5A5A5F' },
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   currentBadge: { backgroundColor: '#0A84FF', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
   currentBadgeText: { fontSize: 11, fontWeight: '700', color: '#FFFFFF' },
   reasonBadge: { backgroundColor: '#E5E5EA', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
   reasonBadgeText: { fontSize: 11, fontWeight: '600', color: '#5A5A5F' },
-  // 탑승/도착 시각(flowRow)보다는 덜 두드러지게 — 보조 정보라 별도 줄로 분리.
-  prepRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 8, flexWrap: 'wrap' },
+  prepRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 10, flexWrap: 'wrap' },
   prepText: { fontSize: 12, color: '#8E8E93', fontWeight: '500' },
   // "출발 마감"은 지각 마지노선이라 준비 시작보다 더 눈에 띄게(빨간 계열, 굵게)
   deadlineText: { color: '#FF3B30', fontWeight: '700' },
-  flowRow: {
-    flexDirection: 'row', alignItems: 'flex-end', flexWrap: 'wrap',
-    rowGap: 6, marginBottom: 12,
-  },
-  flowStep: { minWidth: 56 },
-  flowLabel: { fontSize: 10, color: '#999999', marginBottom: 2 },
-  flowValue: { fontSize: 16, fontWeight: '700', color: '#1A1A1A' },
-  flowArrow: { marginHorizontal: 6, marginBottom: 4 },
   segmentBar: {
     flexDirection: 'row', height: 22, borderRadius: 11,
     overflow: 'hidden', marginTop: 8, marginBottom: 10,
@@ -595,12 +584,12 @@ const styles = StyleSheet.create({
   routeSummaryDot: { width: 8, height: 8, borderRadius: 4 },
   routeSummaryDotEnd: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#C7C7CC' },
   routeSummaryText: { fontSize: 12, color: '#3A3A3C', fontWeight: '500', flexShrink: 1 },
+  // 도트(8) + gap(6)만큼 들여써서 위 승차역 텍스트와 시작 위치를 맞춘다.
+  routeSummaryDirection: { fontSize: 11, color: '#8E8E93', marginLeft: 14, marginTop: -1 },
+  routeSummaryBoardingTime: { color: '#FF3B30', fontWeight: '700' },
   divider: { height: 1, backgroundColor: '#E5E5E5', marginTop: 4, marginBottom: 10 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
+  metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
   metaText: { fontSize: 12, color: '#666666' },
-  metaDot: { fontSize: 12, color: '#CCCCCC', marginHorizontal: 6 },
-  lineDotsRow: { flexDirection: 'row', alignItems: 'center' },
-  lineDot: { width: 8, height: 8, borderRadius: 4 },
-  lineDotsArrow: { marginHorizontal: 2 },
+  separator: { fontSize: 12, color: '#CCCCCC', marginHorizontal: 6 },
   footnote: { fontSize: 11, color: '#AAAAAA', textAlign: 'center', marginTop: 4 },
 });

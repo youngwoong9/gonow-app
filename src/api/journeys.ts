@@ -63,6 +63,9 @@ export type RouteSegment = {
   // 배차간격(분, BUS 구간에서만) — 화면엔 안 씀, 백엔드가 대안 노선을 배차간격 순으로
   // 정렬(alt_lines 순서)할 때만 쓰는 값이 그대로 실려온다(2026-09-09).
   interval_min?: number | null;
+  // "OO행 | OO역 방면" 표기용(SUBWAY만) — bound_for는 종착지, next_stop_name은 다음 정차역.
+  bound_for?: string | null;
+  next_stop_name?: string | null;
 };
 
 // 후보 알림 카드 하나(2026-09-02 착수, BUS 확장 2026-09-08) — SUBWAY/BUS 모드 성공 시에만 옴,
@@ -92,6 +95,8 @@ export type RouteCandidate = {
   // 플라스크가 뽑은 실제 대표 후보 표시(2026-09-10) — "현재 알림" 배지는 이 값을 그대로
   // 읽는다. optional인 이유는 위 필드들과 동일(이 필드 추가 이전 캐시엔 없을 수 있음).
   is_representative?: boolean;
+  // 물리적 경로 고유 식별자 — 수동 선택(pin)한 카드 판별용. optional인 이유는 위와 동일.
+  route_id?: string;
 };
 
 export type LocationResponse = {
