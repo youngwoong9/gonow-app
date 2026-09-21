@@ -4,7 +4,7 @@ import { createJourneysApi, type RouteCandidate, type RouteSegment } from '@/src
 import { createAppointmentsApi } from '@/src/api/appointments';
 import { type PriorityType } from '@/src/api/members';
 import { alarmService } from '@/src/services/alarmService';
-import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
+import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate, subscribeSecondAlarmDelivered } from '@/src/services/alarmEvents';
 import { getSubwayLineColor, getBusTypeColor, getBusTypeLabel, formatSubwayLineName } from '@/src/utils/subwayLineColors';
 import { Feather } from '@expo/vector-icons';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
@@ -394,16 +394,52 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   useEffect(() => {
     setLiveStatus(myStatus);
   }, [myStatus]);
+  // 서버의 READY→DEPARTING 전이는 매분 정각 스케줄러 배치라, 카드를 탭한 시점부터 실제
+  // 전이가 반영될 때까지 최대 1분 가까이 지연될 수 있다(2026-09-22 실기기 확인 — 지연
+  // 자체는 서버 부하를 줄이려는 의도된 설계). 그 텀 동안 화면은 아직 READY라 카드가 계속
+  // 눌리는 것처럼 보여 "버그인가?" 하는 오해를 살 수 있어서, liveStatus와 별개로
+  // departureAlarmTime을 직접 들고 있다가 "지금 시각이 이미 그 시각을 지났는지"도 잠금
+  // 판정에 같이 쓴다 — 서버에 아무것도 미리 쓰지 않는 순수 화면 표시용 낙관적 판단이라
+  // source of truth(서버 status)와 충돌하지 않는다.
+  const [liveDepartureAlarmTime, setLiveDepartureAlarmTime] = useState<string | null>(null);
+  // storeKey(다른 여정/약속의 후보 화면으로 전환)가 바뀌면 이전 여정의 시각이 새 여정에
+  // 잘못 적용되지 않도록 리셋 — activeTab/sortOption과 동일한 이유(아래 참고).
+  useEffect(() => {
+    setLiveDepartureAlarmTime(null);
+  }, [storeKey]);
   useEffect(() => {
     return subscribeAlarmLocationUpdate((update) => {
       if (journeyId != null ? update.journeyId === journeyId : update.appointmentId === appointmentId) {
         setLiveStatus(update.status);
+        if (update.departureAlarmTime) setLiveDepartureAlarmTime(update.departureAlarmTime);
       }
     });
   }, [journeyId, appointmentId]);
-  const isReadOnly = liveStatus != null && liveStatus !== 'READY';
+  // 시각 비교만으로 잠그는 경우, "지금 시각이 그 시각을 지났는지"를 재평가할 리렌더 트리거가
+  // 필요하다 — 폭넓게 10초마다 도는 폴링 타이머 대신, 2차 알람이 실제로 발동(notifee
+  // DELIVERED)하는 정확한 순간에만 재평가한다(2026-09-22, 후보 카드 화면이 열려 있다는 건
+  // 앱이 포그라운드라는 뜻이라 이 이벤트가 안정적으로 온다 — DELIVERED 시각 자체가 곧
+  // liveDepartureAlarmTime이므로 값 재전달 없이 리렌더만 트리거해도 충분).
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    return subscribeSecondAlarmDelivered((key) => {
+      if (key === storeKey) setNowTick(Date.now());
+    });
+  }, [storeKey]);
+  const isReadOnly = (liveStatus != null && liveStatus !== 'READY')
+    || (liveDepartureAlarmTime != null && new Date(liveDepartureAlarmTime).getTime() <= nowTick);
 
   const data = useRouteCandidatesStore((s) => s.getCandidates(storeKey));
+  // liveDepartureAlarmTime은 이벤트(카드 탭/폴링)로만 채워지므로, 화면이 열린 시점에 이미
+  // 대표 카드의 준비 시각이 지나 있었다면(=스케줄러가 아직 못 돈 채로 화면부터 열린 경우)
+  // 최초 1회는 store에 이미 있는 대표 카드 값으로 시드해야 곧바로 잠금이 반영된다.
+  useEffect(() => {
+    if (liveDepartureAlarmTime != null || !data) return;
+    const seed = data.manualDepartureAlarmTime
+      ?? data.candidates.find((c) => c.is_representative)?.departure_alarm_time
+      ?? null;
+    if (seed) setLiveDepartureAlarmTime(seed);
+  }, [data, liveDepartureAlarmTime]);
   // 탭한 카드 인덱스만 스피너 표시용으로 잠깐 들고 있는다 — 서버 저장(departureAlarmTime만
   // 갱신)은 즉시 끝나고, pollNow()의 서버 왕복은 백그라운드에서 진행되므로, 응답이 오면
   // (store 갱신) 자동으로 사라짐.

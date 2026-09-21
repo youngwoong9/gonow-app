@@ -9,6 +9,7 @@ import { createJourneysApi } from '@/src/api/journeys';
 import { createAppointmentsApi } from '@/src/api/appointments';
 import { createAlarmsApi } from '@/src/api/alarms';
 import { alarmService } from '@/src/services/alarmService';
+import { emitSecondAlarmDelivered } from '@/src/services/alarmEvents';
 import * as Notifications from 'expo-notifications';
 import { BACKGROUND_ALARM_TASK } from '@/src/tasks/backgroundAlarmTask';
 import { SESSION_READY_KEY } from '@/src/tasks/backgroundLocationTask';
@@ -593,6 +594,13 @@ export default function RootLayout() {
       if (type === EventType.DELIVERED && detail.notification?.data?.stage === '4') {
         const mode = await getDepartureSoundMode(4);
         DepartureAlarmNative.startAlarmSound(mode);
+        // 이 발동 시각이 곧 대표 카드의 준비 시작 시각이므로, 후보 카드 화면이 지금 열려
+        // 있다면 폴링을 기다리지 않고 이 신호만으로 즉시 나머지 카드를 잠근다(RouteCandidatesView
+        // 참고, 2026-09-22 — 10초 폴링 타이머 대신 이 정확한 이벤트로 교체).
+        const deliveredJourneyId = detail.notification?.data?.journeyId;
+        const deliveredAppointmentId = detail.notification?.data?.appointmentId;
+        const deliveredKey = deliveredJourneyId ? `j_${deliveredJourneyId}` : deliveredAppointmentId ? `a_${deliveredAppointmentId}` : null;
+        if (deliveredKey) emitSecondAlarmDelivered(deliveredKey);
       }
       // 스와이프/"지우기"로 알림이 사라져도 [닫기]와 동일하게 소리를 멈춘다(사용자 요청,
       // 2026-09-21) — notifications.ts의 onBackgroundEvent DISMISSED 처리와 동일한 이유.

@@ -15,6 +15,7 @@ import type { KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { formatAmPmClock } from '@/src/utils/timeFormat';
 import { dlog } from '@/src/utils/deviceLogger';
 import DepartureAlarmNative from '@/modules/departure-alarm-native';
+import { emitSecondAlarmDelivered } from '@/src/services/alarmEvents';
 
 // 예전엔 1~4단계였으나 2·3단계를 폐기하고 1차(인지)/2차(행동, 풀스크린) 2단계로 단순화함.
 // 채널ID·번들 사운드(stage1/stage4)·기존 유저의 소리 설정(AsyncStorage)을 그대로 재사용하기
@@ -215,6 +216,12 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
   if (type === EventType.DELIVERED && detail.notification?.data?.stage === '4') {
     const mode = await getDepartureSoundMode(4);
     DepartureAlarmNative.startAlarmSound(mode);
+    // _layout.tsx의 onForegroundEvent와 동일한 이유(RouteCandidatesView 참고) — 헤드리스
+    // 경로에서 이 이벤트가 온 경우에도 후보 카드 화면이 열려 있을 수 있어 똑같이 신호를 보낸다.
+    const deliveredJourneyId = detail.notification?.data?.journeyId;
+    const deliveredAppointmentId = detail.notification?.data?.appointmentId;
+    const deliveredKey = deliveredJourneyId ? `j_${deliveredJourneyId}` : deliveredAppointmentId ? `a_${deliveredAppointmentId}` : null;
+    if (deliveredKey) emitSecondAlarmDelivered(deliveredKey);
   }
 
   // 사용자가 [닫기] 버튼이 아니라 알림 패널에서 스와이프로 지우거나 "지우기"(전체 삭제)를
@@ -909,7 +916,14 @@ export async function syncStagedAlarms(
   transportMode?: KakaoMapTransportMode,
   isLastMode?: boolean,
 ): Promise<void> {
-  if (!departureAlarmTime) return;
+  if (!departureAlarmTime) {
+    // 경로가 없어져서(NO_ROUTE 등, JourneyService/ParticipantService의 NoRouteAvailableException
+    // 처리 참고) 서버가 departureAlarmTime을 null로 보낸 경우 — 이전에 예약해둔 로컬 1차/2차
+    // 알람이 있다면 이제 의미가 없어졌으니 취소해야 한다(2026-09-22). withStagingLock으로
+    // 감싸는 이유는 정상 재등록 호출과 순서가 뒤섞이지 않게 하기 위함 — 원래 아무것도 예약된
+    // 게 없었다면(계산 전) cancelStagedAlarms는 조용한 no-op.
+    return withStagingLock(key, () => cancelStagedAlarms(key));
+  }
 
   return withStagingLock(key, async () => {
     const map = await loadStagingFingerprints();
