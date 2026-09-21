@@ -786,7 +786,10 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
         // 분기를 타는 시점)에 departureAlarmTime이 이미 확정돼 있으면 단계별 알람을 미리
         // 등록해야 한다(포그라운드 handlePersonalStatus의 READY 분기와 동일한 이유 — 단계별
         // 알람은 departureAlarmTime "도달 전"에 미리 울려야 하므로 DEPARTING까지 기다리면 늦음).
-        if ((journey_status === 'DEPARTING' || journey_status === 'NEARDEST' || journey_status === 'READY') && departure_alarm_time) {
+        // departure_alarm_time이 null이어도(NO_ROUTE 확정) syncStagedAlarms를 호출해야 한다 —
+        // 그래야 내부의 null 분기가 이전에 예약된 로컬 알람을 취소한다(2026-09-22 발견 — 예전엔
+        // 이 조건이 걸려서 null 응답이 오면 호출 자체가 안 됐고, 그 취소 로직이 죽은 코드였음).
+        if (journey_status === 'DEPARTING' || journey_status === 'NEARDEST' || journey_status === 'READY') {
           dlog('POLLING', `[백그라운드] ${journey_status} — journeyId:${id} 단계별 알람 동기화`);
           const nav = navInfo[key];
           await syncStagedAlarms(key, type, dest_name, id, undefined, preparation_time ?? 0, which_station, departure_alarm_time, nav?.destLat, nav?.destLng, nav?.transportMode, nav?.isLastMode);
@@ -935,8 +938,9 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
         }
         sendDebugNotification('GPS 호출 완료(백그라운드)', `appointmentId:${id} status:${participant_status} interval: ${interval != null ? interval : '유지'} → ${desiredIntervals[key] ?? 30}초`).catch(() => {});
 
-        // 2026-08-17(Phase 3): READY도 추가 — 위 journey_status 분기와 동일한 이유.
-        if ((participant_status === 'DEPARTING' || participant_status === 'NEARDEST' || participant_status === 'READY') && departure_alarm_time) {
+        // 2026-08-17(Phase 3): READY도 추가 — 위 journey_status 분기와 동일한 이유. null이어도
+        // (NO_ROUTE 확정) 호출해야 하는 이유도 동일(위 주석 참고, 2026-09-22).
+        if (participant_status === 'DEPARTING' || participant_status === 'NEARDEST' || participant_status === 'READY') {
           dlog('POLLING', `[백그라운드] ${participant_status} — appointmentId:${id} 단계별 알람 동기화`);
           const nav = navInfo[key];
           await syncStagedAlarms(key, 'group', dest_name, undefined, id, preparation_time ?? 0, which_station, departure_alarm_time, nav?.destLat, nav?.destLng, nav?.transportMode, nav?.isLastMode);

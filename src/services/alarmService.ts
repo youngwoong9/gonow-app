@@ -599,10 +599,12 @@ class AlarmRunner {
       // 재폴링 없이 이 값을 재사용해 즉시 단계별 알람을 재등록할 수 있어야 한다.
       this.lastPreparationTime = preparationTime;
       this.lastWhichStation = whichStation;
-      if (departureAlarmTime) {
-        this.lastDepartureAlarmTime = departureAlarmTime;
-        await this.syncStages(preparationTime, whichStation, departureAlarmTime);
-      }
+      if (departureAlarmTime) this.lastDepartureAlarmTime = departureAlarmTime;
+      // departureAlarmTime이 null이어도(NO_ROUTE 확정) syncStages는 항상 호출해야 한다 —
+      // syncStagedAlarms()가 null을 받으면 이전에 예약해둔 로컬 1차/2차 알람을 취소하는데,
+      // 여기서 걸러버리면 그 취소 로직이 아예 호출되지 못한다(2026-09-22 발견 — 경로가
+      // 없어진 뒤에도 예전에 잡힌 알람이 그대로 남아있는 버그의 원인).
+      await this.syncStages(preparationTime, whichStation, departureAlarmTime);
       return;
     }
 
@@ -617,11 +619,13 @@ class AlarmRunner {
     // 확정) 자동으로 반영됨. syncStagedAlarms()가 내부적으로 변경 없으면 스킵하므로 안전.
     // lastPreparationTime/lastWhichStation도 같이 갱신 — AlarmManager.setActive()가 이 값을
     // 재사용하는데(그룹과 대칭), 여기서 안 채우면 나중에 개인 알람에도 ON/OFF가 생겼을 때
-    // preparationTime=0으로 잘못 호출되는 잠재 버그가 있었음.
-    if ((newStatus === 'DEPARTING' || newStatus === 'NEARDEST') && departureAlarmTime) {
+    // preparationTime=0으로 잘못 호출되는 잠재 버그가 있었음. departureAlarmTime이 null이어도
+    // (NO_ROUTE 확정) syncStages를 호출해야 이전에 예약된 로컬 알람이 취소된다(READY 분기와
+    // 동일한 이유, 2026-09-22).
+    if (newStatus === 'DEPARTING' || newStatus === 'NEARDEST') {
       this.lastPreparationTime = preparationTime;
       this.lastWhichStation = whichStation;
-      this.lastDepartureAlarmTime = departureAlarmTime;
+      if (departureAlarmTime) this.lastDepartureAlarmTime = departureAlarmTime;
       await this.syncStages(preparationTime, whichStation, departureAlarmTime);
     }
 
@@ -657,8 +661,10 @@ class AlarmRunner {
         this.status = newStatus;
         this.poll();
       }
-      if (departureAlarmTime && this.isActive) {
-        this.lastDepartureAlarmTime = departureAlarmTime;
+      // departureAlarmTime이 null이어도(NO_ROUTE 확정) isActive면 syncStages는 호출해야 한다 —
+      // 개인 READY 분기와 동일한 이유(2026-09-22).
+      if (this.isActive) {
+        if (departureAlarmTime) this.lastDepartureAlarmTime = departureAlarmTime;
         await this.syncStages(preparationTime, whichStation, departureAlarmTime);
       }
       return;
@@ -675,10 +681,12 @@ class AlarmRunner {
     // 확정) 자동으로 반영됨. syncStagedAlarms()가 내부적으로 변경 없으면 스킵하므로 안전.
     // lastPreparationTime/lastWhichStation/lastDepartureAlarmTime은 isActive와 무관하게 항상
     // 최신으로 갱신(AlarmManager.setActive()가 OFF→ON 전환 시 이 값으로 재동기화하기 때문).
-    if ((newStatus === 'DEPARTING' || newStatus === 'NEARDEST') && departureAlarmTime) {
+    // departureAlarmTime이 null이어도(NO_ROUTE 확정) isActive면 syncStages를 호출해야 이전에
+    // 예약된 로컬 알람이 취소된다(2026-09-22).
+    if (newStatus === 'DEPARTING' || newStatus === 'NEARDEST') {
       this.lastPreparationTime = preparationTime;
       this.lastWhichStation = whichStation;
-      this.lastDepartureAlarmTime = departureAlarmTime;
+      if (departureAlarmTime) this.lastDepartureAlarmTime = departureAlarmTime;
       if (this.isActive) {
         await this.syncStages(preparationTime, whichStation, departureAlarmTime);
       }

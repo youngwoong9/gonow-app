@@ -317,8 +317,10 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
       // 실제 상시 재계산 경로(500m 앵커 EXIT)인데도 지금까지 syncStagedAlarms()를 호출하지
       // 않았다 — /location만 호출하고 상태 전이만 반영할 뿐, 로컬 1차/2차 알람은 최초 진입
       // 시점의 값에 고정된 채 갱신되지 않는 버그였다(2026-09-21 발견). READY/DEPARTING/NEARDEST
-      // 조건은 backgroundLocationTask.ts와 동일하게 맞춤.
-      if ((status === 'READY' || status === 'DEPARTING' || status === 'NEARDEST') && departureAlarmTime) {
+      // 조건은 backgroundLocationTask.ts와 동일하게 맞춤. departureAlarmTime이 null이어도
+      // (NO_ROUTE 확정) 호출해야 이전에 예약된 로컬 알람이 취소된다(2026-09-22 발견 —
+      // backgroundLocationTask.ts와 동일한 죽은 코드 문제).
+      if (status === 'READY' || status === 'DEPARTING' || status === 'NEARDEST') {
         dlog('READY', `key:${key} ${status} — 단계별 알람 동기화`);
         await syncStagedAlarms(
           key, alarmType, destName ?? nav?.destination,

@@ -86,29 +86,36 @@ async function cancelAndRemoveTriggerIds(key: string, keepFingerprint = false): 
     if (raw) {
       const map: Record<string, string[]> = JSON.parse(raw);
       const ids = map[key] ?? [];
-      dlog('NEARDEST', `[trigger] 취소 시도 — key:${key} ids:${ids}`);
-      // cancelTriggerNotification()은 "아직 안 울린 예약"만 취소한다 — 이미 발송돼 상단바에
-      // 떠 있는 알림(예: 2차가 이미 울린 뒤 "닫기"를 누른 경우)은 지워지지 않고 그대로 남아서,
-      // 사용자가 그 알림을 다시 탭하면 선택 화면이 또 뜨는 버그가 있었다(2026-09-21 실기기
-      // 확인). 두 상태 중 어느 쪽이든 확실히 지우기 위해 cancelNotification도 함께 호출 —
-      // 대상이 그 상태가 아니면 조용히 무시되므로 항상 같이 불러도 안전하다.
-      // 진단용(2026-09-21) — 알림 패널에서 [닫기]를 눌러도 알림이 그대로 남는 사례가 보고돼,
-      // 이 취소 호출 자체가 실패하는지 확인하기 위해 성공/실패를 명시적으로 남긴다. 원인
-      // 파악 후 정리할 것.
-      const results = await Promise.allSettled(ids.flatMap(id => [
-        notifee.cancelTriggerNotification(id),
-        notifee.cancelNotification(id),
-      ]));
-      results.forEach((r, i) => {
-        if (r.status === 'rejected') {
-          const id = ids[Math.floor(i / 2)];
-          const which = i % 2 === 0 ? 'cancelTriggerNotification' : 'cancelNotification';
-          dlog('NEARDEST', `[trigger] ${which} 실패 — id:${id} ${r.reason}`);
-        }
-      });
-      delete map[key];
-      await AsyncStorage.setItem(TRIGGER_IDS_KEY, JSON.stringify(map));
-      dlog('NEARDEST', `[trigger] 취소 완료 — key:${key}`);
+      // ids가 이미 비어있으면(예: NO_ROUTE가 지속되는 동안 폴링마다 반복 호출되는 경우,
+      // 2026-09-22부터 이 케이스도 syncStagedAlarms가 매번 호출하도록 바뀜) 취소할 것도
+      // map에서 지울 것도 없으므로 AsyncStorage 쓰기 자체를 건너뛴다 — 매 폴링(짧으면 10초
+      // 간격)마다 불필요한 쓰기가 반복되는 걸 막는다. 이 블록을 건너뛰어도 try 밖의
+      // fingerprint 정리는 아래에서 그대로 실행된다(return이 아니라 if로 감싼 이유).
+      if (ids.length > 0) {
+        dlog('NEARDEST', `[trigger] 취소 시도 — key:${key} ids:${ids}`);
+        // cancelTriggerNotification()은 "아직 안 울린 예약"만 취소한다 — 이미 발송돼 상단바에
+        // 떠 있는 알림(예: 2차가 이미 울린 뒤 "닫기"를 누른 경우)은 지워지지 않고 그대로 남아서,
+        // 사용자가 그 알림을 다시 탭하면 선택 화면이 또 뜨는 버그가 있었다(2026-09-21 실기기
+        // 확인). 두 상태 중 어느 쪽이든 확실히 지우기 위해 cancelNotification도 함께 호출 —
+        // 대상이 그 상태가 아니면 조용히 무시되므로 항상 같이 불러도 안전하다.
+        // 진단용(2026-09-21) — 알림 패널에서 [닫기]를 눌러도 알림이 그대로 남는 사례가 보고돼,
+        // 이 취소 호출 자체가 실패하는지 확인하기 위해 성공/실패를 명시적으로 남긴다. 원인
+        // 파악 후 정리할 것.
+        const results = await Promise.allSettled(ids.flatMap(id => [
+          notifee.cancelTriggerNotification(id),
+          notifee.cancelNotification(id),
+        ]));
+        results.forEach((r, i) => {
+          if (r.status === 'rejected') {
+            const id = ids[Math.floor(i / 2)];
+            const which = i % 2 === 0 ? 'cancelTriggerNotification' : 'cancelNotification';
+            dlog('NEARDEST', `[trigger] ${which} 실패 — id:${id} ${r.reason}`);
+          }
+        });
+        delete map[key];
+        await AsyncStorage.setItem(TRIGGER_IDS_KEY, JSON.stringify(map));
+        dlog('NEARDEST', `[trigger] 취소 완료 — key:${key}`);
+      }
     } else {
       dlog('NEARDEST', `[trigger] 취소 시도 — key:${key} AsyncStorage 없음`);
     }
@@ -671,6 +678,16 @@ function buildAlarmBody(
   return destination ? `[${destination}] ${message}` : message;
 }
 
+// 설정 화면 미리듣기(AlarmSoundSettingsScreen)/수동 테스트(AlarmTestScreen) 전용 — 둘 다
+// "버튼을 누르면 바로 그 느낌으로" 실제 2차 알람을 그대로 재현하는 게 목적이라, 실제 예약
+// 경로(scheduleFutureAlarm)를 즉시발송(triggerTimestamp를 과거로)으로 재사용한다. 예전엔
+// 이 함수가 자체 androidConfig를 따로 들고 있었는데, 2차를 네이티브 풀스크린
+// (DepartureAlarmActivity, 닫기/경로보기 버튼, 무음채널+DepartureAlarmSoundService)으로
+// 이관하면서 그쪽만 갱신되고 여기는 안 따라가 "미리듣기가 실제 2차와 다르게 동작하는"
+// 드리프트가 생겼었다(2026-09-22 발견 — data.stage가 없어 사운드 서비스가 안 돌고,
+// 풀스크린도 네이티브 화면이 아니라 그냥 MainActivity를 띄웠음). 두 호출부 모두 journeyId/
+// appointmentId를 안 넘기므로(storageKey=null) TRIGGER_IDS_KEY에도 안 남아 실제 알람
+// 취소/재등록 로직과 섞이지 않는다.
 export async function sendAlarm(
   type: AlarmType,
   stage: AlarmStage,
@@ -680,40 +697,7 @@ export async function sendAlarm(
   journeyId?: number,
   appointmentId?: number,
 ): Promise<string[]> {
-  await ensureChannels();
-  const mode = await getDepartureSoundMode(stage);
-
-  const config = STAGE_CONFIG[stage];
-  const title = `${config.title} - ${TYPE_NAMES[type]} 알람`;
-  const body = buildAlarmBody(stage, type, destination, deadlineTime);
-
-  // 2차(구 4단계)만 풀스크린 인텐트 — 1차는 조용한 상단바 알림으로 남겨서 "행동을 강제하는
-  // 순간"과 "상황을 알리는 순간"을 구분. 예전엔 2차가 여러 번 연달아 울렸으나 풀스크린으로
-  // 이미 강하게 주의를 끄므로 1회로 충분하다는 판단에 따라 반복 자체를 없앰.
-  const id = await notifee.displayNotification({
-    title,
-    body,
-    data: {
-      ...(journeyId != null && { journeyId: String(journeyId) }),
-      ...(appointmentId != null && { appointmentId: String(appointmentId) }),
-    },
-    android: {
-      channelId: DEPARTURE_CHANNEL_IDS[stage][mode],
-      importance: AndroidImportance.HIGH,
-      category: AndroidCategory.ALARM,
-      visibility: AndroidVisibility.PUBLIC,
-      // 타이머 알람 스타일: 잠금화면에서 전체화면으로 표시 (2차 전용)
-      ...(stage === 4 && {
-        fullScreenAction: {
-          id: 'default',
-          launchActivity: 'default',
-        },
-      }),
-      pressAction: { id: 'default' },
-    },
-  });
-
-  return [id];
+  return scheduleFutureAlarm(type, stage, destination, Date.now() - 1000, journeyId, appointmentId, whichStation, deadlineTime);
 }
 
 export async function sendArrivalCheckAlarm(

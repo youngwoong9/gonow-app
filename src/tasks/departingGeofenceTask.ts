@@ -350,8 +350,9 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
       // readyGeofenceTask.ts와 동일한 이유로 누락돼 있던 동기화 — MOVING 진입 전까지는
       // departureAlarmTime이 계속 갱신될 수 있는데(CLAUDE.md "알람 수정 시 재계산 정책"
       // 참고), 아래 "여전히 DEPARTING" 분기에서 이 값이 바뀌어도 로컬 2차 알람이 갱신되지
-      // 않고 있었다.
-      if (status === 'DEPARTING' && departureAlarmTime) {
+      // 않고 있었다. departureAlarmTime이 null이어도(NO_ROUTE 확정) 호출해야 이전에 예약된
+      // 로컬 알람이 취소된다(2026-09-22 발견 — readyGeofenceTask.ts와 동일한 죽은 코드 문제).
+      if (status === 'DEPARTING') {
         const preparationTime = response?.data?.preparation_time;
         const whichStation = response?.data?.which_station;
         const destName = response?.data?.dest_name;
