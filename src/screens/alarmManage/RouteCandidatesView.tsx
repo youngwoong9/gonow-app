@@ -287,6 +287,12 @@ function RouteSummary({ segments, boardingTime }: { segments: RouteSegment[]; bo
   );
 }
 
+// 카드 하나의 출발 마감(departure_deadline)이 지났는지 — 구버전 캐시라 필드 자체가 없으면
+// (RouteSummary 등과 동일 방어) 마감 판정 불가로 보고 false.
+function isDeadlinePassed(candidate: RouteCandidate, nowTick: number): boolean {
+  return !!candidate.departure_deadline && new Date(candidate.departure_deadline).getTime() <= nowTick;
+}
+
 // SORT_METRIC_ORDER의 1~3순위를 먼저 비교하고, 동점이면 4순위(첫 역/정류장까지 도보시간)
 // → 5순위(route_id)로 내려간다 — 플라스크 candidate_sort_key()와 동일한 5단계.
 function compareCandidates(a: RouteCandidate, b: RouteCandidate, sortOption: PriorityType): number {
@@ -416,16 +422,25 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
     });
   }, [journeyId, appointmentId]);
   // 시각 비교만으로 잠그는 경우, "지금 시각이 그 시각을 지났는지"를 재평가할 리렌더 트리거가
-  // 필요하다 — 폭넓게 10초마다 도는 폴링 타이머 대신, 2차 알람이 실제로 발동(notifee
-  // DELIVERED)하는 정확한 순간에만 재평가한다(2026-09-22, 후보 카드 화면이 열려 있다는 건
-  // 앱이 포그라운드라는 뜻이라 이 이벤트가 안정적으로 온다 — DELIVERED 시각 자체가 곧
-  // liveDepartureAlarmTime이므로 값 재전달 없이 리렌더만 트리거해도 충분).
+  // 필요하다 — 전체 잠금(대표 카드 준비 시각)은 폭넓게 도는 폴링 타이머 대신, 2차 알람이
+  // 실제로 발동(notifee DELIVERED)하는 정확한 순간에만 재평가한다(2026-09-22, 후보 카드
+  // 화면이 열려 있다는 건 앱이 포그라운드라는 뜻이라 이 이벤트가 안정적으로 온다 —
+  // DELIVERED 시각 자체가 곧 liveDepartureAlarmTime이므로 값 재전달 없이 리렌더만
+  // 트리거해도 충분).
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => {
     return subscribeSecondAlarmDelivered((key) => {
       if (key === storeKey) setNowTick(Date.now());
     });
   }, [storeKey]);
+  // 개별 카드의 출발 마감(departure_deadline)은 대표 카드가 아닌 이상 발동 이벤트가 없어서
+  // (2차 알람은 대표 카드 기준으로만 울림) 이벤트로 재평가를 트리거할 수 없다 — 1분마다
+  // nowTick을 갱신해서, 마감이 지난 미채택 카드를 다음 tick에 흐림 처리한다(위 nowTick을
+  // 그대로 공유하므로 전체 잠금 재평가도 부수적으로 함께 된다).
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
   const isReadOnly = (liveStatus != null && liveStatus !== 'READY')
     || (liveDepartureAlarmTime != null && new Date(liveDepartureAlarmTime).getTime() <= nowTick);
 
@@ -498,6 +513,7 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   // 재등록한다. override 축 자체가 없으므로(2026-09-10 폐기) 모든 카드가 동일하게 동작한다.
   const handleSelect = (index: number, candidate: RouteCandidate) => {
     if (isReadOnly) return; // READY가 아니면 서버가 400으로 거부함 — 아예 요청을 보내지 않음
+    if (isDeadlinePassed(candidate, nowTick)) return; // 이 카드는 이미 출발 마감이 지나 선택 불가
     setSelectingIndex(index);
     const request = journeyId != null
       ? journeysApi.selectPriority(journeyId, candidate.departure_alarm_time)
@@ -606,7 +622,11 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
                       : !!candidate.is_representative
                   }
                   selecting={selectingIndex === index}
-                  disabled={isReadOnly}
+                  // 전체 잠금(isReadOnly)과 별개로, 이 카드 자신의 출발 마감이 이미 지났다면
+                  // 아직 다른 카드는 선택 가능한 상태여도 이 카드만 먼저 잠근다 — "현재 알림"
+                  // 카드는 dimmed 판정에서 항상 예외라(CandidateCard의 dimmed=disabled&&!isCurrent)
+                  // 계속 참고 가능.
+                  disabled={isReadOnly || isDeadlinePassed(candidate, nowTick)}
                   onPress={() => handleSelect(index, candidate)}
                 />
               ))
