@@ -1,0 +1,44 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- DepartureAlarmSoundService(포그라운드 서비스, mediaPlayback)에 필요 — Android 14+ 는
+       foregroundServiceType별 전용 권한을 요구한다. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+  <application>
+    <!-- 2차 출발 알람 전용 — MainActivity(RN)와 완전히 분리된 네이티브 Activity.
+         notifee의 fullScreenAction이 이 Activity를 직접 targeting한다(notifications.ts 참고).
+         showWhenLocked/turnScreenOn을 매니페스트에도 선언해 런타임 호출 전에도 OS가 우선
+         적용하도록 하고(코드에서도 동일하게 호출해 이중 방어), excludeFromRecents로 최근
+         앱 목록에 별도 태스크로 남지 않게 한다. taskAffinity=""로 MainActivity와 별개의
+         독립 태스크를 쓴다 — 이게 없으면 잠금 상태에서 이 화면이 자동 실행될 때 "GoNow의
+         메인 태스크 전체"가 다른 앱(예: 유튜브) 위로 끌려 올라와서, [닫기]로 이 화면을
+         닫아도 원래 보던 다른 앱이 아니라 GoNow 메인 화면이 나타나는 문제가 있었다
+         (2026-09-21 실기기 확인). -->
+    <activity
+      android:name="com.hyeongwon.gonow.DepartureAlarmActivity"
+      android:exported="false"
+      android:launchMode="singleTask"
+      android:taskAffinity=""
+      android:excludeFromRecents="true"
+      android:showWhenLocked="true"
+      android:turnScreenOn="true"
+      android:theme="@style/AppTheme"
+      android:screenOrientation="portrait"/>
+    <!-- 알림 패널 [닫기] 액션 전용 투명 릴레이 — notifee의 pressAction.launchActivity가
+         직접 겨냥한다(notifications.ts, DepartureAlarmActionRelayActivity.kt 참고). 화면에
+         아무것도 안 보이게(즉시 finish) 투명 테마를 쓴다. -->
+    <activity
+      android:name="com.hyeongwon.gonow.DepartureAlarmActionRelayActivity"
+      android:exported="false"
+      android:taskAffinity=""
+      android:excludeFromRecents="true"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+    <!-- 2차 알람 소리/진동 전용 포그라운드 서비스 — 안드로이드 알림 채널의 loopSound
+         (FLAG_INSISTENT)는 "알림 패널을 열면 반복이 멈춘다"는 게 공식 문서화된 동작이라
+         (2026-09-21 실기기로 확인) 그걸로는 실제 알람 앱 수준의 "버튼 누르기 전까지 절대
+         안 멈추는 소리"를 만들 수 없다. 알림 패널 조작과 완전히 무관하게 독립적으로 도는
+         이 서비스가 소리/진동을 전담한다(notifications.ts 참고). -->
+    <service
+      android:name="com.hyeongwon.gonow.DepartureAlarmSoundService"
+      android:exported="false"
+      android:foregroundServiceType="mediaPlayback"/>
+  </application>
+</manifest>

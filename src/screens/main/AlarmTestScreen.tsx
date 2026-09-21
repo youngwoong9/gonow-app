@@ -25,10 +25,8 @@ const ALARM_TYPES: { type: AlarmType; label: string; color: string; icon: string
 ];
 
 const STAGES: { stage: AlarmStage; label: string; desc: string; color: string }[] = [
-  { stage: 1, label: '1단계', desc: '여유 구간 · 배너/약한 소리', color: '#2ECC71' },
-  { stage: 2, label: '2단계', desc: '주의 구간 · 일반 알림', color: '#F39C12' },
-  { stage: 3, label: '3단계', desc: '위험 구간 · 소리+진동', color: '#E67E22' },
-  { stage: 4, label: '4단계', desc: '임계 구간 · 강한소리+반복진동', color: '#E74C3C' },
+  { stage: 1, label: '1차', desc: '경로 재계산 시 즉시 · 배너/약한 소리', color: '#2ECC71' },
+  { stage: 4, label: '2차', desc: '준비 시작 시각 · 풀스크린 + 강한소리+반복진동', color: '#E74C3C' },
 ];
 
 export default function AlarmTestScreen() {
@@ -58,7 +56,8 @@ export default function AlarmTestScreen() {
 
     const ids = await sendAlarm(selectedType, stage, destination);
     setSentIds((prev) => ({ ...prev, [stage]: [...(prev[stage] ?? []), ...ids] }));
-    setLastSent(`${ALARM_TYPES.find(t => t.type === selectedType)?.label} ${stage}단계 알람 전송됨`);
+    const stageLabel = STAGES.find((s) => s.stage === stage)?.label ?? stage;
+    setLastSent(`${ALARM_TYPES.find(t => t.type === selectedType)?.label} ${stageLabel} 알람 전송됨`);
   };
 
   const handleRefreshDeviceLog = async () => {
@@ -163,49 +162,18 @@ export default function AlarmTestScreen() {
           <TouchableOpacity
             style={styles.scenarioBtn}
             onPress={async () => {
-              for (let i = 1; i <= 4; i++) {
-                await new Promise(res => setTimeout(res, (i - 1) * 5000));
-                await handleSend(i as AlarmStage);
+              const stages: AlarmStage[] = [1, 4];
+              for (let i = 0; i < stages.length; i++) {
+                await new Promise(res => setTimeout(res, i * 5000));
+                await handleSend(stages[i]);
               }
-              setLastSent('전체 시나리오 시작됨 (20초 소요)');
+              setLastSent('전체 시나리오 시작됨 (5초 소요)');
             }}
             activeOpacity={0.7}
           >
             <Feather name="play-circle" size={20} color="#FFFFFF" />
-            <Text style={styles.scenarioBtnText}>1→2→3→4단계 순서대로 발송</Text>
+            <Text style={styles.scenarioBtnText}>1차→2차 순서대로 발송</Text>
           </TouchableOpacity>
-        </View>
-
-        {/* 탑승역 포함 알람 예시 */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>탑승역 포함 알람 예시</Text>
-          <Text style={styles.sectionDesc}>which_station: 강남역 / preparation_time: 20분</Text>
-          {([
-            { stage: 1, mins: 20, color: '#2ECC71' },
-            { stage: 2, mins: 15, color: '#F39C12' },
-            { stage: 3, mins: 10, color: '#E67E22' },
-            { stage: 4, mins: 5,  color: '#E74C3C' },
-          ] as { stage: AlarmStage; mins: number; color: string }[]).map(({ stage, mins, color }) => (
-            <TouchableOpacity
-              key={stage}
-              style={[styles.stageBtn, { borderLeftColor: color }]}
-              onPress={async () => {
-                const ids = await sendAlarm('personal', stage, '중앙대학교 후문', '강남역', mins);
-                setSentIds((prev) => ({ ...prev, [stage]: [...(prev[stage] ?? []), ...ids] }));
-                setLastSent(`${stage}단계 탑승역 알람 전송됨 (강남역 ${mins}분 전)`);
-              }}
-              activeOpacity={0.7}
-            >
-              <View style={[styles.stageBadge, { backgroundColor: color }]}>
-                <Text style={styles.stageBadgeText}>{stage}</Text>
-              </View>
-              <View style={styles.stageInfo}>
-                <Text style={styles.stageBtnLabel}>{stage}단계 — 강남역 {mins}분 전</Text>
-                <Text style={styles.stageBtnDesc}>[중앙대학교 후문] 강남역 탑승까지 {mins}분 남았어요.</Text>
-              </View>
-              <Feather name="bell" size={18} color={color} />
-            </TouchableOpacity>
-          ))}
         </View>
 
         {/* 도착 관련 알람 — 실제 상태 흐름(MOVING→NEARDEST→ARRIVED) 순서로 배치 */}
@@ -413,10 +381,10 @@ const styles = StyleSheet.create({
     marginBottom: 10, borderLeftWidth: 4,
   },
   stageBadge: {
-    width: 32, height: 32, borderRadius: 16,
+    width: 36, height: 32, borderRadius: 16,
     alignItems: 'center', justifyContent: 'center',
   },
-  stageBadgeText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
+  stageBadgeText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
   stageInfo: { flex: 1 },
   stageBtnLabel: { fontSize: 15, fontWeight: '600', color: '#1A1A1A' },
   stageBtnDesc: { fontSize: 12, color: '#888888', marginTop: 2 },

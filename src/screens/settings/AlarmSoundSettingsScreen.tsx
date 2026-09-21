@@ -108,16 +108,12 @@ function ArrivalCheckCard() {
 }
 
 const STAGE_TITLES: Record<AlarmStage, string> = {
-  1: '🟢 1단계 — 여유 구간',
-  2: '🟡 2단계 — 주의 구간',
-  3: '🟠 3단계 — 위험 구간',
-  4: '🔴 4단계 — 임계 구간',
+  1: '🔔 1차 알림 — 경로 갱신 안내',
+  4: '🚨 2차 알림 — 지금 출발하세요',
 };
 const STAGE_DESCS: Record<AlarmStage, string> = {
-  1: '출발 준비를 시작하라는 알림이에요. 버튼을 누르면 바로 그 느낌으로 알림이 와요.',
-  2: '출발 시간이 다가온다는 알림이에요. 버튼을 누르면 바로 그 느낌으로 알림이 와요.',
-  3: '지금 바로 출발하라는 알림이에요. 버튼을 누르면 바로 그 느낌으로 알림이 와요.',
-  4: '가장 급한 마지막 알림이에요(3번 연속 발송). 버튼을 누르면 바로 그 느낌으로 알림이 와요.',
+  1: '경로가 다시 계산될 때마다 오는 알림이에요. 버튼을 누르면 바로 그 느낌으로 알림이 와요.',
+  4: '출발 준비 시작 시각에 화면 전체(잠금화면 포함)를 채우는 알림이에요. 버튼을 누르면 바로 그 느낌으로 알림이 와요.',
 };
 
 function DepartureStageCard({ stage }: { stage: AlarmStage }) {
@@ -239,14 +235,12 @@ export default function AlarmSoundSettingsScreen() {
       </View>
 
       <Text style={styles.subtitle}>
-        단계마다 기본 소리가 이미 설정돼 있어요. 원하시면 각 항목의 소리/진동을 직접 바꿀 수 있어요.
+        1차/2차 알림마다 기본 소리가 이미 설정돼 있어요. 원하시면 각 항목의 소리/진동을 직접 바꿀 수 있어요.
       </Text>
 
       <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
         <Text style={styles.sectionTitle}>출발</Text>
         <DepartureStageCard stage={1} />
-        <DepartureStageCard stage={2} />
-        <DepartureStageCard stage={3} />
         <DepartureStageCard stage={4} />
 
         <Text style={styles.sectionTitle}>도착</Text>

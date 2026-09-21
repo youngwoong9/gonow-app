@@ -3,7 +3,7 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 import { TOKEN_KEY } from '@/src/store/authStore';
-import { sendDebugNotification } from '@/src/utils/notifications';
+import { sendDebugNotification, syncStagedAlarms, AlarmType } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
 import {
   SESSION_READY_KEY,
@@ -299,6 +299,12 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
 
       const status = journeyId != null ? response?.data?.journey_status : response?.data?.participant_status;
       const departureAlarmTime = response?.data?.departure_alarm_time;
+      const preparationTime = response?.data?.preparation_time;
+      const whichStation = response?.data?.which_station;
+      const destName = response?.data?.dest_name;
+      const alarmType: AlarmType = journeyId != null
+        ? (response?.data?.journey_type === 'LAST_TRANSIT' ? 'lastTransit' : 'personal')
+        : 'group';
       const elapsed = Date.now() - t0;
       const appStateLabel = AppState.currentState === 'active' ? '포그라운드' : '백그라운드';
       dlog('READY', `key:${key} kind:${kind} +${elapsed}ms /location 응답 status:${status} (${appStateLabel}, 좌표출처:${coordSource})`);
@@ -306,6 +312,21 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
 
       const navRaw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY);
       const nav = navRaw ? JSON.parse(navRaw)[key] : undefined;
+
+      // backgroundLocationTask.ts의 순수 GPS 폴링 루프와 달리, 이 지오펜스 태스크는 READY의
+      // 실제 상시 재계산 경로(500m 앵커 EXIT)인데도 지금까지 syncStagedAlarms()를 호출하지
+      // 않았다 — /location만 호출하고 상태 전이만 반영할 뿐, 로컬 1차/2차 알람은 최초 진입
+      // 시점의 값에 고정된 채 갱신되지 않는 버그였다(2026-09-21 발견). READY/DEPARTING/NEARDEST
+      // 조건은 backgroundLocationTask.ts와 동일하게 맞춤.
+      if ((status === 'READY' || status === 'DEPARTING' || status === 'NEARDEST') && departureAlarmTime) {
+        dlog('READY', `key:${key} ${status} — 단계별 알람 동기화`);
+        await syncStagedAlarms(
+          key, alarmType, destName ?? nav?.destination,
+          journeyId, appointmentId,
+          preparationTime ?? 0, whichStation, departureAlarmTime,
+          nav?.destLat, nav?.destLng, nav?.transportMode, nav?.isLastMode,
+        );
+      }
 
       if (status === 'NEARDEST') {
         dlog('READY', `key:${key} → NEARDEST 확정, 기존 NEARDEST 지오펜스로 전환`);

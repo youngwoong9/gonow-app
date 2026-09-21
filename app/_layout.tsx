@@ -1,6 +1,9 @@
-import { setupNotificationCategories, AlarmType, ARRIVAL_EXPECTED_CHANNEL_IDS, sendDebugNotification } from '@/src/utils/notifications';
-import { openKakaoMapRoute, toTransportMode, type KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
+import { setupNotificationCategories, AlarmType, ARRIVAL_EXPECTED_CHANNEL_IDS, sendDebugNotification, cancelStagedAlarms, getDepartureSoundMode } from '@/src/utils/notifications';
+import DepartureAlarmNative from '@/modules/departure-alarm-native';
+import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { extractInviteCodeFromUrl, setPendingInviteCode } from '@/src/utils/inviteDeepLink';
+import { setPendingCandidatesTarget } from '@/src/utils/pendingCandidatesDeepLink';
+import type { AlarmCardType } from '@/src/utils/alarmTypeMeta';
 import { resetToMainTabs } from '@/src/navigation/useAppNavigation';
 import { createJourneysApi } from '@/src/api/journeys';
 import { createAppointmentsApi } from '@/src/api/appointments';
@@ -25,7 +28,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import * as Location from 'expo-location';
 import * as Updates from 'expo-updates';
-import { AppState, Linking, Platform, ToastAndroid } from 'react-native';
+import { AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
@@ -506,17 +509,12 @@ export default function RootLayout() {
 
     // 포그라운드 알림 버튼 처리 — 아래 콜드부팅 처리(getInitialNotification)와 로직 공유
     const handleNotificationActionPress = async (actionId: string | undefined, notifId: string | undefined, data: Record<string, any> | undefined) => {
+      // 진단용(2026-09-21) — 2차 알림 탭이 실제로 이 함수까지 도달하는지, data가 어떤
+      // 모양으로 오는지 분기 조건과 무관하게 항상 남긴다. 원인 파악 후 정리할 것.
+      dlog('FOREGROUND', `[알람] handleNotificationActionPress 진입 — actionId:${actionId} notifId:${notifId} data:${JSON.stringify(data)}`);
+
       const journeyId = data?.journeyId ? Number(data.journeyId) : undefined;
       const appointmentId = data?.appointmentId ? Number(data.appointmentId) : undefined;
-
-      if (actionId === 'dismiss' && notifId) {
-        dlog('FOREGROUND', `[알람] 출발알람 X버튼 눌림 — journeyId:${journeyId} appointmentId:${appointmentId} → 남은 단계 취소`);
-        notifee.cancelNotification(notifId);
-        alarmService.cancelRemainingStages(journeyId, appointmentId);
-        if (Platform.OS === 'android') {
-          ToastAndroid.show('남은 출발 알림을 껐어요.', ToastAndroid.SHORT);
-        }
-      }
 
       if (actionId === 'arrival-yes' && notifId) {
         dlog('FOREGROUND', `[알람] 도착확인 YES버튼 눌림 — journeyId:${journeyId} appointmentId:${appointmentId} → /arrive 호출`);
@@ -536,17 +534,84 @@ export default function RootLayout() {
         notifee.cancelNotification(notifId);
       }
 
-      if (actionId === 'navigate' && data?.destLat && data?.destLng && data?.transportMode) {
-        openKakaoMapRoute(
-          { lat: Number(data.destLat), lng: Number(data.destLng) },
-          data.transportMode as KakaoMapTransportMode,
-        );
+      // 출발 알람(1차/2차) — data.stage가 있어야 도착 알림 등 다른 알림과 안 섞인다.
+      const stage = data?.stage as string | undefined;
+      const alarmType = data?.alarmType as AlarmType | undefined;
+      if (stage != null && alarmType != null) {
+        const id = alarmType === 'group' ? appointmentId : journeyId;
+
+        if (stage === '1' && actionId === 'default' && id != null) {
+          // 1차 탭 — 바로 카드 화면으로
+          dlog('FOREGROUND', `[알람] 1차 알림 탭 — ${alarmType}:${id} → 카드 화면 이동`);
+          if (notifId) notifee.cancelNotification(notifId);
+          await setPendingCandidatesTarget({ kind: alarmType, id });
+          resetToMainTabs();
+        }
+
+        if (stage === '4' && actionId === 'view-route' && id != null) {
+          // 화면이 켜진 채로 헤드업 배너로 뜬 경우의 "경로 보기" 버튼 — 잠금화면 자동실행
+          // 경로는 이 JS 레이어를 전혀 거치지 않고 DepartureAlarmActivity.kt가 네이티브로
+          // 직접 처리한다.
+          dlog('FOREGROUND', `[알람] 2차 경로보기 버튼 — ${alarmType}:${id} → 카드 화면 이동`);
+          DepartureAlarmNative.stopAlarmSound();
+          if (notifId) notifee.cancelNotification(notifId);
+          const key = alarmType === 'group' ? `a_${appointmentId}` : `j_${journeyId}`;
+          await cancelStagedAlarms(key, true);
+          await setPendingCandidatesTarget({ kind: alarmType, id });
+          resetToMainTabs();
+        }
+
+        if (stage === '4' && actionId === 'close') {
+          dlog('FOREGROUND', `[알람] 2차 닫기 버튼 — ${alarmType}:${id}`);
+          DepartureAlarmNative.stopAlarmSound();
+          if (notifId) notifee.cancelNotification(notifId);
+          const key = alarmType === 'group' ? `a_${appointmentId}` : `j_${journeyId}`;
+          await cancelStagedAlarms(key, true);
+          // BackHandler.exitApp()으로 프로세스 전체를 죽이던 로직을 없앴다 — 이게 같은
+          // 프로세스에서 도는 백그라운드 GPS 추적 서비스까지 함께 죽일 위험이 있었고,
+          // 프로세스가 재시작될 때마다 세션당-1회 강제 재등록 플래그(forcedReregistrationKeys)가
+          // 초기화되어 "닫기를 눌러도 몇 초 뒤 2차가 다시 뜨는" 버그의 실제 원인이었다
+          // (2026-09-21 실기기 로그로 확인). notifee의 actions 버튼은 launchActivity 유무와
+          // 무관하게 항상 MainActivity를 태스크에 올리므로(이 세션에서 이미 확인된 사실)
+          // MainActivity가 열리는 것 자체는 막을 수 없지만, 풀스크린의 [닫기]도 단순히
+          // finish()일 뿐 프로세스를 죽이지 않으므로 여기서도 동일하게 아무 것도 안 하는
+          // 쪽이 맞다 — pending target을 안 남겼으니 카드 화면으로 넘어가지 않고 마지막
+          // 화면(또는 잠금화면) 그대로 유지된다.
+        }
       }
     };
 
-    const notifSub = notifee.onForegroundEvent(({ type, detail }) => {
-      if (type === EventType.ACTION_PRESS) {
-        handleNotificationActionPress(detail.pressAction?.id, detail.notification?.id, detail.notification?.data);
+    const notifSub = notifee.onForegroundEvent(async ({ type, detail }) => {
+      // 진단용(2026-09-21) — 필터링 전에 원본 이벤트 타입을 전부 남긴다. 2차 풀스크린이
+      // 잠금화면에서 자동 실행될 때 이 리스너가 아예 안 타는지, 아니면 PRESS/ACTION_PRESS가
+      // 아닌 다른 EventType으로 오는지 확인하기 위함. 원인 파악 후 정리할 것.
+      dlog('FOREGROUND', `[알람] onForegroundEvent 수신 — type:${type} pressActionId:${detail.pressAction?.id} notifId:${detail.notification?.id}`);
+      // 2차 알림이 실제로 발송된 순간 — notifee 알림 자체는 건드리지 않고 소리 재생
+      // 서비스만 시작한다(notifications.ts의 onBackgroundEvent DELIVERED 처리와 동일한
+      // 이유, 그쪽 주석 참고). 헤드리스와 포그라운드 양쪽 다 등록해두는 이유는, notifee가
+      // 앱 상태에 따라 어느 한쪽으로만 이벤트를 보내기 때문이다.
+      if (type === EventType.DELIVERED && detail.notification?.data?.stage === '4') {
+        const mode = await getDepartureSoundMode(4);
+        DepartureAlarmNative.startAlarmSound(mode);
+      }
+      // 스와이프/"지우기"로 알림이 사라져도 [닫기]와 동일하게 소리를 멈춘다(사용자 요청,
+      // 2026-09-21) — notifications.ts의 onBackgroundEvent DISMISSED 처리와 동일한 이유.
+      // data.stage가 dismiss 이벤트에서 유실되는 경우를 대비해 channelId도 함께 확인.
+      {
+        const channelId = detail.notification?.android?.channelId;
+        const isStage4Notification = detail.notification?.data?.stage === '4' || (channelId?.startsWith('gonow-alarm-second-') ?? false);
+        if (type === EventType.DISMISSED && isStage4Notification) {
+          dlog('FOREGROUND', `[알람] 2차 알림 DISMISSED(포그라운드) — channelId:${channelId} data:${JSON.stringify(detail.notification?.data)}`);
+          DepartureAlarmNative.stopAlarmSound();
+          const data = detail.notification?.data;
+          const journeyId = data?.journeyId ? Number(data.journeyId) : undefined;
+          const appointmentId = data?.appointmentId ? Number(data.appointmentId) : undefined;
+          const key = appointmentId != null ? `a_${appointmentId}` : `j_${journeyId}`;
+          await cancelStagedAlarms(key, true);
+        }
+      }
+      if (type === EventType.ACTION_PRESS || type === EventType.PRESS) {
+        await handleNotificationActionPress(detail.pressAction?.id, detail.notification?.id, detail.notification?.data);
       }
     });
 
@@ -557,9 +622,12 @@ export default function RootLayout() {
     // 실제 처리(/arrive 호출, FGS 정리 등)가 통째로 누락되는 버그가 생긴다
     // (2026-08-17 실기기로 확인 — dlog에 "도착확인 YES버튼" 로그 자체가 안 남는 것으로 발견).
     const initial = await notifee.getInitialNotification();
+    // 진단용(2026-09-21) — initial이 null인 경우도 남겨서, 잠금화면 자동실행이 애초에
+    // getInitialNotification()에 안 잡히는 케이스인지 확인. 원인 파악 후 정리할 것.
+    dlog('FOREGROUND', `[알람] getInitialNotification() 결과 — ${initial ? `actionId:${initial.pressAction?.id} data:${JSON.stringify(initial.notification?.data)}` : 'null(콜드부팅 원인 알림 없음)'}`);
     if (initial) {
       dlog('FOREGROUND', `[알람] 콜드부팅 유발 알림 액션 처리 — actionId:${initial.pressAction?.id}`);
-      handleNotificationActionPress(initial.pressAction?.id, initial.notification?.id, initial.notification?.data);
+      await handleNotificationActionPress(initial.pressAction?.id, initial.notification?.id, initial.notification?.data);
     }
 
       cleanup = () => {
@@ -586,10 +654,24 @@ export default function RootLayout() {
   // 동일 딥링크 처리와 이유가 같아 그쪽에 모아뒀다.
   useEffect(() => {
     const handleUrl = (url: string | null) => {
-      const code = url ? extractInviteCodeFromUrl(url) : null;
-      if (!code) return;
-      dlog('FOREGROUND', `[inviteDeepLink] 초대코드 감지: ${code}`);
-      setPendingInviteCode(code).finally(resetToMainTabs);
+      if (!url) return;
+
+      const code = extractInviteCodeFromUrl(url);
+      if (code) {
+        dlog('FOREGROUND', `[inviteDeepLink] 초대코드 감지: ${code}`);
+        setPendingInviteCode(code).finally(resetToMainTabs);
+        return;
+      }
+
+      // 2차 출발 알람 전용 네이티브 화면(DepartureAlarmActivity.kt)의 "경로 보기" 버튼이
+      // 보내는 딥링크 — RN을 전혀 거치지 않고 있다가 이 딥링크로만 넘어온다.
+      const match = url.match(/^gonow:\/\/departure-alarm\?kind=([^&]+)&id=(\d+)/);
+      if (match) {
+        const kind = match[1] as AlarmCardType;
+        const id = Number(match[2]);
+        dlog('FOREGROUND', `[알람] 2차 네이티브 화면 딥링크 — kind:${kind} id:${id} → 카드 화면 이동`);
+        setPendingCandidatesTarget({ kind, id }).finally(resetToMainTabs);
+      }
     };
 
     Linking.getInitialURL().then(handleUrl).catch(() => {});

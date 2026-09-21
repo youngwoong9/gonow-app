@@ -3,7 +3,7 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 import { TOKEN_KEY } from '@/src/store/authStore';
-import { sendDebugNotification, cancelStagedAlarms } from '@/src/utils/notifications';
+import { sendDebugNotification, cancelStagedAlarms, syncStagedAlarms, AlarmType } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
 import {
   SESSION_READY_KEY,
@@ -341,10 +341,33 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
         : await patchLocation(`/api/appointments/${appointmentId}/participants/location`, token, coords.latitude, coords.longitude);
 
       const status = journeyId != null ? response?.data?.journey_status : response?.data?.participant_status;
+      const departureAlarmTime = response?.data?.departure_alarm_time;
       const elapsed = Date.now() - t0;
       const appStateLabel = AppState.currentState === 'active' ? '포그라운드' : '백그라운드';
       dlog('DEPARTING', `key:${key} kind:${kind} +${elapsed}ms /location 응답 status:${status} (${appStateLabel}, 좌표출처:${coordSource})`);
       await sendDebugNotification(`${kind === 'anchor' ? '출발지 EXIT[->MOVING]' : '목적지 ENTER[->ARRIVED]'} (${appStateLabel})`, `+${elapsed}ms key:${key} status:${status} 좌표출처:${coordSource === 'cache' ? '캐시' : '신규GPS'}`);
+
+      // readyGeofenceTask.ts와 동일한 이유로 누락돼 있던 동기화 — MOVING 진입 전까지는
+      // departureAlarmTime이 계속 갱신될 수 있는데(CLAUDE.md "알람 수정 시 재계산 정책"
+      // 참고), 아래 "여전히 DEPARTING" 분기에서 이 값이 바뀌어도 로컬 2차 알람이 갱신되지
+      // 않고 있었다.
+      if (status === 'DEPARTING' && departureAlarmTime) {
+        const preparationTime = response?.data?.preparation_time;
+        const whichStation = response?.data?.which_station;
+        const destName = response?.data?.dest_name;
+        const alarmType: AlarmType = journeyId != null
+          ? (response?.data?.journey_type === 'LAST_TRANSIT' ? 'lastTransit' : 'personal')
+          : 'group';
+        const navRawForSync = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY);
+        const navForSync = navRawForSync ? JSON.parse(navRawForSync)[key] : undefined;
+        dlog('DEPARTING', `key:${key} 여전히 DEPARTING — 단계별 알람 동기화`);
+        await syncStagedAlarms(
+          key, alarmType, destName ?? navForSync?.destination,
+          journeyId, appointmentId,
+          preparationTime ?? 0, whichStation, departureAlarmTime,
+          navForSync?.destLat, navForSync?.destLng, navForSync?.transportMode, navForSync?.isLastMode,
+        );
+      }
 
       await exitDepartingGeofenceMode(key);
 

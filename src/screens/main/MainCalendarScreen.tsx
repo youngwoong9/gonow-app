@@ -9,6 +9,7 @@ import { targetTimeToAmpmHourMinute } from '@/src/api/journeys';
 import { isLastModeCrossingMidnight } from '@/src/utils/alarmTimeDisplay';
 import { AlarmCardType, ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { consumePendingInviteCode, useInviteCodeVersion } from '@/src/utils/inviteDeepLink';
+import { consumePendingCandidatesTarget, usePendingCandidatesVersion } from '@/src/utils/pendingCandidatesDeepLink';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useDoubleBackToExit } from '@/src/hooks/useDoubleBackToExit';
 import { Feather, Ionicons } from '@expo/vector-icons';
@@ -550,6 +551,25 @@ export default function MainCalendarScreen() {
   // 카운터를 구독해서 포커스 여부와 무관하게 즉시 확인한다.
   const inviteCodeVersion = useInviteCodeVersion();
   useEffect(() => { checkPendingInvite(); }, [inviteCodeVersion, checkPendingInvite]);
+
+  // 출발 알람(1차/2차) 알림 탭으로 들어온 경우 — 초대링크와 동일한 이유로 AsyncStorage에
+  // 잠깐 보관된 값을 소비한다. dailyAlarmAutoEdit이 이미 "카드 화면 바로 열기" 용도로
+  // 쓰이고 있어(위 "다가오는 일정" 카드 탭과 동일 메커니즘, DailyAlarmScreen.tsx의
+  // autoEditKind 처리 참고) 새 상태를 만들지 않고 그대로 재사용한다. 출발 알람은 항상
+  // 오늘 날짜 기준이라 todayStr 고정.
+  const checkPendingCandidates = useCallback(() => {
+    consumePendingCandidatesTarget().then((target) => {
+      if (target) {
+        setDailyAlarmDate(todayStr);
+        setDailyAlarmAutoEdit({ kind: target.kind, id: target.id });
+        setShowDailyAlarm(true);
+      }
+    });
+  }, [todayStr]);
+
+  useFocusEffect(useCallback(() => { checkPendingCandidates(); }, [checkPendingCandidates]));
+  const pendingCandidatesVersion = usePendingCandidatesVersion();
+  useEffect(() => { checkPendingCandidates(); }, [pendingCandidatesVersion, checkPendingCandidates]);
 
   // 하단바(개인/그룹/막차/설정) 버튼은 새 화면으로 이동하는 게 아니라 이 화면 위에 바텀시트를
   // 띄우는 것뿐이라 내비게이션 스택은 그대로다 — 그래서 시트가 열려있는 채로 뒤로가기를 누르면

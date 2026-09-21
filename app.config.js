@@ -104,7 +104,8 @@ module.exports = {
             "./assets/sounds/stage2.wav",
             "./assets/sounds/stage3.mp3",
             "./assets/sounds/stage4.mp3",
-            "./assets/sounds/arrived.wav"
+            "./assets/sounds/arrived.wav",
+            "./assets/sounds/alarm_first.wav"
           ],
           mode: "production"
         }

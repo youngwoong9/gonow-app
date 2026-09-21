@@ -1,0 +1,7 @@
+{
+  "name": "departure-alarm-native",
+  "version": "1.0.0",
+  "description": "Local Expo module — JS가 2차 출발 알람 정보를 SharedPreferences에 써두면, 완전히 분리된 네이티브 DepartureAlarmActivity가 RN을 거치지 않고 직접 읽어 잠금화면 위에 즉시 표시한다",
+  "main": "index.ts",
+  "types": "index.ts"
+}
