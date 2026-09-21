@@ -346,6 +346,11 @@ export function setLastCallTime(key: string, ms: number): Promise<void> {
 // src/api/client.ts와 동일한 오버라이드 — .env.local의 EXPO_PUBLIC_API_BASE_URL을 따름
 const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://gonow-api.uk';
 
+// 플라스크 콜드캐시(외부 정부 API 첫 조회) 시 실측 최대 17~18초까지 걸리는 걸 확인했다
+// (2026-09-21) — 10초로는 정상 처리 중인 요청도 타임아웃으로 끊어서 재시도가 같은 계산을
+// 중복 요청하게 만들었다. 관측된 최악값보다 여유 있게 25초로 둔다.
+const PATCH_LOCATION_TIMEOUT_MS = 25000;
+
 // nearDestGeofenceTask.ts도 이 헬퍼를 그대로 재사용(EXIT 처리 시 /location 호출)
 // 2026-08-13: 백그라운드에서 오랜만에(지오펜스 EXIT처럼 드물게) 호출할 때, 커넥션 풀에 있던
 // 연결이 죽어있어 응답이 무기한(실측 25~33초) 안 오는 현상이 확인됨 — 타임아웃을 걸고, 타임아웃/
@@ -392,7 +397,7 @@ export async function patchLocation(path: string, token: string, lat: number, ln
   // "재시도가 실제로 발동했는지"가 궁금한 포인트라 실패→재시도 전환/재시도 결과만 알림으로 띄운다.
   const t0 = Date.now();
   try {
-    const result = await patchLocationOnce(path, token, lat, lng, 10000);
+    const result = await patchLocationOnce(path, token, lat, lng, PATCH_LOCATION_TIMEOUT_MS);
     dlog('POLLING', `[patchLocation] +${Date.now() - t0}ms 1차 성공`);
     return result;
   } catch (e: any) {
@@ -402,7 +407,7 @@ export async function patchLocation(path: string, token: string, lat: number, ln
     dlog('POLLING', `[patchLocation] +${firstElapsed}ms 1차 실패(${failMsg}) — 새 연결로 재시도`);
     sendDebugNotification('patchLocation 1차 실패 → 재시도', `+${firstElapsed}ms ${failMsg}`).catch(() => {});
     try {
-      const result = await patchLocationOnce(path, token, lat, lng, 10000);
+      const result = await patchLocationOnce(path, token, lat, lng, PATCH_LOCATION_TIMEOUT_MS);
       const elapsed = Date.now() - t0;
       dlog('POLLING', `[patchLocation] +${elapsed}ms 재시도 성공`);
       sendDebugNotification('patchLocation 재시도 성공', `+${elapsed}ms`).catch(() => {});
