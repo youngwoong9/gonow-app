@@ -2,7 +2,7 @@ import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { createJourneysApi, type RouteCandidate, type RouteSegment } from '@/src/api/journeys';
 import { createAppointmentsApi } from '@/src/api/appointments';
-import { type PriorityType } from '@/src/api/members';
+import { type TransitPriorityType } from '@/src/api/members';
 import { alarmService } from '@/src/services/alarmService';
 import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate, subscribeSecondAlarmDelivered } from '@/src/services/alarmEvents';
 import { getSubwayLineColor, getBusTypeColor, getBusTypeLabel, formatSubwayLineName } from '@/src/utils/subwayLineColors';
@@ -14,13 +14,14 @@ import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } fr
 const journeysApi = createJourneysApi();
 const appointmentsApi = createAppointmentsApi();
 
-// 정렬 옵션 — GoNow PriorityType 3종과 1:1 대응(네이버 지도의 "최적경로순"/"빠른도착순"은
-// 도입 안 함, 2026-09-10). 플라스크 candidate_sort_key()(transit_route.py)와 동일한 5단계
-// 결정론적 비교를 프론트에서 그대로 재현한다 — 선택한 축이 1순위, 나머지 두 축은 기본 순서
-// (시간→환승→도보) 유지, 4순위 첫 역/정류장까지 도보시간, 5순위 route_id(물리적 경로 고유
-// 식별자). 정렬에 필요한 값이
-// 이미 candidate JSON에 다 있어서 서버 재호출 없이 클라이언트에서 바로 재정렬한다.
-const SORT_OPTIONS: { key: PriorityType; label: string }[] = [
+// 정렬 옵션 — GoNow TransitPriorityType 3종과 1:1 대응(대중교통 전용, 네이버 지도의
+// "최적경로순"/"빠른도착순"은 도입 안 함, 2026-09-10). 자가용은 옵션이 3개 고정 카드라
+// 정렬 개념 자체가 없다(RouteCandidatesView 본문의 isDriving 분기 참고, 2026-09-23).
+// 플라스크 candidate_sort_key()(transit_route.py)와 동일한 5단계 결정론적 비교를
+// 프론트에서 그대로 재현한다 — 선택한 축이 1순위, 나머지 두 축은 기본 순서(시간→환승→도보)
+// 유지, 4순위 첫 역/정류장까지 도보시간, 5순위 route_id(물리적 경로 고유 식별자). 정렬에
+// 필요한 값이 이미 candidate JSON에 다 있어서 서버 재호출 없이 클라이언트에서 바로 재정렬한다.
+const SORT_OPTIONS: { key: TransitPriorityType; label: string }[] = [
   { key: 'MIN_TIME', label: '최단시간순' },
   { key: 'MIN_TRANSFER', label: '최소환승순' },
   { key: 'MIN_WALK', label: '최소도보순' },
@@ -30,7 +31,7 @@ const SORT_OPTIONS: { key: PriorityType; label: string }[] = [
 // keyof RouteCandidate 전체가 아니라 숫자 필드로만 타입을 좁혀서, 문자열 필드를 실수로
 // 넣으면 컴파일 타임에 막히게 한다(런타임 NaN 비교로 새는 걸 방지, 2026-09-10).
 type NumericCandidateField = 'duration_sec' | 'transfer_count' | 'total_walk_time';
-const SORT_METRIC_ORDER: Record<PriorityType, NumericCandidateField[]> = {
+const SORT_METRIC_ORDER: Record<TransitPriorityType, NumericCandidateField[]> = {
   MIN_TIME: ['duration_sec', 'transfer_count', 'total_walk_time'],
   MIN_TRANSFER: ['transfer_count', 'duration_sec', 'total_walk_time'],
   MIN_WALK: ['total_walk_time', 'duration_sec', 'transfer_count'],
@@ -76,6 +77,18 @@ function formatArrivalClock(isoString: string): string {
   return `${prefix}${formatColonClock(isoString)} 도착`;
 }
 
+// 자가용은 arrival_time이 항상 목표시각 그대로라(leave_by_at을 그 시각에서 역산하므로)
+// "도착" 표시가 정보 가치가 없다 — 네이버/카카오맵도 자가용 모드에선 도착 예정 대신
+// 거리를 보여준다. 소수점 1자리, km 미만은 반올림(예: 850m → "1km"는 부자연스러우니
+// 1km 미만은 그대로 소수점 표기).
+function formatDistanceKm(meters: number): string {
+  return `${(meters / 1000).toFixed(1)}km`;
+}
+
+function formatWon(amount: number): string {
+  return `${amount.toLocaleString('ko-KR')}원`;
+}
+
 function formatBoardingClock24(isoString: string): string {
   const d = new Date(isoString);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -85,13 +98,17 @@ const PRIORITY_LABELS: Record<string, string> = {
   MIN_TIME: '최단시간',
   MIN_TRANSFER: '최소환승',
   MIN_WALK: '최소도보',
+  RECOMMEND: '추천',
+  MIN_TOLL: '무료우선',
 };
 
 // 구간 하나의 막대 색 — SUBWAY는 노선 공식색, BUS는 유형별 색(간선/지선/마을 등, 2026-09-09 —
-// 노선번호엔 공식색이 없어서 ODsay lane.type으로 매김), 도보 계열(WALK/TRANSFER_WALK)은 중립 회색.
+// 노선번호엔 공식색이 없어서 ODsay lane.type으로 매김), DRIVING은 고정 색(2026-09-22 — 자가용은
+// 노선 개념이 없어 항상 구간 1개뿐이라 매핑표가 필요 없음), 도보 계열(WALK/TRANSFER_WALK)은 중립 회색.
 function segmentColor(seg: RouteSegment): string {
   if (seg.type === 'SUBWAY') return getSubwayLineColor(seg.line_name);
   if (seg.type === 'BUS') return getBusTypeColor(seg.bus_type);
+  if (seg.type === 'DRIVING') return '#5E5CE6';
   return '#D1D1D6';
 }
 
@@ -132,7 +149,7 @@ function SegmentTexture({ type, width }: { type: RouteSegment['type']; width: nu
 // 구간 하나 — 실측 폭(onLayout)을 알아야 점선 개수를 정할 수 있어 세그먼트별로 상태를 갖는다.
 function SegmentBarItem({ seg }: { seg: RouteSegment }) {
   const [width, setWidth] = useState(0);
-  const isRide = seg.type === 'SUBWAY' || seg.type === 'BUS';
+  const isRide = seg.type === 'SUBWAY' || seg.type === 'BUS' || seg.type === 'DRIVING';
   const bg = segmentColor(seg);
   const textColor = isRide ? '#FFFFFF' : '#5A5A5F';
   const isZero = seg.duration_min <= 0;
@@ -236,10 +253,12 @@ function BusLineRows({ segment, showInterval }: { segment: RouteSegment; showInt
 // 승차/환승/하차 타임라인 — SUBWAY/BUS 구간(2026-09-09, BUS 확장)의 start_name/end_name을
 // 이어붙여서 만든다. 구버전 캐시라 이 필드가 없는 경우(하나라도 비어있으면) "undefined"를
 // 보여주는 대신 그냥 숨긴다.
-function RouteSummary({ segments, boardingTime }: { segments: RouteSegment[]; boardingTime: string }) {
+function RouteSummary({ segments, boardingTime }: { segments: RouteSegment[]; boardingTime: string | null }) {
   const rideSegments = useMemo(() => segments.filter((s) => s.type === 'SUBWAY' || s.type === 'BUS'), [segments]);
   const hasFullInfo = rideSegments.length > 0 && rideSegments.every((s) => s.start_name && s.end_name);
   if (!hasFullInfo) return null;
+  // rideSegments가 SUBWAY/BUS로 확정된 이상 boardingTime도 항상 값이 있다 — null인 경우는
+  // DRIVING뿐인데 DRIVING은 rideSegments가 항상 비어있어 위에서 이미 return됨.
 
   const first = rideSegments[0];
   const last = rideSegments[rideSegments.length - 1];
@@ -259,7 +278,7 @@ function RouteSummary({ segments, boardingTime }: { segments: RouteSegment[]; bo
       </View>
       {directionLabel && (
         <Text style={styles.routeSummaryDirection} numberOfLines={1}>
-          <Text style={styles.routeSummaryBoardingTime}>{formatBoardingClock24(boardingTime)} </Text>
+          <Text style={styles.routeSummaryBoardingTime}>{formatBoardingClock24(boardingTime!)} </Text>
           {directionLabel}
         </Text>
       )}
@@ -295,7 +314,7 @@ function isDeadlinePassed(candidate: RouteCandidate, nowTick: number): boolean {
 
 // SORT_METRIC_ORDER의 1~3순위를 먼저 비교하고, 동점이면 4순위(첫 역/정류장까지 도보시간)
 // → 5순위(route_id)로 내려간다 — 플라스크 candidate_sort_key()와 동일한 5단계.
-function compareCandidates(a: RouteCandidate, b: RouteCandidate, sortOption: PriorityType): number {
+function compareCandidates(a: RouteCandidate, b: RouteCandidate, sortOption: TransitPriorityType): number {
   for (const key of SORT_METRIC_ORDER[sortOption]) {
     const diff = a[key] - b[key];
     if (diff !== 0) return diff;
@@ -325,7 +344,14 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: {
         <View style={styles.cardTopLeft}>
           <Text style={styles.durationText}>{formatDurationMin(candidate.duration_sec)}</Text>
           <Text style={styles.separator}>|</Text>
-          <Text style={styles.arrivalText}>{formatArrivalClock(candidate.arrival_time)}</Text>
+          {/* 자가용은 도착 예정 시각이 항상 목표시각과 같아 표시 의미가 없으므로 거리로
+              대체한다(2026-09-23). distance_meter가 없는 구버전 캐시는 방어적으로 대중교통과
+              동일하게 도착시각을 보여준다. */}
+          {candidate.transit_type === 'DRIVING' && candidate.distance_meter != null ? (
+            <Text style={styles.arrivalText}>{formatDistanceKm(candidate.distance_meter)}</Text>
+          ) : (
+            <Text style={styles.arrivalText}>{formatArrivalClock(candidate.arrival_time)}</Text>
+          )}
         </View>
         <View style={styles.badgeRow}>
           {priorityLabels.map((label) => (
@@ -359,9 +385,18 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: {
 
       <View style={styles.metaRow}>
         <Text style={styles.metaText}>
-          {candidate.transfer_count === 0 ? '환승 없음' : `환승 ${candidate.transfer_count}회`}
-          {' '}<Text style={styles.separator}>|</Text>{' '}
-          도보 {candidate.total_walk_time}분
+          {/* 자가용은 환승/도보 개념이 없어(2026-09-22) "환승 없음 | 도보 0분"처럼 어색한
+              문구 대신 택시비를 보여준다(2026-09-23 — TMap 응답에 연료비 필드는 없어서
+              택시비만 표시). taxi_fare가 없는 구버전 캐시는 방어적으로 이동수단만 표기. */}
+          {candidate.transit_type === 'DRIVING' ? (
+            candidate.taxi_fare != null ? `택시비 약 ${formatWon(candidate.taxi_fare)}` : '자동차로 이동'
+          ) : (
+            <>
+              {candidate.transfer_count === 0 ? '환승 없음' : `환승 ${candidate.transfer_count}회`}
+              {' '}<Text style={styles.separator}>|</Text>{' '}
+              도보 {candidate.total_walk_time}분
+            </>
+          )}
         </Text>
         {selecting ? (
           <ActivityIndicator size="small" color="#0A84FF" />
@@ -474,8 +509,8 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   // 저장 시 갱신됨, 2026-09-11)에서 동기적으로 읽어오므로 네트워크 응답을 기다릴 필요가
   // 없다 — 매번 getMyProfile()을 호출해서 응답 오기 전엔 틀린 기본값으로 먼저 그렸다가
   // 실제 값으로 다시 정렬되는 깜빡임이 있었는데, 그 원인 자체(매번 새로 조회)를 없앴다.
-  const storedPriorityType = useMemberSettingStore((s) => s.priorityType);
-  const [sortOption, setSortOption] = useState<PriorityType>(storedPriorityType ?? 'MIN_TIME');
+  const storedPriorityType = useMemberSettingStore((s) => s.transitPriorityType);
+  const [sortOption, setSortOption] = useState<TransitPriorityType>(storedPriorityType ?? 'MIN_TIME');
   // 유저가 직접 정렬 칩을 탭한 뒤에는 저장소 값이 뒤늦게 바뀌어도(예: 이 화면이 열려있는
   // 동안 드물게 refresh가 뒤늦게 도착) 그 선택을 덮어쓰면 안 된다(2026-09-10 발견).
   const userPickedSortRef = React.useRef(false);
@@ -500,12 +535,22 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   const busCount = data?.candidates.filter((c) => c.transit_type === 'BUS').length ?? 0;
   const subwayCount = data?.candidates.filter((c) => c.transit_type === 'SUBWAY').length ?? 0;
   const mixedCount = data?.candidates.filter((c) => c.transit_type === 'MIXED').length ?? 0;
+  // 자가용은 대중교통용 탭(버스/지하철/버스+지하철)과 정렬 칩이 의미가 없다 — 자가용 후보는
+  // RECOMMEND/MIN_TIME/MIN_TOLL 탐색 전략 나열이라(2026-09-23, 이전엔 1개였음. 같은 날 추가된
+  // 병합 로직 때문에 소요시간/거리/통행료가 전부 같은 옵션끼리는 한 카드로 합쳐져 실제로는
+  // 1~3장 사이를 오간다) "정렬"할 풀이 아니고, 탭을 누르면 후보가 0개로 필터링돼 "경로
+  // 후보가 없어요"로 보이는 혼란을 막기 위해 아예 숨긴다.
+  const isDriving = !!data && data.candidates.length > 0 && data.candidates[0].transit_type === 'DRIVING';
   // 원래 인덱스를 유지해야 selectingIndex 스피너/현재 알림 판정이 필터링·정렬 후에도
-  // 어긋나지 않는다.
-  const visibleCandidates = (data?.candidates ?? [])
-    .map((candidate, index) => ({ candidate, index }))
-    .filter(({ candidate }) => activeTab === 'ALL' || candidate.transit_type === activeTab)
-    .sort((a, b) => compareCandidates(a.candidate, b.candidate, sortOption));
+  // 어긋나지 않는다. 자가용은 탭 필터도, sortOption 정렬도 건너뛴다 — 플라스크가 이미
+  // RECOMMEND/MIN_TIME/MIN_TOLL 고정 순서로 보내주는데, compareCandidates는 대중교통
+  // 축(환승/도보 등) 기준이라 그대로 적용하면 이 순서가 매 폴링마다 흐트러질 수 있다.
+  const visibleCandidates = isDriving
+    ? (data?.candidates ?? []).map((candidate, index) => ({ candidate, index }))
+    : (data?.candidates ?? [])
+        .map((candidate, index) => ({ candidate, index }))
+        .filter(({ candidate }) => activeTab === 'ALL' || candidate.transit_type === activeTab)
+        .sort((a, b) => compareCandidates(a.candidate, b.candidate, sortOption));
 
   // 카드 탭 → 이번 대표(departure_alarm_time)만 교체. candidate엔 이미 확정된
   // departure_alarm_time/which_station이 다 있으므로, 플라스크를 다시 부를 필요 없이 그
@@ -553,53 +598,56 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
 
       {!data || data.candidates.length === 0 ? (
         <View style={styles.emptyContainer}>
-          {/* WALK_ONLY(700m 이내 도보 확정)/NO_ROUTE(대중교통 없음 확정)/DRIVING(자가용
-              모드)/null(아직 계산 전)을 구분해서 안내 — 뭉뚱그리면 "알람이 안 잡힌 건가" 하는
-              불필요한 불안을 준다. */}
+          {/* WALK_ONLY(700m 이내 도보 확정)/NO_ROUTE(대중교통 없음 확정)/null(아직 계산 전)을
+              구분해서 안내 — 뭉뚱그리면 "알람이 안 잡힌 건가" 하는 불필요한 불안을 준다.
+              DRIVING은 2026-09-22부터 자가용도 후보 카드를 1개 받으므로 여기 안 옴(candidates
+              가 비어있지 않아 이 분기 자체에 안 들어옴) — 아직 계산 전인 경우만 폴백 문구로 처리. */}
           <Text style={[styles.emptyText, data?.noCandidatesReason === 'NO_ROUTE' && styles.emptyTextWarning]}>
             {data?.noCandidatesReason === 'WALK_ONLY'
               ? '가까운 거리라 지하철 대신 도보로 안내하고 있어요.\n출발 알람은 평소처럼 정상 작동해요.'
               : data?.noCandidatesReason === 'NO_ROUTE'
               ? '제시간에 도착할 수 있는 대중교통 경로가 없어요.\n택시 등 다른 이동 수단을 확인해 주세요.'
-              : data?.noCandidatesReason === 'DRIVING'
-              ? '자가용 모드라 경로 후보가 없어요.\n출발 알람은 평소처럼 정상 작동해요.'
               : '아직 계산된 경로 후보가 없어요.\n위치 정보를 받으면 표시됩니다.'}
           </Text>
         </View>
       ) : (
         <>
-          <View style={styles.tabsRow}>
-            {([
-              { key: 'ALL' as const, label: '전체', count: data.candidates.length },
-              { key: 'BUS' as const, label: '버스', count: busCount },
-              { key: 'SUBWAY' as const, label: '지하철', count: subwayCount },
-              { key: 'MIXED' as const, label: '버스+지하철', count: mixedCount },
-            ]).map((tab) => (
-              <TouchableOpacity
-                key={tab.key}
-                style={[styles.tabItem, activeTab === tab.key && styles.tabItemActive]}
-                onPress={() => setActiveTab(tab.key)}
-              >
-                <Text style={[styles.tabText, activeTab === tab.key && styles.tabTextActive]}>
-                  {tab.label} {tab.count}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+          {!isDriving && (
+            <>
+              <View style={styles.tabsRow}>
+                {([
+                  { key: 'ALL' as const, label: '전체', count: data.candidates.length },
+                  { key: 'BUS' as const, label: '버스', count: busCount },
+                  { key: 'SUBWAY' as const, label: '지하철', count: subwayCount },
+                  { key: 'MIXED' as const, label: '버스+지하철', count: mixedCount },
+                ]).map((tab) => (
+                  <TouchableOpacity
+                    key={tab.key}
+                    style={[styles.tabItem, activeTab === tab.key && styles.tabItemActive]}
+                    onPress={() => setActiveTab(tab.key)}
+                  >
+                    <Text style={[styles.tabText, activeTab === tab.key && styles.tabTextActive]}>
+                      {tab.label} {tab.count}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
 
-          <View style={styles.sortRow}>
-            {SORT_OPTIONS.map((opt) => (
-              <TouchableOpacity
-                key={opt.key}
-                style={[styles.sortChip, sortOption === opt.key && styles.sortChipActive]}
-                onPress={() => { userPickedSortRef.current = true; setSortOption(opt.key); }}
-              >
-                <Text style={[styles.sortChipText, sortOption === opt.key && styles.sortChipTextActive]}>
-                  {opt.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+              <View style={styles.sortRow}>
+                {SORT_OPTIONS.map((opt) => (
+                  <TouchableOpacity
+                    key={opt.key}
+                    style={[styles.sortChip, sortOption === opt.key && styles.sortChipActive]}
+                    onPress={() => { userPickedSortRef.current = true; setSortOption(opt.key); }}
+                  >
+                    <Text style={[styles.sortChipText, sortOption === opt.key && styles.sortChipTextActive]}>
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </>
+          )}
 
           <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
             {visibleCandidates.length === 0 ? (

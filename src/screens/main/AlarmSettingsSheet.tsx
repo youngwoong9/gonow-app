@@ -1,4 +1,4 @@
-import { createMembersApi, PriorityType, TransitType } from '@/src/api/members';
+import { createMembersApi, TransitPriorityType, DrivingPriorityType, TransitType } from '@/src/api/members';
 import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { Feather } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
@@ -25,7 +25,8 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
   const bottomSheetRef = useRef<BottomSheet>(null);
   const snapPoints = useMemo(() => ['88%'], []);
 
-  const [priorityType, setPriorityType] = useState<PriorityType>('MIN_TIME');
+  const [transitPriorityType, setTransitPriorityType] = useState<TransitPriorityType>('MIN_TIME');
+  const [drivingPriorityType, setDrivingPriorityType] = useState<DrivingPriorityType>('RECOMMEND');
   const [transitType, setTransitType] = useState<TransitType>('ALL');
   const [leaveTime, setLeaveTime] = useState(10);
   const [fetching, setFetching] = useState(true);
@@ -34,7 +35,8 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
   useEffect(() => {
     membersApi.getMyProfile()
       .then((res) => {
-        setPriorityType(res.data.priority_type);
+        setTransitPriorityType(res.data.transit_priority_type);
+        setDrivingPriorityType(res.data.driving_priority_type);
         setTransitType(res.data.transit_type);
         setLeaveTime(res.data.preparation_time);
       })
@@ -47,11 +49,12 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
     try {
       await membersApi.updateSetting({
         preparation_time: leaveTime,
-        priority_type: priorityType,
+        transit_priority_type: transitPriorityType,
+        driving_priority_type: drivingPriorityType,
         transit_type: transitType,
       });
       // 후보 알림 카드 화면 등이 서버 재조회 없이 바로 이 값을 읽으므로, 저장 성공 직후 캐시도 같이 갱신한다.
-      useMemberSettingStore.getState().setLocal(transitType, priorityType);
+      useMemberSettingStore.getState().setLocal(transitType, transitPriorityType, drivingPriorityType);
       onSave();
       onClose();
     } catch {
@@ -59,7 +62,7 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
     } finally {
       setSaving(false);
     }
-  }, [leaveTime, priorityType, transitType, onSave, onClose]);
+  }, [leaveTime, transitPriorityType, drivingPriorityType, transitType, onSave, onClose]);
 
   const handleSheetChange = useCallback((index: number) => {
     if (index === -1) onClose();
@@ -125,29 +128,6 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
               </View>
             </View>
 
-            {/* 경로 옵션 */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>경로 옵션</Text>
-              <View style={styles.sectionBox}>
-                {(['MIN_TIME', 'MIN_TRANSFER', 'MIN_WALK'] as PriorityType[]).map((type, i, arr) => (
-                  <View key={type}>
-                    <View style={styles.row}>
-                      <Text style={styles.rowLabel}>
-                        {type === 'MIN_TIME' ? '최단 시간' : type === 'MIN_TRANSFER' ? '최소 환승' : '최소 도보'}
-                      </Text>
-                      <Switch
-                        value={priorityType === type}
-                        onValueChange={() => setPriorityType(type)}
-                        trackColor={{ false: '#E0E0E0', true: '#30D158' }}
-                        thumbColor="#FFFFFF"
-                      />
-                    </View>
-                    {i < arr.length - 1 && <View style={styles.separator} />}
-                  </View>
-                ))}
-              </View>
-            </View>
-
             {/* 선호 대중교통 */}
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>선호 대중교통</Text>
@@ -161,6 +141,55 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
                       <Switch
                         value={transitType === type}
                         onValueChange={() => setTransitType(type)}
+                        trackColor={{ false: '#E0E0E0', true: '#30D158' }}
+                        thumbColor="#FFFFFF"
+                      />
+                    </View>
+                    {i < arr.length - 1 && <View style={styles.separator} />}
+                  </View>
+                ))}
+              </View>
+            </View>
+
+            {/* 대중교통 경로 옵션 */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>대중교통 경로 옵션</Text>
+              <View style={styles.sectionBox}>
+                {(['MIN_TIME', 'MIN_TRANSFER', 'MIN_WALK'] as TransitPriorityType[]).map((type, i, arr) => (
+                  <View key={type}>
+                    <View style={styles.row}>
+                      <Text style={styles.rowLabel}>
+                        {type === 'MIN_TIME' ? '최단 시간' : type === 'MIN_TRANSFER' ? '최소 환승' : '최소 도보'}
+                      </Text>
+                      <Switch
+                        value={transitPriorityType === type}
+                        onValueChange={() => setTransitPriorityType(type)}
+                        trackColor={{ false: '#E0E0E0', true: '#30D158' }}
+                        thumbColor="#FFFFFF"
+                      />
+                    </View>
+                    {i < arr.length - 1 && <View style={styles.separator} />}
+                  </View>
+                ))}
+              </View>
+            </View>
+
+            {/* 자가용 경로 옵션(2026-09-23 도입) — TMap searchOption 매핑은 플라스크
+                tmap_route.py 참고. 대중교통과 달리 "무엇을 최소화할지"가 아니라 "추천"이라는
+                자체 균형 알고리즘이 하나 더 있어(실측상 최단시간과 거의 겹침, 무료우선만 확실히
+                다른 트레이드오프) 세 옵션 모두 유지한다. */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>자가용 경로 옵션</Text>
+              <View style={styles.sectionBox}>
+                {(['RECOMMEND', 'MIN_TIME', 'MIN_TOLL'] as DrivingPriorityType[]).map((type, i, arr) => (
+                  <View key={type}>
+                    <View style={styles.row}>
+                      <Text style={styles.rowLabel}>
+                        {type === 'RECOMMEND' ? '추천' : type === 'MIN_TIME' ? '최단 시간' : '무료 우선'}
+                      </Text>
+                      <Switch
+                        value={drivingPriorityType === type}
+                        onValueChange={() => setDrivingPriorityType(type)}
                         trackColor={{ false: '#E0E0E0', true: '#30D158' }}
                         thumbColor="#FFFFFF"
                       />

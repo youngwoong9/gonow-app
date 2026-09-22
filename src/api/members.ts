@@ -9,12 +9,16 @@ export type UpdateHomePayload = {
   lng: string;
 };
 
-export type PriorityType = 'MIN_TIME' | 'MIN_TRANSFER' | 'MIN_WALK';
+export type TransitPriorityType = 'MIN_TIME' | 'MIN_TRANSFER' | 'MIN_WALK';
+// 자가용 경로 우선순위(2026-09-23 도입) — RECOMMEND(추천)/MIN_TIME(최소시간)/MIN_TOLL(무료우선).
+// TMap searchOption 매핑은 플라스크(tmap_route.py) 참고.
+export type DrivingPriorityType = 'RECOMMEND' | 'MIN_TIME' | 'MIN_TOLL';
 export type TransitType = 'ALL' | 'SUBWAY' | 'BUS';
 
 export type UpdateSettingPayload = {
   preparation_time: number;
-  priority_type: PriorityType;
+  transit_priority_type: TransitPriorityType;
+  driving_priority_type: DrivingPriorityType;
   transit_type: TransitType;
 };
 
@@ -35,7 +39,8 @@ export type MyProfile = {
   home_lat: number;
   home_lng: number;
   transit_type: TransitType;
-  priority_type: PriorityType;
+  transit_priority_type: TransitPriorityType;
+  driving_priority_type: DrivingPriorityType;
   preparation_time: number;
   arrival_expected_sound_mode: AlarmSoundMode;
   arrival_complete_sound_mode: AlarmSoundMode;

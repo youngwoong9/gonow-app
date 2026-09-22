@@ -48,7 +48,7 @@ export type JourneyResponse = {
 // 목적지까지 도보가 마지막 구간으로 이미 포함된 전체 여정 순서. line_name은 type이
 // SUBWAY/BUS일 때만 채워짐(BUS면 버스 번호).
 export type RouteSegment = {
-  type: 'WALK' | 'SUBWAY' | 'BUS' | 'TRANSFER_WALK';
+  type: 'WALK' | 'SUBWAY' | 'BUS' | 'TRANSFER_WALK' | 'DRIVING';
   line_name: string | null;
   duration_min: number;
   // 승차/환승/하차 이름 요약(2026-09-03, BUS 확장 2026-09-09) — SUBWAY/BUS 구간에서만 채워짐.
@@ -76,7 +76,9 @@ export type RouteCandidate = {
   // 별개 정보라 카드에 같이 보여준다. optional인 이유: 이 필드 추가 이전에 AsyncStorage에
   // 캐싱돼있던 구버전 후보 데이터엔 없을 수 있음(RouteCandidatesView의 방어 처리 참고).
   departure_deadline?: string;
-  boarding_time: string;
+  // 자가용(DRIVING) 후보는 항상 null — "나가는 순간"과 "운전 시작"이 같은 시점이라
+  // 대중교통처럼 별도 탑승 시각 개념이 없음(2026-09-22, TMap 전환과 함께 도입).
+  boarding_time: string | null;
   arrival_time: string;
   duration_sec: number;
   transfer_count: number;
@@ -88,12 +90,17 @@ export type RouteCandidate = {
   // 무관하다(2026-09-10, override 정책 폐기로 분리).
   priority_types?: string[];
   segments?: RouteSegment[];
-  // 이 후보의 이동수단(2026-09-08, SUBWAY+BUS 혼합 풀 도입 / 2026-09-10, MIXED 추가) —
-  // optional인 이유는 위 departure_deadline과 동일(이 필드 추가 이전 캐시엔 없을 수 있음).
-  transit_type?: 'SUBWAY' | 'BUS' | 'MIXED';
+  // 이 후보의 이동수단(2026-09-08, SUBWAY+BUS 혼합 풀 도입 / 2026-09-10, MIXED 추가 /
+  // 2026-09-22, DRIVING 추가) — optional인 이유는 위 departure_deadline과 동일(이 필드
+  // 추가 이전 캐시엔 없을 수 있음).
+  transit_type?: 'SUBWAY' | 'BUS' | 'MIXED' | 'DRIVING';
   // 플라스크가 뽑은 실제 대표 후보 표시(2026-09-10) — "현재 알림" 배지는 이 값을 그대로
   // 읽는다. optional인 이유는 위 필드들과 동일(이 필드 추가 이전 캐시엔 없을 수 있음).
   is_representative?: boolean;
+  // DRIVING 전용(2026-09-23) — arrival_time이 자가용에서는 항상 목표시각 그대로라(도착
+  // 예정 표시가 의미 없음) 카드에 대신 보여줄 값. 대중교통 후보에서는 항상 null/undefined.
+  distance_meter?: number | null;
+  taxi_fare?: number | null;
   // 물리적 경로 고유 식별자 — 수동 선택(pin)한 카드 판별용. optional인 이유는 위와 동일.
   route_id?: string;
 };
