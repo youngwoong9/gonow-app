@@ -72,6 +72,7 @@ module.exports = {
       "expo-router",
       "expo-secure-store",
       "./plugins/withNotifeeMavenRepo.js",
+      "./plugins/withNaverMapMavenRepo.js",
       [
         "expo-location",
         {
@@ -108,6 +109,14 @@ module.exports = {
             "./assets/sounds/alarm_first.wav"
           ],
           mode: "production"
+        }
+      ],
+      [
+        "@mj-studio/react-native-naver-map",
+        {
+          // 위치 권한은 이미 expo-location 플러그인 + android.permissions에서 다 잡고 있어서
+          // 여기서 또 추가하지 않는다(중복).
+          client_id: process.env.NAVER_MAP_CLIENT_ID
         }
       ]
     ],

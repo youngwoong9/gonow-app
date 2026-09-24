@@ -310,6 +310,20 @@ export default function AlarmTestScreen() {
           </TouchableOpacity>
         </View>
 
+        {/* 네이버맵 SDK 렌더링 테스트(2026-09-23) — NaverMapView가 실제로 타일을 그리는지,
+            client_id 인증이 정상 통과하는지 확인용. 경로선(MultiPathOverlay) 연동 전 단계. */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>네이버맵 SDK 테스트</Text>
+          <TouchableOpacity
+            style={[styles.scenarioBtn, { backgroundColor: '#03C75A' }]}
+            onPress={() => router.push('/naver-map-test' as any)}
+            activeOpacity={0.7}
+          >
+            <Feather name="map" size={20} color="#FFFFFF" />
+            <Text style={styles.scenarioBtnText}>지도 렌더링 테스트</Text>
+          </TouchableOpacity>
+        </View>
+
         {/* 기기 저장 디버그 로그 — adb 없이 앱 화면에서 바로 확인용(야외 실기기 테스트 대비) */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>디버그 로그 (기기 저장)</Text>
