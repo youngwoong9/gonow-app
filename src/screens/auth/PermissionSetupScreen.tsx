@@ -17,6 +17,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useAppNavigation } from '@/src/navigation';
 import {
   getBatteryOptimizationIgnored,
+  getFullScreenIntentGranted,
   getLocationAlwaysStatus,
   getLocationServicesEnabled,
   getUnusedAppRestrictionsDisabled,
@@ -24,6 +25,7 @@ import {
   LocationAlwaysStatus,
   openBatteryOptimizationSettings,
   openExactAlarmSettings,
+  openFullScreenIntentSettings,
   openLocationScanningSettings,
   openLocationServiceSettings,
   openUnusedAppRestrictionsSettings,
@@ -46,6 +48,7 @@ export default function PermissionSetupScreen() {
   const [requestingNotification, setRequestingNotification] = useState(false);
   const [alarmGranted, setAlarmGranted] = useState<boolean | 'checking'>('checking');
   const [batteryIgnored, setBatteryIgnored] = useState<boolean | 'checking'>('checking');
+  const [fullScreenIntentGranted, setFullScreenIntentGranted] = useState<boolean | 'checking'>('checking');
   const [locationServicesEnabled, setLocationServicesEnabled] = useState<boolean | 'checking'>('checking');
   const [unusedAppRestrictionsDisabled, setUnusedAppRestrictionsDisabled] = useState<boolean | 'checking'>('checking');
   const [wifiScanAvailable, setWifiScanAvailable] = useState<boolean | 'checking'>('checking');
@@ -70,6 +73,10 @@ export default function PermissionSetupScreen() {
     setBatteryIgnored(getBatteryOptimizationIgnored());
   }, []);
 
+  const refreshFullScreenIntentStatus = useCallback(() => {
+    setFullScreenIntentGranted(getFullScreenIntentGranted());
+  }, []);
+
   const refreshUnusedAppRestrictionsStatus = useCallback(() => {
     getUnusedAppRestrictionsDisabled().then(setUnusedAppRestrictionsDisabled);
   }, []);
@@ -84,6 +91,7 @@ export default function PermissionSetupScreen() {
     refreshNotificationStatus();
     refreshAlarmStatus();
     refreshBatteryStatus();
+    refreshFullScreenIntentStatus();
     refreshUnusedAppRestrictionsStatus();
     refreshWifiScanStatus();
     // 설정 화면 다녀온 뒤 앱으로 돌아오면 상태 다시 확인
@@ -94,6 +102,7 @@ export default function PermissionSetupScreen() {
         refreshNotificationStatus();
         refreshAlarmStatus();
         refreshBatteryStatus();
+        refreshFullScreenIntentStatus();
         refreshUnusedAppRestrictionsStatus();
         refreshWifiScanStatus();
       }
@@ -105,6 +114,7 @@ export default function PermissionSetupScreen() {
     refreshNotificationStatus,
     refreshAlarmStatus,
     refreshBatteryStatus,
+    refreshFullScreenIntentStatus,
     refreshUnusedAppRestrictionsStatus,
     refreshWifiScanStatus,
   ]);
@@ -184,6 +194,11 @@ export default function PermissionSetupScreen() {
   const batteryBadge =
     batteryIgnored === 'checking' ? '확인 중…'
     : batteryIgnored ? '✅ 완료'
+    : '❌ 꺼져있음';
+
+  const fullScreenIntentBadge =
+    fullScreenIntentGranted === 'checking' ? '확인 중…'
+    : fullScreenIntentGranted ? '✅ 완료'
     : '❌ 꺼져있음';
 
   const locationServicesBadge =
@@ -267,6 +282,20 @@ export default function PermissionSetupScreen() {
               <Text style={styles.statusText}>{batteryBadge}</Text>
               {batteryIgnored !== true && (
                 <TouchableOpacity style={styles.actionButton} onPress={openBatteryOptimizationSettings}>
+                  <Text style={styles.actionButtonText}>설정으로 이동</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>🚨 전체 화면 알림 <Text style={styles.recommendedLabel}>(권장)</Text></Text>
+              <Text style={styles.cardDesc}>
+                이 설정이 꺼져있으면 출발 마감이 임박했을 때 뜨는 2차 알림(잠금화면 위로
+                뜨는 큰 화면)이 소리만 나고 화면은 안 떠요. 목록에서 gonow를 찾아 켜주세요.
+              </Text>
+              <Text style={styles.statusText}>{fullScreenIntentBadge}</Text>
+              {fullScreenIntentGranted !== true && (
+                <TouchableOpacity style={styles.actionButton} onPress={openFullScreenIntentSettings}>
                   <Text style={styles.actionButtonText}>설정으로 이동</Text>
                 </TouchableOpacity>
               )}

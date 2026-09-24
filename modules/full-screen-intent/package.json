@@ -1,0 +1,7 @@
+{
+  "name": "full-screen-intent",
+  "version": "1.0.0",
+  "description": "Local Expo module — checks Android USE_FULL_SCREEN_INTENT permission status (NotificationManager.canUseFullScreenIntent(), Android 14+)",
+  "main": "index.ts",
+  "types": "index.ts"
+}

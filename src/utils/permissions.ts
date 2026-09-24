@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Alert, Linking, Platform } from 'react-native';
 
 import BatteryOptimizationModule from '@/modules/battery-optimization';
+import FullScreenIntentModule from '@/modules/full-screen-intent';
 import UnusedAppRestrictionsModule from '@/modules/unused-app-restrictions';
 import WifiScanStatusModule from '@/modules/wifi-scan-status';
 import { ROUTES } from '@/src/navigation/routes';
@@ -183,6 +184,35 @@ export function openUnusedAppRestrictionsSettings(): void {
   } catch {
     // 재빌드 전(네이티브 모듈 미연결) 등 예외 상황 — 무시
   }
+}
+
+// "전체 화면 알림" 허용 상태 확인 — Android 14(API 34)부터 USE_FULL_SCREEN_INTENT는
+// 매니페스트 선언만으로 자동 승인되지 않고, 사용자가 설정 화면에서 별도로 켜야 한다. 이게
+// 꺼져 있으면 2차(풀스크린) 알람이 소리는 정상으로 나지만 잠금화면 위로 뜨는 화면만 조용히
+// 무력화된다 — 에러 없이 실패해서 사용자가 원인을 알 방법이 없었다(실기기 로그+
+// `adb shell cmd appops get`으로 확인, 2026-09-24. 앱 재설치 시 이 권한이 초기화될 수 있음).
+// 로컬 네이티브 모듈(modules/full-screen-intent)이 NotificationManager.canUseFullScreenIntent()를
+// 감싸서 제공 — 배터리/사용하지 않는 앱 관리와 동일 패턴, 재빌드 필요.
+export function getFullScreenIntentGranted(): boolean {
+  if (Platform.OS !== 'android') return true;
+  try {
+    return FullScreenIntentModule.isGranted();
+  } catch {
+    // 재빌드 전(네이티브 모듈 미연결) 등 예외 상황 — 미확인 상태를 false로 취급
+    return false;
+  }
+}
+
+// "전체 화면 알림" 설정 화면(전체 앱 목록)으로 이동 — 배터리 최적화/정확한 알람과 동일한
+// 이유(앱 전용 딥링크는 패키지 URI를 Intent data로 넘겨야 하는데 RN Linking.sendIntent가
+// data 지정을 지원하지 않음, 전체 목록 대비 이득도 작음)로 전체 목록 화면만 열고 사용자가
+// gonow를 직접 찾게 한다.
+export function openFullScreenIntentSettings(): void {
+  if (Platform.OS !== 'android') return;
+  Linking.sendIntent('android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT').catch(() => {
+    // 일부 기기/OS 버전(Android 14 미만)에는 해당 화면이 없을 수 있음 — 앱 설정 화면으로라도 보냄
+    Linking.openSettings().catch(() => {});
+  });
 }
 
 // 특정 알림 채널의 시스템 설정 화면(소리/진동 변경)으로 바로 이동.
