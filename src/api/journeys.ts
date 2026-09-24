@@ -101,6 +101,9 @@ export type RouteCandidate = {
   // 예정 표시가 의미 없음) 카드에 대신 보여줄 값. 대중교통 후보에서는 항상 null/undefined.
   distance_meter?: number | null;
   taxi_fare?: number | null;
+  // 지도 화면(네이버맵 SDK) 경로선 렌더링용 — 현재는 DRIVING 후보에만 값이 있고
+  // 대중교통 후보에서는 null(지도 기능 1단계로 자가용부터 우선 적용).
+  coords?: { lat: number; lng: number }[] | null;
   // 물리적 경로 고유 식별자 — 수동 선택(pin)한 카드 판별용. optional인 이유는 위와 동일.
   route_id?: string;
 };

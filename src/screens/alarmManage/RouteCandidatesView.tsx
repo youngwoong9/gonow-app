@@ -8,8 +8,28 @@ import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate, subscribeSecondA
 import { getSubwayLineColor, getBusTypeColor, getBusTypeLabel, formatSubwayLineName } from '@/src/utils/subwayLineColors';
 import { Feather } from '@expo/vector-icons';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  NaverMapMarkerOverlay,
+  NaverMapPathOverlay,
+  NaverMapView,
+  type NaverMapViewRef,
+} from '@mj-studio/react-native-naver-map';
+import { FlatList } from 'react-native-gesture-handler';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import * as Location from 'expo-location';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Dimensions,
+  Modal,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 
 const journeysApi = createJourneysApi();
 const appointmentsApi = createAppointmentsApi();
@@ -108,7 +128,7 @@ const PRIORITY_LABELS: Record<string, string> = {
 function segmentColor(seg: RouteSegment): string {
   if (seg.type === 'SUBWAY') return getSubwayLineColor(seg.line_name);
   if (seg.type === 'BUS') return getBusTypeColor(seg.bus_type);
-  if (seg.type === 'DRIVING') return '#5E5CE6';
+  if (seg.type === 'DRIVING') return '#30D158';
   return '#D1D1D6';
 }
 
@@ -326,6 +346,24 @@ function compareCandidates(a: RouteCandidate, b: RouteCandidate, sortOption: Tra
   return aId < bId ? -1 : aId > bId ? 1 : 0;
 }
 
+// 시트 내부(대중교통/빈 상태)와 자가용 지도 Modal 양쪽에서 그대로 재사용.
+function RouteCandidatesHeader({ onBack, destination }: { onBack: () => void; destination: string }) {
+  return (
+    <View style={styles.header}>
+      <TouchableOpacity style={styles.headerBtn} onPress={onBack}>
+        <Feather name="chevron-left" size={22} color="#1A1A1A" />
+      </TouchableOpacity>
+      <Text style={styles.title} numberOfLines={1}>{destination} 경로</Text>
+      <TouchableOpacity
+        style={styles.headerBtn}
+        onPress={() => Alert.alert('안내', '원하는 경로를 터치하면 해당 알림으로 변경돼요.')}
+      >
+        <Feather name="info" size={20} color="#8E8E93" />
+      </TouchableOpacity>
+    </View>
+  );
+}
+
 function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: { candidate: RouteCandidate; isCurrent: boolean; selecting: boolean; disabled: boolean; onPress: () => void }) {
   const segments = candidate.segments;
   const priorityLabels = (candidate.priority_types ?? []).map((t) => PRIORITY_LABELS[t]).filter(Boolean);
@@ -362,19 +400,30 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: {
         </View>
       </View>
 
-      <View style={styles.prepRow}>
-        <Text style={styles.prepText}>준비 시작 {formatColonClock(candidate.departure_alarm_time)}</Text>
-        {/* departure_deadline은 구버전 캐시엔 없을 수 있다 — 없으면 "NaN시 NaN분" 대신 생략
-            (RouteSummary와 동일한 방어). 다음 폴링이 오면 자연스럽게 채워진다. */}
-        {candidate.departure_deadline && (
-          <>
-            <Feather name="arrow-right" size={10} color="#C7C7CC" />
-            <Text style={[styles.prepText, styles.deadlineText]}>출발 마감 {formatColonClock(candidate.departure_deadline)}</Text>
-          </>
-        )}
-      </View>
+      {/* 자가용은 구간이 항상 1개뿐이라(도보/환승 없음) SegmentBar가 색칠된 단색 막대 하나로만
+          그려져 정보 없이 자리만 차지한다(2026-09-23) — 대신 준비 시작/출발 마감을 두 줄로
+          크게 보여준다. departure_deadline은 구버전 캐시엔 없을 수 있어(없으면 "NaN시 NaN분"
+          대신 생략, RouteSummary와 동일한 방어) 그 줄만 건너뛴다. */}
+      {candidate.transit_type === 'DRIVING' ? (
+        <View style={styles.prepColumn}>
+          <Text style={styles.prepTextLarge}>준비 시작 {formatColonClock(candidate.departure_alarm_time)}</Text>
+          {candidate.departure_deadline && (
+            <Text style={[styles.prepTextLarge, styles.deadlineText]}>출발 마감 {formatColonClock(candidate.departure_deadline)}</Text>
+          )}
+        </View>
+      ) : (
+        <View style={styles.prepRow}>
+          <Text style={styles.prepText}>준비 시작 {formatColonClock(candidate.departure_alarm_time)}</Text>
+          {candidate.departure_deadline && (
+            <>
+              <Feather name="arrow-right" size={10} color="#C7C7CC" />
+              <Text style={[styles.prepText, styles.deadlineText]}>출발 마감 {formatColonClock(candidate.departure_deadline)}</Text>
+            </>
+          )}
+        </View>
+      )}
 
-      {segments && segments.length > 0 && (
+      {candidate.transit_type !== 'DRIVING' && segments && segments.length > 0 && (
         <>
           <SegmentBar segments={segments} />
           <RouteSummary segments={segments} boardingTime={candidate.boarding_time} />
@@ -398,13 +447,15 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: {
             </>
           )}
         </Text>
-        {selecting ? (
-          <ActivityIndicator size="small" color="#0A84FF" />
-        ) : isCurrent ? (
-          <View style={styles.currentBadge}>
-            <Text style={styles.currentBadgeText}>현재 알림</Text>
-          </View>
-        ) : null}
+        <View style={styles.metaRowRight}>
+          {selecting ? (
+            <ActivityIndicator size="small" color="#0A84FF" />
+          ) : isCurrent ? (
+            <View style={styles.currentBadge}>
+              <Text style={styles.currentBadgeText}>현재 알림</Text>
+            </View>
+          ) : null}
+        </View>
       </View>
     </TouchableOpacity>
   );
@@ -552,6 +603,17 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
         .filter(({ candidate }) => activeTab === 'ALL' || candidate.transit_type === activeTab)
         .sort((a, b) => compareCandidates(a.candidate, b.candidate, sortOption));
 
+  // manualDepartureAlarmTime이 있으면(방금 카드를 pin함) 그게 유일한 판정 기준이다 — pin 전
+  // 대표였던 카드와 동시에 "현재 알림"이 뜨는 걸 막는다(2026-09-09 실기기 발견). 아니면
+  // 플라스크가 직접 표시한 is_representative를 그대로 읽는다(2026-09-10) —
+  // candidate.transit_type을 effectiveTransitType과 비교해서 재구성하던 예전 방식은 ALL 선호
+  // 회원(대표가 SUBWAY/BUS/MIXED 중 아무거나 될 수 있음)에서 구조적으로 항상 실패했다.
+  const isCandidateCurrent = (candidate: RouteCandidate): boolean =>
+    data?.manualDepartureAlarmTime != null
+      ? candidate.departure_alarm_time === data.manualDepartureAlarmTime
+        && candidate.route_id === data.manualRouteId
+      : !!candidate.is_representative;
+
   // 카드 탭 → 이번 대표(departure_alarm_time)만 교체. candidate엔 이미 확정된
   // departure_alarm_time/which_station이 다 있으므로, 플라스크를 다시 부를 필요 없이 그
   // 값을 그대로 서버에 반영하고(Journey.departureAlarmTime) 로컬 단계별 알람도 즉시
@@ -581,20 +643,17 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
       .finally(() => setSelectingIndex(null));
   };
 
+  const hasDrivingMap = isDriving && !!data && data.candidates.length > 0;
+
   return (
     <View style={{ flex: 1 }}>
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={onBack}>
-          <Feather name="chevron-left" size={22} color="#1A1A1A" />
-        </TouchableOpacity>
-        <Text style={styles.title} numberOfLines={1}>{destination} 경로</Text>
-        <TouchableOpacity
-          style={styles.headerBtn}
-          onPress={() => Alert.alert('안내', '원하는 경로를 터치하면 해당 알림으로 변경돼요.')}
-        >
-          <Feather name="info" size={20} color="#8E8E93" />
-        </TouchableOpacity>
-      </View>
+      {/* 자가용 지도+캐러셀은 아래 Modal 안에 자체 헤더를 따로 그린다(바텀시트 안에서 지도를
+          그대로 그리면 가로 캐러셀 스와이프가 시트의 세로 드래그 제스처와 계속 충돌해서,
+          Modal로 완전히 분리했다 — 2026-09-23, activeOffsetX/failOffsetX로 축을 제한하는
+          시도는 헤더 드래그까지 같이 막혀버려 폐기). */}
+      {!hasDrivingMap && (
+        <RouteCandidatesHeader onBack={onBack} destination={destination} />
+      )}
 
       {!data || data.candidates.length === 0 ? (
         <View style={styles.emptyContainer}>
@@ -610,44 +669,54 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
               : '아직 계산된 경로 후보가 없어요.\n위치 정보를 받으면 표시됩니다.'}
           </Text>
         </View>
+      ) : hasDrivingMap ? (
+        <Modal visible animationType="slide" onRequestClose={onBack} statusBarTranslucent>
+          <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF' }} edges={['top', 'bottom']}>
+            <RouteCandidatesHeader onBack={onBack} destination={destination} />
+            <DrivingMapCarousel
+              candidates={visibleCandidates}
+              isCandidateCurrent={isCandidateCurrent}
+              selectingIndex={selectingIndex}
+              isReadOnly={isReadOnly}
+              nowTick={nowTick}
+              onSelect={handleSelect}
+            />
+          </SafeAreaView>
+        </Modal>
       ) : (
         <>
-          {!isDriving && (
-            <>
-              <View style={styles.tabsRow}>
-                {([
-                  { key: 'ALL' as const, label: '전체', count: data.candidates.length },
-                  { key: 'BUS' as const, label: '버스', count: busCount },
-                  { key: 'SUBWAY' as const, label: '지하철', count: subwayCount },
-                  { key: 'MIXED' as const, label: '버스+지하철', count: mixedCount },
-                ]).map((tab) => (
-                  <TouchableOpacity
-                    key={tab.key}
-                    style={[styles.tabItem, activeTab === tab.key && styles.tabItemActive]}
-                    onPress={() => setActiveTab(tab.key)}
-                  >
-                    <Text style={[styles.tabText, activeTab === tab.key && styles.tabTextActive]}>
-                      {tab.label} {tab.count}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+          <View style={styles.tabsRow}>
+            {([
+              { key: 'ALL' as const, label: '전체', count: data.candidates.length },
+              { key: 'BUS' as const, label: '버스', count: busCount },
+              { key: 'SUBWAY' as const, label: '지하철', count: subwayCount },
+              { key: 'MIXED' as const, label: '버스+지하철', count: mixedCount },
+            ]).map((tab) => (
+              <TouchableOpacity
+                key={tab.key}
+                style={[styles.tabItem, activeTab === tab.key && styles.tabItemActive]}
+                onPress={() => setActiveTab(tab.key)}
+              >
+                <Text style={[styles.tabText, activeTab === tab.key && styles.tabTextActive]}>
+                  {tab.label} {tab.count}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
 
-              <View style={styles.sortRow}>
-                {SORT_OPTIONS.map((opt) => (
-                  <TouchableOpacity
-                    key={opt.key}
-                    style={[styles.sortChip, sortOption === opt.key && styles.sortChipActive]}
-                    onPress={() => { userPickedSortRef.current = true; setSortOption(opt.key); }}
-                  >
-                    <Text style={[styles.sortChipText, sortOption === opt.key && styles.sortChipTextActive]}>
-                      {opt.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </>
-          )}
+          <View style={styles.sortRow}>
+            {SORT_OPTIONS.map((opt) => (
+              <TouchableOpacity
+                key={opt.key}
+                style={[styles.sortChip, sortOption === opt.key && styles.sortChipActive]}
+                onPress={() => { userPickedSortRef.current = true; setSortOption(opt.key); }}
+              >
+                <Text style={[styles.sortChipText, sortOption === opt.key && styles.sortChipTextActive]}>
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
 
           <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
             {visibleCandidates.length === 0 ? (
@@ -657,18 +726,7 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
                 <CandidateCard
                   key={index}
                   candidate={candidate}
-                  // manualDepartureAlarmTime이 있으면(방금 카드를 pin함) 그게 유일한 판정 기준이다
-                  // — pin 전 대표였던 카드와 동시에 "현재 알림"이 뜨는 걸 막는다(2026-09-09 실기기
-                  // 발견). 아니면 플라스크가 직접 표시한 is_representative를 그대로 읽는다
-                  // (2026-09-10) — candidate.transit_type을 effectiveTransitType과 비교해서
-                  // 재구성하던 예전 방식은 ALL 선호 회원(대표가 SUBWAY/BUS/MIXED 중 아무거나 될
-                  // 수 있음)에서 구조적으로 항상 실패했다.
-                  isCurrent={
-                    data.manualDepartureAlarmTime != null
-                      ? candidate.departure_alarm_time === data.manualDepartureAlarmTime
-                        && candidate.route_id === data.manualRouteId
-                      : !!candidate.is_representative
-                  }
+                  isCurrent={isCandidateCurrent(candidate)}
                   selecting={selectingIndex === index}
                   // 전체 잠금(isReadOnly)과 별개로, 이 카드 자신의 출발 마감이 이미 지났다면
                   // 아직 다른 카드는 선택 가능한 상태여도 이 카드만 먼저 잠근다 — "현재 알림"
@@ -689,7 +747,323 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   );
 }
 
+const CAROUSEL_CARD_WIDTH = Dimensions.get('window').width - 40;
+const CAROUSEL_CARD_GAP = 12;
+const DRIVING_ACTIVE_PATH_COLOR = '#30D158'; // segmentColor()의 DRIVING 색과 통일(2026-09-24 — 보라 대신 초록으로 변경)
+const DRIVING_INACTIVE_PATH_COLOR = '#C7C7CC';
+const CAMERA_MARGIN_RATIO = 0.25; // 경로 bounding box 폭/높이의 25%만큼 상하좌우 여백 확보
+const MIN_CAMERA_PAD_DEG = 0.004; // 아주 짧은 경로(bounding box가 거의 0)에서도 최소 여백 보장(약 400m)
+// 나침반 EMA 스무딩 강도/보간 시간 — 렌더와 무관한 순수 상수라 컴포넌트 본문이 아니라
+// 모듈 스코프에 둔다(2026-09-24 리뷰 중 정리 — 매 렌더 재선언될 이유가 없는 값).
+const HEADING_EMA_ALPHA = 0.8;
+const HEADING_INTERP_MS = 200;
+const ENDPOINT_PIN_WIDTH = 34;
+
+// 출발/도착 마커 — SDK 기본 제공 심볼(symbol:'green'/'red')을 그대로 쓴다(2026-09-23,
+// 직접 그린 물방울 핀이 못생겨서 폐기). 캡션은 핀 머리 위쪽에 별도 라벨로 띄운다
+// (align:'Top' + offset) — 이전엔 align:'Center'로 핀 머리 안에 얹었는데, 이 프리셋들의
+// 핀 머리 중앙엔 흰 역삼각형이 비트맵으로 구워져 있어(AAR 안 navermap_default_marker_icon_*.png
+// 실측 확인) 텍스트와 계속 겹쳐 보였다. anchor 기본값이 이미 {x:0.5, y:1}(핀 바닥 끝이
+// 좌표를 가리킴)이라 별도 지정 불필요. height는 일부러 지정 안 한다 — width만 주면 실제
+// 비트맵 비율(AAR 실측 160:212)대로 SDK가 알아서 계산해준다는 게 공식 문서에 명시돼
+// 있는데(2026-09-24 리뷰 중 발견), 이전에 임의로 정한 44px는 그 비율과 미묘하게 달라
+// 핀이 살짝 찌그러져 보이고 있었다. zIndex 기본값이 0이라 경로선(zIndex 최대 10, 포커스
+// 시 patternImage로 화살표까지 얹음)보다 낮으면 화살표가 마커 위를 덮어버린다(2026-09-23
+// 실기기 발견 — 출발점이 경로 시작점과 같아서 패턴의 첫 화살표가 핀과 겹침) — 경로보다
+// 항상 위에 그려지도록 여유 있게 높인다.
+const ENDPOINT_PIN_Z_INDEX = 50;
+
+function RouteEndpointMarker({ latitude, longitude, label, symbol }: { latitude: number; longitude: number; label: string; symbol: 'green' | 'red' }) {
+  return (
+    <NaverMapMarkerOverlay
+      latitude={latitude}
+      longitude={longitude}
+      width={ENDPOINT_PIN_WIDTH}
+      zIndex={ENDPOINT_PIN_Z_INDEX}
+      image={{ symbol }}
+      caption={{
+        text: label,
+        align: 'Top',
+        offset: 4,
+        color: '#000000',
+        haloColor: '#FFFFFF',
+        textSize: 12,
+      }}
+    />
+  );
+}
+
+// 자가용 후보 화면 — 네이버/카카오맵처럼 지도가 메인이고, 후보 카드들을 하단에 가로로
+// 깔아 스와이프하면 지도 위 강조 경로가 같이 바뀐다(2026-09-23, 기존 세로 카드 목록에서
+// 자가용만 이 방식으로 전환 — 대중교통은 좌표가 아직 없어 그대로 유지).
+function DrivingMapCarousel({
+  candidates, isCandidateCurrent, selectingIndex, isReadOnly, nowTick, onSelect,
+}: {
+  candidates: { candidate: RouteCandidate; index: number }[];
+  isCandidateCurrent: (candidate: RouteCandidate) => boolean;
+  selectingIndex: number | null;
+  isReadOnly: boolean;
+  nowTick: number;
+  onSelect: (index: number, candidate: RouteCandidate) => void;
+}) {
+  const mapRef = useRef<NaverMapViewRef>(null);
+  const mapReadyRef = useRef(false);
+  // 현재 위치 + 방향 화살표 — 위치(GPS)와 방향(나침반)은 완전히 다른 센서라 따로 구독한다.
+  // watchPositionAsync의 heading은 "GPS 이동 방향"이라 실제로 움직여야만 값이 나오고 제자리에
+  // 서서 폰만 돌리면 안 바뀐다(실기기로 확인) — 정지 상태에서도 반응하려면 자기장 센서 기반인
+  // watchHeadingAsync(나침반)를 써야 한다.
+  const [myPosition, setMyPosition] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [myBearing, setMyBearing] = useState(0);
+  // expo-location의 watchHeadingAsync(안드로이드)는 TYPE_ACCELEROMETER+TYPE_MAGNETIC_FIELD를
+  // SENSOR_DELAY_NORMAL(대략 200ms 간격)로 묶어서 계산한다(자이로 없음, expo-location
+  // 네이티브 소스로 직접 확인, 2026-09-24) — 원시 이벤트 자체가 드문드문 오고 노이즈도 있다.
+  // 2단계로 처리한다: ① 원시값을 지수평활(EMA, 각도 wraparound 보정)로 먼저 눌러서 "노이즈
+  // 없는 목표값"을 만들고, ② 그 목표값으로 "직전 표시값→새 목표값"을 시간 기준 선형 보간해서
+  // 화면 갱신 자체도 매끄럽게 잇는다. 여러 라운드의 실기기 피드백으로 확정(2026-09-24):
+  // alpha는 0.8까지 올려 원시값을 거의 그대로 따라가게 하되(최소한의 노이즈 방어만 남김),
+  // 보간 시간은 원시 이벤트 간격(~200ms)과 1:1로 맞춰서 다음 값이 도착하는 순간 직전에
+  // 보간이 끝나도록 했다 — 정지 구간도, 지연도 둘 다 최소화하는 조합.
+  const emaBearingRef = useRef(0);
+  const bearingFromRef = useRef(0);
+  const bearingToRef = useRef(0);
+  const bearingStartRef = useRef(Date.now());
+  useEffect(() => {
+    // cancelled 가드 — await 도중(특히 첫 await인 권한 확인)에 컴포넌트가 빨리
+    // 언마운트되면(지도 Modal을 빠르게 열었다 닫는 등) cleanup 함수가 구독이 생기기도 전에
+    // 먼저 실행되고, 뒤늦게 await가 풀리며 구독이 시작되면 그걸 정리할 방법이 없어 GPS/나침반
+    // 센서가 화면이 닫힌 뒤에도 계속 돌아가는 누수가 생긴다(2026-09-24 리뷰 중 발견) — 각
+    // await 지점마다 취소 여부를 다시 확인해서 이미 취소됐으면 그 자리에서 바로 구독을 해제한다.
+    let cancelled = false;
+    let positionSub: Location.LocationSubscription | undefined;
+    let headingSub: Location.LocationSubscription | undefined;
+    let flushTimer: ReturnType<typeof setInterval> | undefined;
+    (async () => {
+      const { status } = await Location.getForegroundPermissionsAsync();
+      if (cancelled || status !== 'granted') return; // GPS 폴링이 이미 전제하는 권한이라 요청 없이 상태만 확인
+      const posSub = await Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.BestForNavigation, timeInterval: 2000, distanceInterval: 5 },
+        (loc) => setMyPosition({ latitude: loc.coords.latitude, longitude: loc.coords.longitude })
+      );
+      if (cancelled) { posSub.remove(); return; }
+      positionSub = posSub;
+      const headSub = await Location.watchHeadingAsync((h) => {
+        // trueHeading이 -1이면 보정 전(자기장 센서 워밍업 중) — 그 경우 갱신 무시.
+        if (h.trueHeading < 0) return;
+        // ① EMA로 원시값 자체를 먼저 눌러서 노이즈 없는 목표값을 만든다.
+        const emaDiff = ((h.trueHeading - emaBearingRef.current + 540) % 360) - 180;
+        emaBearingRef.current = (emaBearingRef.current + emaDiff * HEADING_EMA_ALPHA + 360) % 360;
+        // ② 지금 보간 중이던 지점(중간값)을 새 시작점으로 이어받아야 각도가 끊기지 않는다 —
+        // 항상 이전 목표값에서 시작하면, 보간이 끝나기 전에 다음 목표값이 도착했을 때 되돌아갔다
+        // 다시 가는 것처럼 보일 수 있다.
+        const elapsed = Math.min(1, (Date.now() - bearingStartRef.current) / HEADING_INTERP_MS);
+        const prevDiff = ((bearingToRef.current - bearingFromRef.current + 540) % 360) - 180;
+        bearingFromRef.current = (bearingFromRef.current + prevDiff * elapsed + 360) % 360;
+        bearingToRef.current = emaBearingRef.current;
+        bearingStartRef.current = Date.now();
+      });
+      if (cancelled) { headSub.remove(); return; }
+      headingSub = headSub;
+      flushTimer = setInterval(() => {
+        const t = Math.min(1, (Date.now() - bearingStartRef.current) / HEADING_INTERP_MS);
+        const diff = ((bearingToRef.current - bearingFromRef.current + 540) % 360) - 180;
+        setMyBearing((bearingFromRef.current + diff * t + 360) % 360);
+      }, 33); // 약 30fps — 100ms 대비 스텝이 훨씬 촘촘해 눈에 띄는 끊김이 사라진다
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+      positionSub?.remove();
+      headingSub?.remove();
+      if (flushTimer) clearInterval(flushTimer);
+    };
+  }, []);
+
+  // 처음엔 대표("현재 알림") 후보에 포커스 — 못 찾으면(극단적 상황) 0번째.
+  const [focusedListIndex, setFocusedListIndex] = useState(() =>
+    Math.max(0, candidates.findIndex(({ candidate }) => isCandidateCurrent(candidate)))
+  );
+  // 병합 로직으로 폴링마다 카드 수가 줄 수 있어(1~3장 유동) 범위를 벗어나면 클램프.
+  const safeFocusedListIndex = Math.min(focusedListIndex, candidates.length - 1);
+
+  const focusCamera = (listIndex: number) => {
+    const coords = candidates[listIndex]?.candidate.coords;
+    if (!mapReadyRef.current || !coords || coords.length < 2) return;
+    const lats = coords.map((c) => c.lat);
+    const lngs = coords.map((c) => c.lng);
+    const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+    const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+    // animateCameraWithTwoCoords엔 padding 옵션이 없어서, 경로 bounding box 자체를 살짝
+    // 부풀려서 넘긴다 — 안 그러면 경로가 화면 가장자리에 딱 붙어 답답해 보인다(2026-09-23).
+    // MIN_CAMERA_PAD_DEG는 아주 짧은 경로(bounding box가 거의 0)에서도 최소 여백을 보장.
+    const latPad = Math.max((maxLat - minLat) * CAMERA_MARGIN_RATIO, MIN_CAMERA_PAD_DEG);
+    const lngPad = Math.max((maxLng - minLng) * CAMERA_MARGIN_RATIO, MIN_CAMERA_PAD_DEG);
+    mapRef.current?.animateCameraWithTwoCoords({
+      coord1: { latitude: minLat - latPad, longitude: minLng - lngPad },
+      coord2: { latitude: maxLat + latPad, longitude: maxLng + lngPad },
+      // 하단 캐러셀 카드에 경로가 가려지지 않도록 카메라 중심을 살짝 위로.
+      pivot: { x: 0.5, y: 0.38 },
+    });
+  };
+
+  // focusedCoords도 의존성에 넣어서, 포커스된 카드가 그대로여도(500m 이탈마다 재계산되는
+  // 후보가 같은 옵션 그룹으로 유지된 경우) 경로 모양이 바뀌면 카메라도 같이 재조정된다
+  // (2026-09-23 — 인덱스만 의존하면 "같은 카드인데 경로가 바뀐" 케이스를 놓쳤음). candidates는
+  // 매 렌더마다 새 배열이라 그대로 의존성에 넣으면 안 되고, 실제 좌표 배열 참조만 본다 —
+  // 폴링으로 실제 데이터가 바뀔 때만 이 참조가 바뀐다(routeCandidatesStore가 불변 갱신).
+  const focusedCoords = candidates[safeFocusedListIndex]?.candidate.coords;
+  useEffect(() => {
+    focusCamera(safeFocusedListIndex);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [safeFocusedListIndex, focusedCoords]);
+
+  const handleScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const newIndex = Math.round(e.nativeEvent.contentOffset.x / (CAROUSEL_CARD_WIDTH + CAROUSEL_CARD_GAP));
+    if (newIndex >= 0 && newIndex < candidates.length && newIndex !== safeFocusedListIndex) {
+      setFocusedListIndex(newIndex);
+    }
+  };
+
+  // 출발/도착 좌표는 옵션(추천/최단시간/무료우선)과 무관하게 항상 동일 지점이라 후보 하나만
+  // 있으면 된다 — 다만 무조건 candidates[0]만 보면, 그 후보의 coords가 비어있는 극단적
+  // 케이스(경로선 렌더링 쪽에 이미 coords.length < 2 방어가 있다는 게 이 케이스가 실제로
+  // 나올 수 있다는 방증)에서 출발/도착 핀이 겹치거나 아예 안 뜬다 — 좌표가 온전한 첫 후보를
+  // 찾아 쓴다(2026-09-24 리뷰 중 발견).
+  const anchorCoords = candidates.find(({ candidate }) => (candidate.coords?.length ?? 0) >= 2)?.candidate.coords;
+  const origin = anchorCoords?.[0];
+  const destinationPoint = anchorCoords?.[anchorCoords.length - 1];
+
+  return (
+    <View style={{ flex: 1 }}>
+      <NaverMapView
+        ref={mapRef}
+        style={{ flex: 1 }}
+        // 현위치 오버레이 — 원(주 아이콘, 고정)과 방향 화살표(보조 아이콘, bearing에 따라
+        // 회전)를 image/subImage로 분리한다. locationTrackingMode(SDK 자동 추적)는 안 쓰고
+        // (기본값 'None') position만 수동으로 넣는다 — 'Follow'/'Face' 트래킹모드는 카메라까지
+        // 움직이려 해서 우리가 짠 경로 bounding box 카메라 로직과 충돌한다. 화살표는 짧고
+        // 아담한 삼각형 지붕 모양(2026-09-24 — 첫 버전은 튀어나온 길이가 너무 길어 "꼬깔콘"
+        // 같다는 피드백으로 축소). 이전엔 원과 겹치는 부분을 사각형으로 이미지에 포함시켜
+        // "주 아이콘 뒤에 숨긴다"는 방식을 썼는데, 주 아이콘(원)의 불투명 영역은 사각형이
+        // 아니라 원형이라 사각형의 네 모서리가 원의 둥근 경계 밖으로 삐져나와 보이는 버그가
+        // 났다(실기기 확인, "원 뒤쪽에도 끝이 튀어나온다") — 그래서 겹침 자체를 없애고, 삼각형
+        // 밑변이 원 테두리에 살짝 닿기만 하도록 다시 그렸다(subAnchor를 이미지 맨 아래
+        // {x:0.5, y:1}로 둬서 좌표가 밑변 바로 아래에 오게 함).
+        locationOverlay={
+          myPosition
+            ? {
+                isVisible: true,
+                position: myPosition,
+                bearing: myBearing,
+                image: require('../../../assets/images/location_dot.png'),
+                imageWidth: 32,
+                imageHeight: 32,
+                subImage: require('../../../assets/images/location_arrow.png'),
+                subImageWidth: 18,
+                subImageHeight: 16,
+                subAnchor: { x: 0.5, y: 1 },
+              }
+            : { isVisible: false }
+        }
+        onInitialized={() => {
+          mapReadyRef.current = true;
+          focusCamera(safeFocusedListIndex);
+        }}
+      >
+        {candidates.map(({ candidate }, i) => {
+          const coords = (candidate.coords ?? []).map((c) => ({ latitude: c.lat, longitude: c.lng }));
+          if (coords.length < 2) return null;
+          const isFocused = i === safeFocusedListIndex;
+          return (
+            <NaverMapPathOverlay
+              key={candidate.route_id ?? i}
+              coords={coords}
+              color={isFocused ? DRIVING_ACTIVE_PATH_COLOR : DRIVING_INACTIVE_PATH_COLOR}
+              width={isFocused ? 6 : 4}
+              zIndex={isFocused ? 10 : 1}
+              // 진행 방향 화살표 — 포커스된 경로에만 표시(비활성 회색 경로까지 화살표를 넣으면
+              // 지저분해짐). patternImage가 경로 방향에 맞춰 자동 회전한다.
+              {...(isFocused && {
+                patternImage: require('../../../assets/images/route_arrow.png'),
+                patternInterval: 60,
+              })}
+            />
+          );
+        })}
+        {/* 네이버지도 자체 색상 관례(출발=초록/도착=빨강)와 통일. */}
+        {origin && (
+          <RouteEndpointMarker
+            latitude={origin.lat}
+            longitude={origin.lng}
+            label="출발"
+            symbol="green"
+          />
+        )}
+        {destinationPoint && (
+          <RouteEndpointMarker
+            latitude={destinationPoint.lat}
+            longitude={destinationPoint.lng}
+            label="도착"
+            symbol="red"
+          />
+        )}
+      </NaverMapView>
+
+      {/* 지도 컨트롤 버튼 — 캐러셀(하단)과 안 겹치게 지도 영역 우측 상단에 배치(2026-09-23). */}
+      <View style={styles.mapControls}>
+        <TouchableOpacity
+          style={styles.mapControlBtn}
+          disabled={!myPosition}
+          onPress={() => {
+            if (!myPosition) return;
+            mapRef.current?.animateCameraTo({ latitude: myPosition.latitude, longitude: myPosition.longitude, zoom: 17 });
+          }}
+        >
+          <Feather name="crosshair" size={18} color={myPosition ? '#1A1A1A' : '#C7C7CC'} />
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.mapControlBtn} onPress={() => focusCamera(safeFocusedListIndex)}>
+          <Feather name="maximize" size={18} color="#1A1A1A" />
+        </TouchableOpacity>
+      </View>
+
+      {/* @gorhom/bottom-sheet의 BottomSheetFlatList/ScrollView는 "시트가 언제 드래그 우선권을
+          가져갈지"를 콘텐츠의 Y축 스크롤 오프셋만 보고 판단한다(useScrollEventsHandlersDefault
+          내부 로직 확인, 2026-09-23) — 가로 FlatList는 Y오프셋이 항상 0으로 고정돼 있어
+          "콘텐츠가 항상 맨 위"로 오인되고 계속 시트가 드래그를 가로챈다. 그래서 BottomSheetFlatList로
+          바꿔도 안 고쳐졌다. 대신 react-native-gesture-handler가 직접 주는 FlatList를 쓴다 —
+          이건 @gorhom의 Y오프셋 판단 로직을 거치지 않고 RNGH 기본 중첩 제스처 우선순위(안쪽
+          핸들러가 먼저 시도, 실패해야 바깥으로 전파)를 그대로 따르므로 지도와 동일하게 동작한다. */}
+      <FlatList
+        data={candidates}
+        keyExtractor={({ index }) => String(index)}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        snapToInterval={CAROUSEL_CARD_WIDTH + CAROUSEL_CARD_GAP}
+        decelerationRate="fast"
+        style={styles.carousel}
+        contentContainerStyle={styles.carouselContent}
+        onMomentumScrollEnd={handleScrollEnd}
+        renderItem={({ item: { candidate, index } }) => (
+          <View style={{ width: CAROUSEL_CARD_WIDTH, marginRight: CAROUSEL_CARD_GAP }}>
+            <CandidateCard
+              candidate={candidate}
+              isCurrent={isCandidateCurrent(candidate)}
+              selecting={selectingIndex === index}
+              disabled={isReadOnly || isDeadlinePassed(candidate, nowTick)}
+              onPress={() => onSelect(index, candidate)}
+            />
+          </View>
+        )}
+      />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  mapControls: { position: 'absolute', top: 16, right: 16, gap: 10 },
+  mapControlBtn: {
+    width: 40, height: 40, borderRadius: 20,
+    backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 3,
+  },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 20, paddingVertical: 16,
@@ -726,6 +1100,8 @@ const styles = StyleSheet.create({
   sortChipText: { fontSize: 12, fontWeight: '600', color: '#8E8E93' },
   sortChipTextActive: { color: '#007AFF' },
   content: { paddingHorizontal: 16, paddingBottom: 24 },
+  carousel: { position: 'absolute', left: 0, right: 0, bottom: 20 },
+  carouselContent: { paddingHorizontal: 20 },
   card: {
     backgroundColor: '#F5F5F5', borderRadius: 16,
     paddingHorizontal: 16, paddingVertical: 14,
@@ -749,6 +1125,9 @@ const styles = StyleSheet.create({
   reasonBadgeText: { fontSize: 11, fontWeight: '600', color: '#5A5A5F' },
   prepRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 10, flexWrap: 'wrap' },
   prepText: { fontSize: 12, color: '#8E8E93', fontWeight: '500' },
+  // SegmentBar가 없는 자가용 카드 전용 — 막대바가 차지하던 공간을 대신 채우도록 두 줄, 큰 글씨.
+  prepColumn: { gap: 4, marginBottom: 10 },
+  prepTextLarge: { fontSize: 14, color: '#8E8E93', fontWeight: '600' },
   // "출발 마감"은 지각 마지노선이라 준비 시작보다 더 눈에 띄게(빨간 계열, 굵게)
   deadlineText: { color: '#FF3B30', fontWeight: '700' },
   segmentBar: {
@@ -782,6 +1161,7 @@ const styles = StyleSheet.create({
   routeSummaryBoardingTime: { color: '#FF3B30', fontWeight: '700' },
   divider: { height: 1, backgroundColor: '#E5E5E5', marginTop: 4, marginBottom: 10 },
   metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
+  metaRowRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   metaText: { fontSize: 12, color: '#666666' },
   separator: { fontSize: 12, color: '#CCCCCC', marginHorizontal: 6 },
   footnote: { fontSize: 11, color: '#AAAAAA', textAlign: 'center', marginTop: 4 },
