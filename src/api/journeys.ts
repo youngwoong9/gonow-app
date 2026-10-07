@@ -101,11 +101,46 @@ export type RouteCandidate = {
   // 예정 표시가 의미 없음) 카드에 대신 보여줄 값. 대중교통 후보에서는 항상 null/undefined.
   distance_meter?: number | null;
   taxi_fare?: number | null;
-  // 지도 화면(네이버맵 SDK) 경로선 렌더링용 — 현재는 DRIVING 후보에만 값이 있고
-  // 대중교통 후보에서는 null(지도 기능 1단계로 자가용부터 우선 적용).
+  // 지도 화면(네이버맵 SDK) 경로선 렌더링용 — DRIVING은 TMap 응답 좌표 그대로. SUBWAY/BUS/
+  // MIXED는 2026-09-28(SUBWAY)/2026-09-30(BUS/MIXED)부터 loadLane 지연 로딩 도입 —
+  // 승차 구간은 저밀도 좌표(원본 ODsay/maasRP 응답 그대로)만 채워져 있고, "동선 보기"
+  // 탭 시 ride_lane_legs로 별도 온디맨드 API를 호출해 더 정밀한 곡선으로 교체해야 한다.
+  // 도보 구간은 이미 실제 도로 기반 좌표라 추가 조회가 필요 없다(2026-09-30 실측 확인).
   coords?: { lat: number; lng: number }[] | null;
+  // coords 앞/뒤에서 도보 구간 경계를 알려주는 옛 방식(SUBWAY 전용) — 처음/마지막 도보만
+  // 구분하고, 중간 환승 도보는 ODsay 자체에 좌표가 없어 직선 근사로 처리하므로 경계
+  // 표시가 필요 없다. BUS/MIXED는 아래 coord_segments를 쓴다(2026-10-01).
+  walk_to_board_point_count?: number | null;
+  walk_from_alight_point_count?: number | null;
+  // coords 안에서 도보/승차 구간 경계를 순서대로 나열(BUS/MIXED 전용, 2026-10-01) —
+  // SUBWAY와 달리 중간 환승 도보도 실제 좌표가 있어서(maasRP routes[].xyInfos) 처음/
+  // 마지막 2개로 단순화할 수 없다. RIDE 항목은 ride_lane_legs와 순서가 1:1 대응되므로,
+  // n번째 RIDE 구간의 좌표를 ride_lane_legs[n]으로 온디맨드 교체하면 된다.
+  coord_segments?: { kind: 'WALK' | 'RIDE'; count: number }[] | null;
+  // "동선 보기" 탭 시 온디맨드 좌표 조회 API에 그대로 되돌려줘야 하는 구간 설명자
+  // (SUBWAY/BUS 공통, 2026-09-28 도입 — BUS/MIXED 확장은 2026-09-30). 비어있으면(또는
+  // null) 더 가져올 승차 구간 곡선이 없다는 뜻. line_name/start_name/end_name/
+  // start_local_station_id/stops(BUS 전용, 2026-10-05 추가 — 백엔드 ODsay loadLane
+  // 폴백용 전체 정차역 목록) 등 백엔드가 채워주는 필드는 프론트가 내용을 몰라도 그대로
+  // 되돌려 보내기만 하면 된다(opaque 값, 타입에 일부러 다 안 적는다) — mode/bus_type은
+  // 색칠에 직접 쓴다. 응답 legs는 이 배열과 길이·순서가 항상 같다(실패한 leg는 응답
+  // 쪽 자리에 null, 2026-10-01 — 그래서 색은 응답이 아니라 이 요청 쪽 mode/bus_type으로
+  // 결정해야 한다).
+  ride_lane_legs?: {
+    lane_id: number; start_id: number; end_id: number;
+    line_name: string; start_name: string; end_name: string;
+    mode?: 'SUBWAY' | 'BUS'; bus_type?: number | null;
+  }[] | null;
   // 물리적 경로 고유 식별자 — 수동 선택(pin)한 카드 판별용. optional인 이유는 위와 동일.
   route_id?: string;
+  // 승차/하차 출구 번호+좌표(2026-10-06) — MIXED는 maasRP가 직접 주는 값, SUBWAY 단독은
+  // OSM 자체 수집 데이터로 서버가 별도 계산한 값. BUS 단독은 지하철 leg 자체가 없어 null.
+  board_exit_no?: string | null;
+  board_exit_lat?: number | null;
+  board_exit_lng?: number | null;
+  alight_exit_no?: string | null;
+  alight_exit_lat?: number | null;
+  alight_exit_lng?: number | null;
 };
 
 export type LocationResponse = {
@@ -309,6 +344,26 @@ export function createJourneysApi() {
       request<{ status: boolean; message: string; data: null }>(`/api/journeys/${journeyId}`, {
         method: 'DELETE',
       }).then((res) => { clearJourneyCandidates(journeyId); return res; }),
+
+    // "동선 보기" 탭 시점에만 호출되는 온디맨드 승차 구간 좌표 조회(2026-09-28 SUBWAY
+    // 도입, BUS/MIXED 확장 2026-09-30) — 후보 카드의 ride_lane_legs를 그대로 되돌려
+    // 보내면 실제 선로/도로 곡선을 받는다. journeyId와 무관한 순수 조회라 개인/막차/
+    // 그룹 공통으로 쓴다. 응답 legs는 요청과 길이·순서가 항상 같다(2026-10-01, 실패한
+    // leg는 그 자리에 null) — 그래서 색은 응답이 아니라 같은 인덱스의 요청 leg(이미
+    // mode/bus_type을 들고 있음)로 결정해야 한다(SUBWAY=getSubwayLineColor,
+    // BUS=getBusTypeColor).
+    getSubwayRouteShape: (legs: {
+      lane_id: number; start_id: number; end_id: number;
+      line_name: string; start_name: string; end_name: string;
+      mode?: 'SUBWAY' | 'BUS'; bus_type?: number | null;
+    }[]) =>
+      request<{
+        status: boolean; message: string;
+        data: { legs: ({ line_name: string; coords: { lat: number; lng: number }[] } | null)[] };
+      }>('/api/route-shape/subway', {
+        method: 'POST',
+        body: JSON.stringify({ legs }),
+      }),
 
     updateLocation: (journeyId: number, lat: number, lng: number) =>
       request<LocationResponse>(`/api/journeys/${journeyId}/location`, {

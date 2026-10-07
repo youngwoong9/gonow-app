@@ -6,7 +6,8 @@ import { type TransitPriorityType } from '@/src/api/members';
 import { alarmService } from '@/src/services/alarmService';
 import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate, subscribeSecondAlarmDelivered } from '@/src/services/alarmEvents';
 import { getSubwayLineColor, getBusTypeColor, getBusTypeLabel, formatSubwayLineName } from '@/src/utils/subwayLineColors';
-import { Feather } from '@expo/vector-icons';
+import { dlog } from '@/src/utils/deviceLogger';
+import { Feather, MaterialIcons } from '@expo/vector-icons';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import {
   NaverMapMarkerOverlay,
@@ -273,7 +274,18 @@ function BusLineRows({ segment, showInterval }: { segment: RouteSegment; showInt
 // 승차/환승/하차 타임라인 — SUBWAY/BUS 구간(2026-09-09, BUS 확장)의 start_name/end_name을
 // 이어붙여서 만든다. 구버전 캐시라 이 필드가 없는 경우(하나라도 비어있으면) "undefined"를
 // 보여주는 대신 그냥 숨긴다.
-function RouteSummary({ segments, boardingTime }: { segments: RouteSegment[]; boardingTime: string | null }) {
+function RouteSummary({
+  segments, boardingTime, boardExitNo, alightExitNo,
+}: {
+  segments: RouteSegment[];
+  boardingTime: string | null;
+  // 승차/하차 출구 번호(MIXED/SUBWAY 공통, 2026-10-06 SUBWAY도 추가) — 위치가 아니라
+  // "첫 번째/마지막 지하철 구간"에 붙여야 한다. BUS→지하철로 갈아타는 경로에서는 지하철이
+  // 맨 위 줄이 아니라 중간 환승 줄에 있을 수 있어서(ODsay가 그 지하철 leg의 startExitNo를
+  // 채워줌), 단순히 첫/끝 줄에 붙이면 엉뚱한 역 옆에 출구 번호가 붙는 사고가 난다.
+  boardExitNo?: string | null;
+  alightExitNo?: string | null;
+}) {
   const rideSegments = useMemo(() => segments.filter((s) => s.type === 'SUBWAY' || s.type === 'BUS'), [segments]);
   const hasFullInfo = rideSegments.length > 0 && rideSegments.every((s) => s.start_name && s.end_name);
   if (!hasFullInfo) return null;
@@ -282,6 +294,11 @@ function RouteSummary({ segments, boardingTime }: { segments: RouteSegment[]; bo
 
   const first = rideSegments[0];
   const last = rideSegments[rideSegments.length - 1];
+  const firstSubwayIdx = rideSegments.findIndex((s) => s.type === 'SUBWAY');
+  let lastSubwayIdx = -1;
+  for (let i = rideSegments.length - 1; i >= 0; i--) {
+    if (rideSegments[i].type === 'SUBWAY') { lastSubwayIdx = i; break; }
+  }
   // "OO행 | OO역 방면" — 승차 구간(SUBWAY)에만 있는 값이라 BUS가 첫 구간이면 표시 안 됨.
   const directionLabel = first.bound_for
     ? `${first.bound_for}행${first.next_stop_name ? ` | ${first.next_stop_name} 방면` : ''}`
@@ -294,6 +311,7 @@ function RouteSummary({ segments, boardingTime }: { segments: RouteSegment[]; bo
         <Text style={styles.routeSummaryText} numberOfLines={1}>
           {first.start_name}
           {first.type !== 'BUS' && <> (<LineNameSpan segment={first} />)</>}
+          {firstSubwayIdx === 0 && boardExitNo && <ExitNoSpan exitNo={boardExitNo} />}
         </Text>
       </View>
       {directionLabel && (
@@ -312,6 +330,8 @@ function RouteSummary({ segments, boardingTime }: { segments: RouteSegment[]; bo
               <Text style={styles.routeSummaryText} numberOfLines={1}>
                 {from.end_name}
                 {to.type !== 'BUS' && <> (<LineNameSpan segment={to} />)</>}
+                {i === lastSubwayIdx && lastSubwayIdx !== rideSegments.length - 1 && alightExitNo && <ExitNoSpan exitNo={alightExitNo} />}
+                {i + 1 === firstSubwayIdx && firstSubwayIdx !== 0 && boardExitNo && <ExitNoSpan exitNo={boardExitNo} />}
               </Text>
             </View>
             {to.type === 'BUS' && <BusLineRows segment={to} showInterval={false} />}
@@ -320,10 +340,17 @@ function RouteSummary({ segments, boardingTime }: { segments: RouteSegment[]; bo
       })}
       <View style={styles.routeSummaryLine}>
         <View style={styles.routeSummaryDotEnd} />
-        <Text style={styles.routeSummaryText} numberOfLines={1}>{last.end_name} (하차)</Text>
+        <Text style={styles.routeSummaryText} numberOfLines={1}>
+          {last.end_name} (하차)
+          {lastSubwayIdx === rideSegments.length - 1 && alightExitNo && <ExitNoSpan exitNo={alightExitNo} />}
+        </Text>
       </View>
     </View>
   );
+}
+
+function ExitNoSpan({ exitNo }: { exitNo: string }) {
+  return <Text style={styles.routeSummaryExitNo}> · {exitNo}번 출구</Text>;
 }
 
 // 카드 하나의 출발 마감(departure_deadline)이 지났는지 — 구버전 캐시라 필드 자체가 없으면
@@ -364,12 +391,18 @@ function RouteCandidatesHeader({ onBack, destination }: { onBack: () => void; de
   );
 }
 
-function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: { candidate: RouteCandidate; isCurrent: boolean; selecting: boolean; disabled: boolean; onPress: () => void }) {
+function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress, onViewRoute }: { candidate: RouteCandidate; isCurrent: boolean; selecting: boolean; disabled: boolean; onPress: () => void; onViewRoute?: () => void }) {
   const segments = candidate.segments;
   const priorityLabels = (candidate.priority_types ?? []).map((t) => PRIORITY_LABELS[t]).filter(Boolean);
   // 현재 알림(대표) 카드는 READY가 아니게 돼도 흐리지 않는다 — 유저가 "내가 탈 경로"로 계속
   // 참고할 수 있어야 하므로, 흐림 처리는 더 이상 선택 가능성이 없는 미채택 카드에만 준다.
   const dimmed = disabled && !isCurrent;
+  // 대중교통만 — 도보 구간 좌표가 2개 이상이거나(직선으로라도 그릴 수 있음) SUBWAY의
+  // ride_lane_legs(온디맨드로 승차 구간 곡선을 더 받아올 수 있음, 2026-09-28)가 있으면
+  // 버튼을 보여준다. 둘 다 없으면(구버전 캐시, WALK_ONLY 등) 그릴 경로 자체가 없다.
+  // DRIVING은 지도가 항상 메인 화면이라(hasDrivingMap) 이 버튼이 따로 필요 없다.
+  const canViewRoute = candidate.transit_type !== 'DRIVING'
+    && ((candidate.coords?.length ?? 0) >= 2 || (candidate.ride_lane_legs?.length ?? 0) >= 1);
 
   return (
     <TouchableOpacity
@@ -426,7 +459,12 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: {
       {candidate.transit_type !== 'DRIVING' && segments && segments.length > 0 && (
         <>
           <SegmentBar segments={segments} />
-          <RouteSummary segments={segments} boardingTime={candidate.boarding_time} />
+          <RouteSummary
+            segments={segments}
+            boardingTime={candidate.boarding_time}
+            boardExitNo={candidate.board_exit_no}
+            alightExitNo={candidate.alight_exit_no}
+          />
         </>
       )}
 
@@ -448,6 +486,12 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress }: {
           )}
         </Text>
         <View style={styles.metaRowRight}>
+          {canViewRoute && (
+            <TouchableOpacity style={styles.viewRouteBtn} onPress={onViewRoute} hitSlop={8}>
+              <Feather name="map" size={12} color="#5E5CE6" />
+              <Text style={styles.viewRouteBtnText}>동선 보기</Text>
+            </TouchableOpacity>
+          )}
           {selecting ? (
             <ActivityIndicator size="small" color="#0A84FF" />
           ) : isCurrent ? (
@@ -545,6 +589,9 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   // 갱신)은 즉시 끝나고, pollNow()의 서버 왕복은 백그라운드에서 진행되므로, 응답이 오면
   // (store 갱신) 자동으로 사라짐.
   const [selectingIndex, setSelectingIndex] = useState<number | null>(null);
+  // 대중교통 카드의 "동선 보기" — 캐러셀 없이 이 후보 하나만 지도에 그려서 별도 Modal로
+  // 띄운다(2026-09-24, DRIVING의 지도+캐러셀 화면과 별개 기능). null이면 안 뜸.
+  const [viewingRouteCandidate, setViewingRouteCandidate] = useState<RouteCandidate | null>(null);
 
   // 이동수단 탭(전체/버스/지하철/버스+지하철, 2026-09-09 도입, MIXED 탭 2026-09-10 추가) —
   // 후보 자체가 SUBWAY+BUS+MIXED 혼합 풀이라 candidate.transit_type으로 바로 필터링 가능.
@@ -734,6 +781,10 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
                   // 계속 참고 가능.
                   disabled={isReadOnly || isDeadlinePassed(candidate, nowTick)}
                   onPress={() => handleSelect(index, candidate)}
+                  onViewRoute={() => {
+                    dlog('ROUTE_SHAPE', `[탭] "동선 보기" route_id=${candidate.route_id} transit_type=${candidate.transit_type}`);
+                    setViewingRouteCandidate(candidate);
+                  }}
                 />
               ))
             )}
@@ -742,6 +793,16 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
             )}
           </BottomSheetScrollView>
         </>
+      )}
+
+      {/* 대중교통 카드의 "동선 보기" — DRIVING 지도(hasDrivingMap)와 별개 트리거라 조건
+          분기 밖에서 독립적으로 띄운다(2026-09-24). */}
+      {viewingRouteCandidate && (
+        <SingleRouteMapModal
+          candidate={viewingRouteCandidate}
+          destination={destination}
+          onBack={() => setViewingRouteCandidate(null)}
+        />
       )}
     </View>
   );
@@ -757,17 +818,15 @@ const MIN_CAMERA_PAD_DEG = 0.004; // 아주 짧은 경로(bounding box가 거의
 // 모듈 스코프에 둔다(2026-09-24 리뷰 중 정리 — 매 렌더 재선언될 이유가 없는 값).
 const HEADING_EMA_ALPHA = 0.8;
 const HEADING_INTERP_MS = 200;
-const ENDPOINT_PIN_WIDTH = 34;
+const ENDPOINT_PIN_WIDTH = 35.4;
+const ENDPOINT_PIN_HEIGHT = 28.3; // 비트맵 비율(160:212) 그대로면 폭 대비 너무 길쭉해 보여 명시적으로 낮춤
 
 // 출발/도착 마커 — SDK 기본 제공 심볼(symbol:'green'/'red')을 그대로 쓴다(2026-09-23,
 // 직접 그린 물방울 핀이 못생겨서 폐기). 캡션은 핀 머리 위쪽에 별도 라벨로 띄운다
 // (align:'Top' + offset) — 이전엔 align:'Center'로 핀 머리 안에 얹었는데, 이 프리셋들의
 // 핀 머리 중앙엔 흰 역삼각형이 비트맵으로 구워져 있어(AAR 안 navermap_default_marker_icon_*.png
 // 실측 확인) 텍스트와 계속 겹쳐 보였다. anchor 기본값이 이미 {x:0.5, y:1}(핀 바닥 끝이
-// 좌표를 가리킴)이라 별도 지정 불필요. height는 일부러 지정 안 한다 — width만 주면 실제
-// 비트맵 비율(AAR 실측 160:212)대로 SDK가 알아서 계산해준다는 게 공식 문서에 명시돼
-// 있는데(2026-09-24 리뷰 중 발견), 이전에 임의로 정한 44px는 그 비율과 미묘하게 달라
-// 핀이 살짝 찌그러져 보이고 있었다. zIndex 기본값이 0이라 경로선(zIndex 최대 10, 포커스
+// 좌표를 가리킴)이라 별도 지정 불필요. zIndex 기본값이 0이라 경로선(zIndex 최대 10, 포커스
 // 시 patternImage로 화살표까지 얹음)보다 낮으면 화살표가 마커 위를 덮어버린다(2026-09-23
 // 실기기 발견 — 출발점이 경로 시작점과 같아서 패턴의 첫 화살표가 핀과 겹침) — 경로보다
 // 항상 위에 그려지도록 여유 있게 높인다.
@@ -779,6 +838,7 @@ function RouteEndpointMarker({ latitude, longitude, label, symbol }: { latitude:
       latitude={latitude}
       longitude={longitude}
       width={ENDPOINT_PIN_WIDTH}
+      height={ENDPOINT_PIN_HEIGHT}
       zIndex={ENDPOINT_PIN_Z_INDEX}
       image={{ symbol }}
       caption={{
@@ -787,42 +847,67 @@ function RouteEndpointMarker({ latitude, longitude, label, symbol }: { latitude:
         offset: 4,
         color: '#000000',
         haloColor: '#FFFFFF',
-        textSize: 12,
+        textSize: 10,
       }}
     />
   );
 }
 
-// 자가용 후보 화면 — 네이버/카카오맵처럼 지도가 메인이고, 후보 카드들을 하단에 가로로
-// 깔아 스와이프하면 지도 위 강조 경로가 같이 바뀐다(2026-09-23, 기존 세로 카드 목록에서
-// 자가용만 이 방식으로 전환 — 대중교통은 좌표가 아직 없어 그대로 유지).
-function DrivingMapCarousel({
-  candidates, isCandidateCurrent, selectingIndex, isReadOnly, nowTick, onSelect,
-}: {
-  candidates: { candidate: RouteCandidate; index: number }[];
-  isCandidateCurrent: (candidate: RouteCandidate) => boolean;
-  selectingIndex: number | null;
-  isReadOnly: boolean;
-  nowTick: number;
-  onSelect: (index: number, candidate: RouteCandidate) => void;
-}) {
-  const mapRef = useRef<NaverMapViewRef>(null);
-  const mapReadyRef = useRef(false);
-  // 현재 위치 + 방향 화살표 — 위치(GPS)와 방향(나침반)은 완전히 다른 센서라 따로 구독한다.
-  // watchPositionAsync의 heading은 "GPS 이동 방향"이라 실제로 움직여야만 값이 나오고 제자리에
-  // 서서 폰만 돌리면 안 바뀐다(실기기로 확인) — 정지 상태에서도 반응하려면 자기장 센서 기반인
-  // watchHeadingAsync(나침반)를 써야 한다.
+const STATION_PILL_Z_INDEX = 40; // 경로선(10)보다 위, 출발/도착 핀(50)보다는 아래
+const STATION_PILL_HEIGHT = 20;
+
+// 승차역/환승역 알약(pill) 마커 — 네이버지도 네이티브 앱의 "지하철 로고+역이름을 하나의
+// 도형 안에 묶은" 스타일을 재현한다(2026-10-05, 실기기 스크린샷 비교 피드백). 라이브러리가
+// 기본 제공하는 image+caption 조합(아이콘과 텍스트가 분리됨)으로는 이 모양이 안 나와서,
+// NaverMapMarkerOverlay의 5번째 image 타입(Custom React View)을 쓴다 — 공식 문서가 "많이
+// 생성되면 성능에 영향"이라 경고하지만, 경로 하나당 역은 보통 1~4개뿐이라 괜찮다고 판단.
+function StationMarker({
+  latitude, longitude, name, color, mode,
+}: { latitude: number; longitude: number; name: string; color: string; mode: 'SUBWAY' | 'BUS' }) {
+  // 역/정류장 이름 길이에 따라 알약 너비를 대략 맞춘다(동적 텍스트 측정 API가 없어
+  // 추정치 사용). 상한을 두지 않는다(2026-10-07 피드백) — 예전엔 120px로 잘라서
+  // numberOfLines={1}과 맞물려 긴 이름이 "..."으로 생략됐는데, 그러느니 이름 전체가
+  // 다 보이는 쪽이 낫다는 판단.
+  const width = Math.max(48, 20 + name.length * 10);
+  return (
+    <NaverMapMarkerOverlay
+      latitude={latitude}
+      longitude={longitude}
+      width={width}
+      height={STATION_PILL_HEIGHT}
+      anchor={{ x: 0.5, y: 0.5 }}
+      zIndex={STATION_PILL_Z_INDEX}
+    >
+      <View
+        key={`${name}/${color}/${width}`}
+        collapsable={false}
+        style={[styles.stationPill, { width, height: STATION_PILL_HEIGHT, borderColor: color }]}
+      >
+        <MaterialIcons name={mode === 'BUS' ? 'directions-bus' : 'directions-subway'} size={11} color={color} />
+        <Text style={styles.stationPillText} numberOfLines={1}>{name}</Text>
+      </View>
+    </NaverMapMarkerOverlay>
+  );
+}
+
+// 현재 위치 + 방향 화살표 오버레이 — DrivingMapCarousel과 대중교통 SingleRouteMapModal이
+// 공용으로 쓴다(2026-09-24 추출). 위치(GPS)와 방향(나침반)은 완전히 다른 센서라 따로
+// 구독한다. watchPositionAsync의 heading은 "GPS 이동 방향"이라 실제로 움직여야만 값이
+// 나오고 제자리에 서서 폰만 돌리면 안 바뀐다(실기기로 확인) — 정지 상태에서도 반응하려면
+// 자기장 센서 기반인 watchHeadingAsync(나침반)를 써야 한다.
+//
+// expo-location의 watchHeadingAsync(안드로이드)는 TYPE_ACCELEROMETER+TYPE_MAGNETIC_FIELD를
+// SENSOR_DELAY_NORMAL(대략 200ms 간격)로 묶어서 계산한다(자이로 없음, expo-location
+// 네이티브 소스로 직접 확인, 2026-09-24) — 원시 이벤트 자체가 드문드문 오고 노이즈도 있다.
+// 2단계로 처리한다: ① 원시값을 지수평활(EMA, 각도 wraparound 보정)로 먼저 눌러서 "노이즈
+// 없는 목표값"을 만들고, ② 그 목표값으로 "직전 표시값→새 목표값"을 시간 기준 선형 보간해서
+// 화면 갱신 자체도 매끄럽게 잇는다. 여러 라운드의 실기기 피드백으로 확정(2026-09-24):
+// alpha는 0.8까지 올려 원시값을 거의 그대로 따라가게 하되(최소한의 노이즈 방어만 남김),
+// 보간 시간은 원시 이벤트 간격(~200ms)과 1:1로 맞춰서 다음 값이 도착하는 순간 직전에
+// 보간이 끝나도록 했다 — 정지 구간도, 지연도 둘 다 최소화하는 조합.
+function useMyLocationOverlay() {
   const [myPosition, setMyPosition] = useState<{ latitude: number; longitude: number } | null>(null);
   const [myBearing, setMyBearing] = useState(0);
-  // expo-location의 watchHeadingAsync(안드로이드)는 TYPE_ACCELEROMETER+TYPE_MAGNETIC_FIELD를
-  // SENSOR_DELAY_NORMAL(대략 200ms 간격)로 묶어서 계산한다(자이로 없음, expo-location
-  // 네이티브 소스로 직접 확인, 2026-09-24) — 원시 이벤트 자체가 드문드문 오고 노이즈도 있다.
-  // 2단계로 처리한다: ① 원시값을 지수평활(EMA, 각도 wraparound 보정)로 먼저 눌러서 "노이즈
-  // 없는 목표값"을 만들고, ② 그 목표값으로 "직전 표시값→새 목표값"을 시간 기준 선형 보간해서
-  // 화면 갱신 자체도 매끄럽게 잇는다. 여러 라운드의 실기기 피드백으로 확정(2026-09-24):
-  // alpha는 0.8까지 올려 원시값을 거의 그대로 따라가게 하되(최소한의 노이즈 방어만 남김),
-  // 보간 시간은 원시 이벤트 간격(~200ms)과 1:1로 맞춰서 다음 값이 도착하는 순간 직전에
-  // 보간이 끝나도록 했다 — 정지 구간도, 지연도 둘 다 최소화하는 조합.
   const emaBearingRef = useRef(0);
   const bearingFromRef = useRef(0);
   const bearingToRef = useRef(0);
@@ -877,6 +962,65 @@ function DrivingMapCarousel({
     };
   }, []);
 
+  const locationOverlay = myPosition
+    ? {
+        isVisible: true as const,
+        position: myPosition,
+        bearing: myBearing,
+        image: require('../../../assets/images/location_dot.png'),
+        imageWidth: 32,
+        imageHeight: 32,
+        subImage: require('../../../assets/images/location_arrow.png'),
+        subImageWidth: 18,
+        subImageHeight: 16,
+        subAnchor: { x: 0.5, y: 1 },
+      }
+    : { isVisible: false as const };
+
+  return { myPosition, locationOverlay };
+}
+
+// 좌표 배열의 bounding box에 맞춰 카메라를 이동 — DrivingMapCarousel/SingleRouteMapModal
+// 공용(2026-09-24 추출). animateCameraWithTwoCoords엔 padding 옵션이 없어서, 경로
+// bounding box 자체를 살짝 부풀려서 넘긴다 — 안 그러면 경로가 화면 가장자리에 딱 붙어
+// 답답해 보인다(2026-09-23). MIN_CAMERA_PAD_DEG는 아주 짧은 경로(bounding box가 거의
+// 0)에서도 최소 여백을 보장.
+function fitCameraToCoords(
+  mapRef: React.RefObject<NaverMapViewRef | null>,
+  coords: { lat: number; lng: number }[] | null | undefined,
+  pivot: { x: number; y: number } = { x: 0.5, y: 0.38 },
+) {
+  if (!coords || coords.length < 2) return;
+  const lats = coords.map((c) => c.lat);
+  const lngs = coords.map((c) => c.lng);
+  const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+  const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+  const latPad = Math.max((maxLat - minLat) * CAMERA_MARGIN_RATIO, MIN_CAMERA_PAD_DEG);
+  const lngPad = Math.max((maxLng - minLng) * CAMERA_MARGIN_RATIO, MIN_CAMERA_PAD_DEG);
+  mapRef.current?.animateCameraWithTwoCoords({
+    coord1: { latitude: minLat - latPad, longitude: minLng - lngPad },
+    coord2: { latitude: maxLat + latPad, longitude: maxLng + lngPad },
+    pivot,
+  });
+}
+
+// 자가용 후보 화면 — 네이버/카카오맵처럼 지도가 메인이고, 후보 카드들을 하단에 가로로
+// 깔아 스와이프하면 지도 위 강조 경로가 같이 바뀐다(2026-09-23, 기존 세로 카드 목록에서
+// 자가용만 이 방식으로 전환).
+function DrivingMapCarousel({
+  candidates, isCandidateCurrent, selectingIndex, isReadOnly, nowTick, onSelect,
+}: {
+  candidates: { candidate: RouteCandidate; index: number }[];
+  isCandidateCurrent: (candidate: RouteCandidate) => boolean;
+  selectingIndex: number | null;
+  isReadOnly: boolean;
+  nowTick: number;
+  onSelect: (index: number, candidate: RouteCandidate) => void;
+}) {
+  const mapRef = useRef<NaverMapViewRef>(null);
+  const mapReadyRef = useRef(false);
+  const { myPosition, locationOverlay } = useMyLocationOverlay();
+
   // 처음엔 대표("현재 알림") 후보에 포커스 — 못 찾으면(극단적 상황) 0번째.
   const [focusedListIndex, setFocusedListIndex] = useState(() =>
     Math.max(0, candidates.findIndex(({ candidate }) => isCandidateCurrent(candidate)))
@@ -885,23 +1029,8 @@ function DrivingMapCarousel({
   const safeFocusedListIndex = Math.min(focusedListIndex, candidates.length - 1);
 
   const focusCamera = (listIndex: number) => {
-    const coords = candidates[listIndex]?.candidate.coords;
-    if (!mapReadyRef.current || !coords || coords.length < 2) return;
-    const lats = coords.map((c) => c.lat);
-    const lngs = coords.map((c) => c.lng);
-    const minLat = Math.min(...lats), maxLat = Math.max(...lats);
-    const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
-    // animateCameraWithTwoCoords엔 padding 옵션이 없어서, 경로 bounding box 자체를 살짝
-    // 부풀려서 넘긴다 — 안 그러면 경로가 화면 가장자리에 딱 붙어 답답해 보인다(2026-09-23).
-    // MIN_CAMERA_PAD_DEG는 아주 짧은 경로(bounding box가 거의 0)에서도 최소 여백을 보장.
-    const latPad = Math.max((maxLat - minLat) * CAMERA_MARGIN_RATIO, MIN_CAMERA_PAD_DEG);
-    const lngPad = Math.max((maxLng - minLng) * CAMERA_MARGIN_RATIO, MIN_CAMERA_PAD_DEG);
-    mapRef.current?.animateCameraWithTwoCoords({
-      coord1: { latitude: minLat - latPad, longitude: minLng - lngPad },
-      coord2: { latitude: maxLat + latPad, longitude: maxLng + lngPad },
-      // 하단 캐러셀 카드에 경로가 가려지지 않도록 카메라 중심을 살짝 위로.
-      pivot: { x: 0.5, y: 0.38 },
-    });
+    if (!mapReadyRef.current) return;
+    fitCameraToCoords(mapRef, candidates[listIndex]?.candidate.coords);
   };
 
   // focusedCoords도 의존성에 넣어서, 포커스된 카드가 그대로여도(500m 이탈마다 재계산되는
@@ -936,33 +1065,12 @@ function DrivingMapCarousel({
       <NaverMapView
         ref={mapRef}
         style={{ flex: 1 }}
-        // 현위치 오버레이 — 원(주 아이콘, 고정)과 방향 화살표(보조 아이콘, bearing에 따라
-        // 회전)를 image/subImage로 분리한다. locationTrackingMode(SDK 자동 추적)는 안 쓰고
-        // (기본값 'None') position만 수동으로 넣는다 — 'Follow'/'Face' 트래킹모드는 카메라까지
-        // 움직이려 해서 우리가 짠 경로 bounding box 카메라 로직과 충돌한다. 화살표는 짧고
-        // 아담한 삼각형 지붕 모양(2026-09-24 — 첫 버전은 튀어나온 길이가 너무 길어 "꼬깔콘"
-        // 같다는 피드백으로 축소). 이전엔 원과 겹치는 부분을 사각형으로 이미지에 포함시켜
-        // "주 아이콘 뒤에 숨긴다"는 방식을 썼는데, 주 아이콘(원)의 불투명 영역은 사각형이
-        // 아니라 원형이라 사각형의 네 모서리가 원의 둥근 경계 밖으로 삐져나와 보이는 버그가
-        // 났다(실기기 확인, "원 뒤쪽에도 끝이 튀어나온다") — 그래서 겹침 자체를 없애고, 삼각형
-        // 밑변이 원 테두리에 살짝 닿기만 하도록 다시 그렸다(subAnchor를 이미지 맨 아래
-        // {x:0.5, y:1}로 둬서 좌표가 밑변 바로 아래에 오게 함).
-        locationOverlay={
-          myPosition
-            ? {
-                isVisible: true,
-                position: myPosition,
-                bearing: myBearing,
-                image: require('../../../assets/images/location_dot.png'),
-                imageWidth: 32,
-                imageHeight: 32,
-                subImage: require('../../../assets/images/location_arrow.png'),
-                subImageWidth: 18,
-                subImageHeight: 16,
-                subAnchor: { x: 0.5, y: 1 },
-              }
-            : { isVisible: false }
-        }
+        isShowZoomControls={false}
+        // 현위치 오버레이 — useMyLocationOverlay() 훅이 원(주 아이콘)+방향 화살표(보조
+        // 아이콘) 조합을 만들어준다(정의부 주석 참고). locationTrackingMode(SDK 자동 추적)는
+        // 안 쓰고(기본값 'None') position만 수동으로 넣는다 — 'Follow'/'Face' 트래킹모드는
+        // 카메라까지 움직이려 해서 우리가 짠 경로 bounding box 카메라 로직과 충돌한다.
+        locationOverlay={locationOverlay}
         onInitialized={() => {
           mapReadyRef.current = true;
           focusCamera(safeFocusedListIndex);
@@ -1057,7 +1165,254 @@ function DrivingMapCarousel({
   );
 }
 
+const TRANSIT_ROUTE_PATH_COLOR = '#5E5CE6'; // ride_lane_legs 자체가 없는 예외 상황(구버전 캐시 등) 전용 단색 폴백(자가용 초록과 구분)
+// 도보 구간의 실제 화면 색/모양은 아래 NaverMapPathOverlay에서 color를 'transparent'로
+// 덮어쓰고 route_walk_dot.png 이미지만 보여주므로, 이 값 자체는 지도에 그려지지 않는다
+// (세그먼트 객체의 color 필드를 채우기 위한 placeholder) — 실제 보이는 색은 그 PNG
+// 파일 자체의 색(네이버지도 스타일 파란 점, #007AFF)을 바꿔야 바뀐다(2026-10-02,
+// 기존 회색 점이 밝은 배경에서 잘 안 보인다는 피드백으로 교체 — 크기도 12px→28px로 키움).
+const WALK_ROUTE_PATH_COLOR = '#007AFF';
+
+// 대중교통 후보 카드의 "동선 보기" — 자가용(DrivingMapCarousel)과 달리 캐러셀 없이 이
+// 후보 하나만 지도에 그린다(2026-09-24). 도보(회색)와 노선별 승차 구간(막대바와 동일한
+// 색 — SUBWAY는 공식 노선색, BUS는 유형색)을 색깔별로 나눠 그린다 — drawSegments 참고.
+// SUBWAY의 환승 도보(역 구내)는 원본 ODsay 응답 자체에 좌표가 없어 앞뒤 구간을 잇는
+// 직선으로 자연히 근사되지만, BUS/MIXED의 모든 도보(최초/환승/최종)는 maasRP가 실제
+// 도로 기반 좌표를 이미 주므로(2026-09-30 실측 확인) coord_segments로 그 경계를 받아
+// 전부 회색 점선으로 그린다(2026-10-01 — 이전엔 이 경계 정보 자체가 없어 BUS/MIXED는
+// 도보 구간이 통째로 안 그려졌다). TRANSIT_ROUTE_PATH_COLOR 단색 폴백은 ride_lane_legs
+// 자체가 없는 구버전 캐시 등 예외 상황에만 쓰인다.
+
+function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: RouteCandidate; destination: string; onBack: () => void }) {
+  const mapRef = useRef<NaverMapViewRef>(null);
+  const { myPosition, locationOverlay } = useMyLocationOverlay();
+
+  // SUBWAY/BUS 공통(2026-09-28 SUBWAY 도입, 2026-09-30 BUS/MIXED 확장) — 승차 구간
+  // 좌표를 후보 계산 시점에 안 실어보낸다(loadLane 지연 로딩) — 이 화면이 열릴 때(=유저가
+  // 실제로 "동선 보기"를 눌렀을 때)만 온디맨드로 받아온다. 응답은 요청 legs와 길이·순서가
+  // 항상 같다(실패한 leg는 null, 2026-10-01) — 색은 이 응답이 아니라 같은 인덱스의
+  // 요청 legs(= candidate.ride_lane_legs)의 mode/bus_type으로 결정한다.
+  const [rideLegs, setRideLegs] = useState<({ line_name: string; coords: { lat: number; lng: number }[] } | null)[] | null>(null);
+  const [loadingRideCoords, setLoadingRideCoords] = useState(false);
+  const legs = candidate.ride_lane_legs;
+
+  useEffect(() => {
+    if (!legs || legs.length === 0) return;
+    let cancelled = false;
+    setLoadingRideCoords(true);
+    const modes = legs.map((l) => l.mode ?? 'SUBWAY').join(',');
+    dlog('ROUTE_SHAPE', `[요청] route_id=${candidate.route_id} legs=${legs.length}(${modes})`);
+    journeysApi.getSubwayRouteShape(legs)
+      .then((res) => {
+        const result = res.data?.legs ?? [];
+        if (!cancelled) setRideLegs(result);
+        const failed = result.filter((r) => !r || r.coords.length < 2).length;
+        dlog('ROUTE_SHAPE', `[응답] route_id=${candidate.route_id} 성공=${result.length - failed}/${result.length} 실패=${failed}`);
+      })
+      .catch((e) => {
+        if (!cancelled) setRideLegs([]);
+        dlog('ROUTE_SHAPE', `[실패] route_id=${candidate.route_id} 네트워크/파싱 오류 — ${e}`);
+      })
+      .finally(() => { if (!cancelled) setLoadingRideCoords(false); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [candidate.route_id]);
+
+  // 도보 + 노선별 승차 구간을 색깔별로 나눠서 그릴 세그먼트 목록. kind로 도보/승차를
+  // 구분해 렌더링 시 서로 다른 patternImage(도보=동그란 점, 승차=화살표)를 적용한다 —
+  // 네이버맵 네이티브 앱의 도보 경로가 촘촘한 원형 점선인 것과 동일한 스타일(2026-09-28,
+  // NaverMapPathOverlay의 pattern 정수배열 API는 이 래퍼가 노출하지 않고, 대신
+  // patternImage+patternInterval로 이미지 자체를 반복시키는 방식만 제공).
+  // ride_lane_legs 자체가 없으면(구버전 캐시 등) candidate.coords 전체를 단색 화살표
+  // 한 줄로 그린다.
+  const drawSegments = useMemo(() => {
+    const base = candidate.coords ?? [];
+    if (!legs || legs.length === 0) {
+      return base.length >= 2 ? [{ coords: base, color: TRANSIT_ROUTE_PATH_COLOR, kind: 'ride' as const }] : [];
+    }
+    const segments: { coords: { lat: number; lng: number }[]; color: string; kind: 'walk' | 'ride' }[] = [];
+
+    if (candidate.coord_segments && candidate.coord_segments.length > 0) {
+      // BUS/MIXED 일반형(2026-10-01) — coords를 coord_segments 순서대로 그대로 잘라나가며,
+      // WALK는 바로 그리고 RIDE는 같은 순번의 rideLegs로 교체한다(실패/미도착 시 저밀도
+      // 원본 좌표로 폴백 — 온디맨드 조회가 없거나 실패해도 그 구간만 거칠게라도 보여줌).
+      let offset = 0;
+      let rideIdx = 0;
+      for (const seg of candidate.coord_segments) {
+        const chunk = base.slice(offset, offset + seg.count);
+        offset += seg.count;
+        if (seg.kind === 'WALK') {
+          if (chunk.length >= 2) segments.push({ coords: chunk, color: WALK_ROUTE_PATH_COLOR, kind: 'walk' });
+          continue;
+        }
+        const requestLeg = legs[rideIdx];
+        const fetched = rideLegs?.[rideIdx];
+        rideIdx += 1;
+        const color = requestLeg?.mode === 'BUS' ? getBusTypeColor(requestLeg.bus_type) : getSubwayLineColor(requestLeg?.line_name);
+        const rideCoords = fetched && fetched.coords.length >= 2 ? fetched.coords : chunk;
+        if (rideCoords.length >= 2) segments.push({ coords: rideCoords, color, kind: 'ride' });
+      }
+      return segments;
+    }
+
+    // SUBWAY 기존 방식 — 처음/마지막 도보만 구분(coord_segments가 없는 경우의 폴백).
+    const headCount = candidate.walk_to_board_point_count ?? 0;
+    const tailCount = candidate.walk_from_alight_point_count ?? 0;
+    const walkToBoard = base.slice(0, headCount);
+    const walkFromAlight = tailCount > 0 ? base.slice(base.length - tailCount) : [];
+    if (walkToBoard.length >= 2) segments.push({ coords: walkToBoard, color: WALK_ROUTE_PATH_COLOR, kind: 'walk' });
+    legs.forEach((requestLeg, i) => {
+      const fetched = rideLegs?.[i];
+      if (!fetched || fetched.coords.length < 2) return;
+      const color = requestLeg.mode === 'BUS' ? getBusTypeColor(requestLeg.bus_type) : getSubwayLineColor(requestLeg.line_name);
+      segments.push({ coords: fetched.coords, color, kind: 'ride' });
+    });
+    if (walkFromAlight.length >= 2) segments.push({ coords: walkFromAlight, color: WALK_ROUTE_PATH_COLOR, kind: 'walk' });
+    return segments;
+  }, [candidate.coords, candidate.coord_segments, candidate.walk_to_board_point_count, candidate.walk_from_alight_point_count, legs, rideLegs]);
+
+  // drawSegments가 바뀔 때마다(=rideLegs 도착/재계산) 실제로 몇 개의 walk/ride 구간이
+  // 그려졌는지 기록 — "색은 맞는데 도보 점선이 아예 안 보인다" 같은 증상을 로그만으로
+  // 구분할 수 있게 한다(2026-10-02, 실기기 테스트 대비 추가).
+  useEffect(() => {
+    const walkCount = drawSegments.filter((s) => s.kind === 'walk').length;
+    const rideCount = drawSegments.filter((s) => s.kind === 'ride').length;
+    dlog('ROUTE_SHAPE', `[렌더] route_id=${candidate.route_id} walk구간=${walkCount} ride구간=${rideCount} coord_segments유무=${!!candidate.coord_segments}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawSegments]);
+
+  // 승차역/환승역 알약 마커 목록 — 최종 하차역은 제외한다(2026-10-05, 출발/도착 핀이 이미
+  // 도착 지점을 표시하므로 중복). leg[0].startName(최초 승차역) + 마지막 leg를 제외한 각
+  // leg의 endName(환승역)만 뽑는다 — 중간 환승역은 "leg[i].endName == leg[i+1].startName"이
+  // 항상 성립하므로(같은 물리적 역), 마지막 leg만 건너뛰면 중복 없이 전부 나온다. 좌표는
+  // 온디맨드로 받아온 rideLegs[i]의 첫/끝 좌표를 쓴다 — leg 자체의 좌표(candidate.ride_lane_legs)엔
+  // 좌표가 없고 이름만 있다(동선 보기 지연 로딩 설계).
+  const stationMarkers = useMemo(() => {
+    if (!legs || legs.length === 0 || !rideLegs) return [];
+    const markers: { lat: number; lng: number; name: string; color: string; mode: 'SUBWAY' | 'BUS' }[] = [];
+    legs.forEach((leg, i) => {
+      const fetched = rideLegs[i];
+      if (!fetched || fetched.coords.length < 2) return;
+      if (i === 0 && leg.start_name) {
+        const mode = leg.mode === 'BUS' ? 'BUS' : 'SUBWAY';
+        const color = mode === 'BUS' ? getBusTypeColor(leg.bus_type) : getSubwayLineColor(leg.line_name);
+        markers.push({ lat: fetched.coords[0].lat, lng: fetched.coords[0].lng, name: leg.start_name, color, mode });
+      }
+      if (i < legs.length - 1 && leg.end_name) {
+        // 환승역은 방금 타고 온 노선(leg)이 아니라 "다음에 갈아탈 노선"(nextLeg) 색으로
+        // 표시한다 — 7호선으로 도착해도 4호선으로 갈아타면 4호선 색이어야 함(2026-10-05 피드백).
+        const nextLeg = legs[i + 1];
+        const mode = nextLeg.mode === 'BUS' ? 'BUS' : 'SUBWAY';
+        const color = mode === 'BUS' ? getBusTypeColor(nextLeg.bus_type) : getSubwayLineColor(nextLeg.line_name);
+        // 좌표도 색과 마찬가지로 "다음 leg"를 기준으로 삼는다 — leg i(방금 탄 구간)와
+        // leg i+1(갈아탈 구간)은 각자 독립적인 ODsay loadLane 호출로 따로 받아온
+        // 좌표라, leg i의 끝점이 leg i+1이 실제로 그려지는 시작점과 다를 수 있다
+        // (2026-10-07 실기기 피드백 — 색은 다음 노선인데 위치는 "방금 탄 구간 끝"에
+        // 찍혀서 환승 직전처럼 보이던 문제). leg i+1 좌표가 아직 없으면(온디맨드 로딩
+        // 중/실패) leg i의 끝점으로 폴백한다.
+        const nextFetched = rideLegs[i + 1];
+        const anchor = nextFetched && nextFetched.coords.length >= 2
+          ? nextFetched.coords[0]
+          : fetched.coords[fetched.coords.length - 1];
+        markers.push({ lat: anchor.lat, lng: anchor.lng, name: leg.end_name, color, mode });
+      }
+    });
+    return markers;
+  }, [legs, rideLegs]);
+
+  const fullCoords = useMemo(() => drawSegments.flatMap((s) => s.coords), [drawSegments]);
+  const origin = fullCoords[0];
+  const destinationPoint = fullCoords[fullCoords.length - 1];
+  // 캐러셀이 없어 화면 하단을 비워둘 필요가 없으므로, 자가용 지도(pivot y:0.38, 하단
+  // 캐러셀 회피용)와 달리 화면 정중앙에 경로를 둔다.
+  const refit = () => fitCameraToCoords(mapRef, fullCoords, { x: 0.5, y: 0.5 });
+
+  // 온디맨드 승차 구간 좌표가 늦게 도착하면(지도 초기화 이후) 경로가 넓어지므로 다시 피팅.
+  useEffect(() => {
+    if (rideLegs && rideLegs.length > 0) refit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rideLegs]);
+
+  return (
+    <Modal visible animationType="slide" onRequestClose={onBack} statusBarTranslucent>
+      <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF' }} edges={['top', 'bottom']}>
+        <RouteCandidatesHeader onBack={onBack} destination={destination} />
+        <View style={{ flex: 1 }}>
+          <NaverMapView ref={mapRef} style={{ flex: 1 }} isShowZoomControls={false} locationOverlay={locationOverlay} onInitialized={refit}>
+            {drawSegments.map((seg, i) => (
+              <NaverMapPathOverlay
+                key={i}
+                coords={seg.coords.map((c) => ({ latitude: c.lat, longitude: c.lng }))}
+                // 도보 구간은 바탕 실선을 투명 처리하고 동그란 점 이미지만 촘촘한 간격으로
+                // 반복시켜, 네이버맵 네이티브 앱의 도보 경로(원형 점선)와 동일한 느낌을 낸다.
+                // patternImage는 (patternInterval x width) 크기 사각형에 맞춰 늘어나므로
+                // (2026-10-02 실기기 확인 — 화살표는 원래 길쭉해서 안 티났지만 점은 폭(6)과
+                // 간격(22)이 달라 타원으로 찌그러짐), 정원으로 보이려면 width를
+                // patternInterval과 같게 맞춰야 한다.
+                color={seg.kind === 'walk' ? 'transparent' : seg.color}
+                width={seg.kind === 'walk' ? 18 : 6}
+                zIndex={10}
+                patternImage={
+                  seg.kind === 'walk'
+                    ? require('../../../assets/images/route_walk_dot.png')
+                    : require('../../../assets/images/route_arrow.png')
+                }
+                patternInterval={seg.kind === 'walk' ? 26 : 60}
+              />
+            ))}
+            {stationMarkers.map((m, i) => (
+              <StationMarker key={`${m.name}-${i}`} latitude={m.lat} longitude={m.lng} name={m.name} color={m.color} mode={m.mode} />
+            ))}
+            {origin && <RouteEndpointMarker latitude={origin.lat} longitude={origin.lng} label="출발" symbol="green" />}
+            {destinationPoint && (
+              <RouteEndpointMarker latitude={destinationPoint.lat} longitude={destinationPoint.lng} label="도착" symbol="red" />
+            )}
+          </NaverMapView>
+
+          {loadingRideCoords && (
+            <View style={styles.routeShapeLoadingBadge}>
+              <ActivityIndicator size="small" color="#5E5CE6" />
+              <Text style={styles.routeShapeLoadingText}>실제 경로 불러오는 중...</Text>
+            </View>
+          )}
+
+          <View style={styles.mapControls}>
+            <TouchableOpacity
+              style={styles.mapControlBtn}
+              disabled={!myPosition}
+              onPress={() => {
+                if (!myPosition) return;
+                mapRef.current?.animateCameraTo({ latitude: myPosition.latitude, longitude: myPosition.longitude, zoom: 17 });
+              }}
+            >
+              <Feather name="crosshair" size={18} color={myPosition ? '#1A1A1A' : '#C7C7CC'} />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.mapControlBtn} onPress={refit}>
+              <Feather name="maximize" size={18} color="#1A1A1A" />
+            </TouchableOpacity>
+          </View>
+        </View>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
 const styles = StyleSheet.create({
+  routeShapeLoadingBadge: {
+    position: 'absolute', top: 16, left: 16,
+    flexDirection: 'row', alignItems: 'center', gap: 6,
+    backgroundColor: '#FFFFFF', borderRadius: 16,
+    paddingHorizontal: 12, paddingVertical: 8,
+    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 3,
+  },
+  routeShapeLoadingText: { fontSize: 12, fontWeight: '600', color: '#5A5A5F' },
+  stationPill: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3,
+    backgroundColor: '#FFFFFF', borderRadius: 10, borderWidth: 1.2,
+    paddingHorizontal: 6,
+    shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.2, shadowRadius: 2, elevation: 2,
+  },
+  stationPillText: { fontSize: 9, fontWeight: '700', color: '#1A1A1A', flexShrink: 1 },
   mapControls: { position: 'absolute', top: 16, right: 16, gap: 10 },
   mapControlBtn: {
     width: 40, height: 40, borderRadius: 20,
@@ -1159,9 +1514,15 @@ const styles = StyleSheet.create({
   // 도트(8) + gap(6)만큼 들여써서 위 승차역 텍스트와 시작 위치를 맞춘다.
   routeSummaryDirection: { fontSize: 11, color: '#8E8E93', marginLeft: 14, marginTop: -1 },
   routeSummaryBoardingTime: { color: '#FF3B30', fontWeight: '700' },
+  routeSummaryExitNo: { fontSize: 12, color: '#8E8E93', fontWeight: '500' },
   divider: { height: 1, backgroundColor: '#E5E5E5', marginTop: 4, marginBottom: 10 },
   metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
   metaRowRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  viewRouteBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    backgroundColor: '#EEEDFB', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4,
+  },
+  viewRouteBtnText: { fontSize: 11, fontWeight: '700', color: '#5E5CE6' },
   metaText: { fontSize: 12, color: '#666666' },
   separator: { fontSize: 12, color: '#CCCCCC', marginHorizontal: 6 },
   footnote: { fontSize: 11, color: '#AAAAAA', textAlign: 'center', marginTop: 4 },

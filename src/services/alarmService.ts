@@ -58,6 +58,21 @@ const DUPLICATE_CALL_GUARD_MS = 5000;
 // 서버가 /arrive 등을 반영하는 데 걸리는 시간보다 넉넉하게 잡음(AlarmManager.wasRecentlyStopped() 참고).
 const RECENTLY_STOPPED_WINDOW_MS = 15000;
 
+// 출구 안내(OSM/TMAP, 2026-10-07) 실기기 테스트용 — pollPersonal/pollGroup 공용. 화면에 출구
+// 번호가 안 보이거나 틀려 보일 때 서버가 실제로 뭘 보냈는지 네트워크 캡처 없이 logcat만으로
+// 바로 확인하기 위함.
+function summarizeCandidatesForLog(candidates: any[]): string {
+  const bySrc: Record<string, number> = {};
+  for (const c of candidates) {
+    const k = c.transit_type ?? 'UNKNOWN';
+    bySrc[k] = (bySrc[k] ?? 0) + 1;
+  }
+  const exitInfo = candidates
+    .filter((c) => c.board_exit_no != null || c.alight_exit_no != null)
+    .map((c) => `${c.transit_type}:승${c.board_exit_no ?? '-'}/하${c.alight_exit_no ?? '-'}`);
+  return `총${candidates.length}개 ${JSON.stringify(bySrc)} 출구정보=[${exitInfo.join(', ')}]`;
+}
+
 interface AlarmTarget {
   alarmType: AlarmType;
   destination: string;
@@ -421,6 +436,9 @@ class AlarmRunner {
       // 다른 화면을 다녀와도 최신 후보가 보인다.
       useRouteCandidatesStore.getState().setCandidates(`j_${this.target.journeyId}`, candidates, departure_alarm_time, no_candidates_reason);
       dlog('FOREGROUND', `[포그라운드] /location 응답 — journeyId:${this.target.journeyId} status:${journey_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time}`);
+      if (candidates && candidates.length > 0) {
+        dlog('FOREGROUND', `[포그라운드] /location candidates — ${summarizeCandidatesForLog(candidates)}`);
+      }
       // 지금 떠 있는 알람 목록 화면이 있으면(생성 직후 화면 등) 재조회 없이 즉시 반영하게 알림
       emitAlarmLocationUpdate({ journeyId: this.target.journeyId, status: journey_status, departureAlarmTime: departure_alarm_time });
       if (interval !== null) {
@@ -522,6 +540,9 @@ class AlarmRunner {
       // 개인/막차와 동일하게 그룹도 store에 갱신한다(pollPersonal 참고).
       useRouteCandidatesStore.getState().setCandidates(`a_${this.target.appointmentId}`, candidates, departure_alarm_time, no_candidates_reason);
       dlog('FOREGROUND', `[포그라운드] /location 응답 — appointmentId:${this.target.appointmentId} participantStatus:${participant_status} appointmentStatus:${appointment_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time}`);
+      if (candidates && candidates.length > 0) {
+        dlog('FOREGROUND', `[포그라운드] /location candidates — ${summarizeCandidatesForLog(candidates)}`);
+      }
       useAppointmentStatusStore.getState().setStatus(this.target.appointmentId, appointment_status);
       // 지금 떠 있는 알람 목록 화면이 있으면(생성 직후 화면 등) 재조회 없이 즉시 반영하게 알림
       emitAlarmLocationUpdate({ appointmentId: this.target.appointmentId, status: participant_status, departureAlarmTime: departure_alarm_time });
