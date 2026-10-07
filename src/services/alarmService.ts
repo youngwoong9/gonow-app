@@ -44,7 +44,7 @@ import { emitAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import type { KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
 
 const DEFAULT_INTERVAL = 30;
-// ⚠️ 2026-08-14 임시 테스트 코드 — 검증 끝나면 반드시 제거할 것. 플라스크가 주는 interval(최대
+// ⚠️ 임시 테스트 코드 — 검증 끝나면 반드시 제거할 것. 플라스크가 주는 interval(최대
 // 300초)을 기다리면 테스트 한 사이클에 5분씩 걸려서, 서버 값을 무시하고 이 값으로 강제 고정한다.
 // null로 두면 원래대로(서버 값 사용) 동작 — 원복 시 이 줄과 아래 사용처의 `?? interval`을
 // `interval` 하나로 되돌리면 된다.
@@ -58,7 +58,7 @@ const DUPLICATE_CALL_GUARD_MS = 5000;
 // 서버가 /arrive 등을 반영하는 데 걸리는 시간보다 넉넉하게 잡음(AlarmManager.wasRecentlyStopped() 참고).
 const RECENTLY_STOPPED_WINDOW_MS = 15000;
 
-// 출구 안내(OSM/TMAP, 2026-10-07) 실기기 테스트용 — pollPersonal/pollGroup 공용. 화면에 출구
+// 출구 안내(OSM/TMAP) 실기기 테스트용 — pollPersonal/pollGroup 공용. 화면에 출구
 // 번호가 안 보이거나 틀려 보일 때 서버가 실제로 뭘 보냈는지 네트워크 캡처 없이 logcat만으로
 // 바로 확인하기 위함.
 function summarizeCandidatesForLog(candidates: any[]): string {
@@ -148,7 +148,7 @@ class AlarmRunner {
       return;
     }
     dlog('FOREGROUND', `[alarmService.start] 완료 — id:${id} 폴링 시작`);
-    // 2026-08-14: 이 최초 호출은 스테일 타이머가 만들어낼 수 없다(막 생성된 러너라 애초에
+    // 이 최초 호출은 스테일 타이머가 만들어낼 수 없다(막 생성된 러너라 애초에
     // pollTimer 자체가 없음) — 아래 poll()의 isKeyActivelyTracked() 방어 체크는 오히려
     // addActiveId()가 아직 저장을 못 끝냈을 때 이 최초 poll을 막아버리는 부작용만 있으므로
     // 이 호출에서만 건너뛴다(skipActiveCheck=true).
@@ -175,7 +175,7 @@ class AlarmRunner {
         // preserveNavInfo=true는 "실제로 반복 여정이라 파킹함"(AlarmManager.stop()의 계산 결과)과
         // "forgetIfExists()가 무조건 안 건드림"(호출부가 별도로 판단) 두 경우 모두에서 온다 —
         // 이 지점만 봐서는 어느 쪽인지 단정할 수 없으므로 "반복 여정" 대신 중립적으로 표현한다
-        // (실기기 테스트 중 이 로그가 비반복 알람에도 찍혀서 혼란을 준 적이 있음, 2026-08-18).
+        // (비반복 알람에도 이 로그가 찍혀 혼란을 줄 수 있어 중립적으로 표현).
         dlog('FOREGROUND', `[alarmService.stop] nav info 유지(preserveNavInfo=true) key:${navKey}`);
       } else {
         removeAlarmNavInfo(navKey).catch(() => {});
@@ -222,7 +222,7 @@ class AlarmRunner {
 
   private scheduleNextPoll(): void {
     if (this.pollTimer) clearTimeout(this.pollTimer);
-    // 2026-08-14(버그3/8, 재발 수정): pollPersonal/pollGroup의 성공 콜백은 poll()의 AppState
+    // pollPersonal/pollGroup의 성공 콜백은 poll()의 AppState
     // 체크를 거치지 않고 바로 이 함수를 부른다 — 포그라운드에서 시작한 호출의 응답이 그 사이
     // 백그라운드 전환된 뒤에 도착하면, 여기서 무조건 새 타이머를 걸었었다. 그 타이머가 다음
     // 포그라운드 복귀 시점과 겹치면 pauseAll()이 미처 못 잡은 채로 낡은 페이스 그대로 실제
@@ -250,7 +250,7 @@ class AlarmRunner {
     this.poll(true);
   }
 
-  // 2026-08-14(버그3/8, 재발 수정): 백그라운드 전환 시점에 AlarmManager.pauseAll()이 호출한다 —
+  // 백그라운드 전환 시점에 AlarmManager.pauseAll()이 호출한다 —
   // 포그라운드에서 마지막으로 걸어둔 pollTimer(scheduleNextPoll())를 그대로 두면, 백그라운드 중
   // 안드로이드가 이 JS 타이머 발동을 지연시켰다가 다음 포그라운드 복귀와 거의 동시에 몰아서
   // 발동시킬 수 있다 — 그 순간엔 poll()의 AppState 체크가 이미 'active'를 보고 통과해버려서,
@@ -264,10 +264,9 @@ class AlarmRunner {
     }
   }
 
-  // 2026-08-14(버그3/8): 단순 포그라운드 복귀(AlarmManager.resumeAll())에서만 쓴다. 예전엔
-  // resumePolling()을 그대로 재사용해서 경과 시간과 무관하게 항상 즉시 poll했는데, 포그라운드/
-  // 백그라운드를 빠르게 반복하면 매번 실제로 서버를 호출하게 되어 서버가 지시한 interval보다
-  // 오히려 더 자주 호출하는 방향으로 새는 문제가 있었다(사용자 지적으로 발견). 마지막 실제
+  // 단순 포그라운드 복귀(AlarmManager.resumeAll())에서만 쓴다 — 경과 시간과 무관하게 항상
+  // 즉시 poll하는 resumePolling()을 재사용하면, 포그라운드/백그라운드를 빠르게 반복할 때마다
+  // 매번 실제로 서버를 호출해서 서버가 지시한 interval보다 더 자주 호출하게 샌다. 마지막 실제
   // 호출(포그라운드/백그라운드 공통 — getLastCallTime()) 이후 interval만큼 지났을 때만 즉시
   // poll하고, 안 지났으면 남은 시간만큼만 다시 예약한다.
   async resumeIfDue(): Promise<void> {
@@ -276,8 +275,8 @@ class AlarmRunner {
     // AlarmManager.runners에 계속 남아있다 — resumeAll()에 계속 휩쓸리므로, 포그라운드
     // 복귀 시 여기서 불필요한 재폴링을 만들지 않도록 걸러야 한다.
     //
-    // 2026-08-18(실기기로 발견, 사용자 제보): 예전엔 이 판단을 this.status(러너가 마지막으로
-    // "스스로" 관찰한 상태) 기준의 값싼 사전 필터로 먼저 걸렀었다 — `if (['NEARDEST','READY',
+    // this.status(러너가 마지막으로 "스스로" 관찰한 상태) 기준의 값싼 사전 필터로 먼저
+    // 거르면 안 된다 — `if (['NEARDEST','READY',
     // 'DEPARTING'].includes(this.status)) return;`. 근데 READY→DEPARTING→MOVING 전환은
     // 전부 지오펜스(백그라운드/헤드리스)가 감지하므로, 포그라운드 러너 인스턴스는 이 전환들을
     // 하나도 못 보고 this.status가 옛 값(예: "READY")에 계속 묶여있을 수 있다. 그 상태로
@@ -334,13 +333,12 @@ class AlarmRunner {
     dlog('FOREGROUND', `poll() 진입 — id:${idForLog} skipActiveCheck:${skipActiveCheck} AppState:${AppState.currentState} polling:${this.polling} status:${this.status}`);
     if (!this.target) return;
     if (AppState.currentState !== 'active') {
-      // 백그라운드에선 backgroundLocationTask.ts의 네이티브 GPS 구독이 폴링을 전담한다(버그3/8,
-      // 2026-08-14) — 그냥 두면 둘이 동시에 /location을 호출해서 syncStagedAlarms()가 경합하며
-      // 단계별 알람이 중복 등록될 수 있음(실사용 중 재현됨).
-      // 2026-08-14(버그3/8, 추가 발견): 예전엔 여기서도 scheduleNextPoll()로 JS 타이머 체인을
-      // 계속 이어갔는데, JS 타이머는 백그라운드에서 지연됐다가 포그라운드 복귀 직후 몰아서
-      // 발동할 수 있어서(오늘 다른 곳에서도 확인된 문제) — 이 낡은 타이머가 resumeIfDue()가
-      // 방금 경과 시간 기준으로 정확히 예약해둔 새 타이머를 무시하고 즉시 실제 호출을
+      // 백그라운드에선 backgroundLocationTask.ts의 네이티브 GPS 구독이 폴링을 전담한다 —
+      // 그냥 두면 둘이 동시에 /location을 호출해서 syncStagedAlarms()가 경합하며 단계별
+      // 알람이 중복 등록될 수 있다. 여기서 scheduleNextPoll()로 JS 타이머 체인을 계속
+      // 이어가면 안 된다 — JS 타이머는 백그라운드에서 지연됐다가 포그라운드 복귀 직후
+      // 몰아서 발동할 수 있어서, 이 낡은 타이머가 resumeIfDue()가 방금 경과 시간 기준으로
+      // 정확히 예약해둔 새 타이머를 무시하고 즉시 실제 호출을
       // 만들어버리는 버그가 실기기로 확인됐다. 백그라운드에서는 이 타이머 체인 자체를 아예
       // 안 만들고(기존 것도 확실히 취소), 포그라운드 복귀 시 resumeIfDue()가 공유된
       // lastCallTimes 기준으로 새로 정확하게 예약하도록 전적으로 맡긴다.
@@ -355,7 +353,7 @@ class AlarmRunner {
       dlog('FOREGROUND', `poll() 차단 — id:${idForLog} 이미 진행 중`);
       return;
     }
-    // 2026-08-14(버그3/8, 재검토 중 실기기로 발견): resumeIfDue()가 예약한 타이머가
+    // resumeIfDue()가 예약한 타이머가
     // _layout.tsx의 AppState 디바운스 결함(같은 방향 이벤트만 보고 판단해서, background→
     // active→background처럼 짧은 시간에 방향이 왕복되면 두 번째 background에서
     // pauseAll()이 스킵될 수 있음)으로 인해 안 지워진 채 남았다가, 이 runner가 이미
@@ -399,7 +397,7 @@ class AlarmRunner {
   private async pollPersonal(lat: number, lng: number): Promise<void> {
     if (!this.target?.journeyId) return;
     const key = `j_${this.target.journeyId}`;
-    // 2026-08-14(버그3/8, 재발 수정): 알람 생성 직후 짧은 AppState 블립(시트 닫힘 등으로
+    // 알람 생성 직후 짧은 AppState 블립(시트 닫힘 등으로
     // background→active가 순간적으로 찍히는 것) 동안 백그라운드 네이티브 구독이 잠깐 켜져서,
     // 이 foreground poll()(GPS 콜드 픽스라 몇 초 걸릴 수 있음)과 경쟁해 같은 alarm에 실제
     // /location 호출이 중복으로 나가는 문제가 실기기로 재현됐다. AppState 전환 자체를 디바운스
@@ -416,19 +414,18 @@ class AlarmRunner {
       return;
     }
     dlog('FOREGROUND', `[포그라운드] /location 호출 — journeyId:${this.target.journeyId} (${lat.toFixed(5)}, ${lng.toFixed(5)}) interval:${this.intervalSec}s`);
-    // 2026-08-14(버그3/8): 백그라운드 헤드리스 틱과 동일하게, 호출 시도 시점에 바로 기록한다(성공
+    // 백그라운드 헤드리스 틱과 동일하게, 호출 시도 시점에 바로 기록한다(성공
     // 여부와 무관 — 실패해도 다음 tick에서 바로 재시도하지 않도록). AlarmManager.resumeAll()이
     // 포그라운드 복귀 시 이 값 기준으로 "경과 시간"을 계산해 불필요한 중복 호출을 막는다.
     setLastCallTime(key, Date.now()).catch(() => {});
     const token = getToken();
     if (!token) { dlog('FOREGROUND', `[포그라운드] 토큰 없음 — journeyId:${this.target.journeyId} 호출 스킵`); this.scheduleNextPoll(); return; }
     try {
-      // 2026-08-14(재검토 발견): 예전엔 fetch 기반 journeysApi.updateLocation()을 썼는데, 이 poll()
-      // 타이머가 하필 백그라운드 전환 직전에 발동하면(실기기로 재현 — 그룹 알람 테스트 중 응답이
-      // 4분 뒤 포그라운드 복귀 시점에야 도착) 응답이 무한 대기했다. patchLocation()은 이미 같은
-      // 문제(JS setTimeout 기반 타임아웃이 백그라운드에서 제때 안 먹힘, docs/history/
-      // resolved-bugs.md 2026-08-13 참고)를 XMLHttpRequest.timeout(네이티브 레벨 타임아웃)으로
-      // 해결한 검증된 경로라 — 포그라운드 경로도 여기에 통일해서 같은 보호를 받게 한다.
+      // fetch 기반 journeysApi.updateLocation()은 이 poll() 타이머가 하필 백그라운드 전환
+      // 직전에 발동하면 응답이 무한 대기할 수 있다(JS setTimeout 기반 타임아웃이 백그라운드에서
+      // 제때 안 먹힘, docs/history/resolved-bugs.md 참고). patchLocation()은 이미 같은 문제를
+      // XMLHttpRequest.timeout(네이티브 레벨 타임아웃)으로 해결한 검증된 경로라 — 포그라운드
+      // 경로도 여기에 통일해서 같은 보호를 받게 한다.
       const res = await patchLocation(`/api/journeys/${this.target.journeyId}/location`, token, lat, lng);
       if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 data 없음 — journeyId:${this.target.journeyId}`); return; }
       const { journey_status, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason } = res.data;
@@ -454,9 +451,8 @@ class AlarmRunner {
         const key = `j_${this.target!.journeyId}`;
         setDesiredInterval(key, effectiveInterval).catch(() => {});
       }
-      // 2026-08-14: 등록 시점 대신 실제 호출 성공 시점에 "다음 호출까지 약 N초"를 알려준다
-      // (backgroundLocationTask.ts와 동일한 원칙 — 사용자 피드백으로 등록 이벤트 알림 제거).
-      // 2026-08-14(사용자 요청): 서버가 실제로 준 값도 함께 보여준다(interval: 서버값 →
+      // 등록 시점 대신 실제 호출 성공 시점에 "다음 호출까지 약 N초"를 알려준다
+      // (backgroundLocationTask.ts와 동일한 원칙). 서버가 실제로 준 값도 함께 보여준다(interval: 서버값 →
       // 적용값초) — DEBUG_FORCE_INTERVAL_SEC로 강제 중일 때 서버 원본값을 가리지 않기 위함.
       sendDebugNotification('GPS 호출 완료(포그라운드)', `journeyId:${this.target!.journeyId} status:${journey_status} interval: ${interval != null ? interval : '유지'} → ${this.intervalSec}초`).catch(() => {});
       dlog('FOREGROUND', `journeyId:${this.target!.journeyId} /location 응답 status:${journey_status}`);
@@ -517,7 +513,7 @@ class AlarmRunner {
   private async pollGroup(lat: number, lng: number): Promise<void> {
     if (!this.target?.appointmentId) return;
     const key = `a_${this.target.appointmentId}`;
-    // 2026-08-14(버그3/8, 재발 수정): pollPersonal과 동일한 중복 호출 가드 — 위 주석 참고.
+    // pollPersonal과 동일한 중복 호출 가드 — 위 주석 참고.
     const recentCall = await getLastCallTime(key);
     if (recentCall > 0 && Date.now() - recentCall < DUPLICATE_CALL_GUARD_MS) {
       const desired = await getDesiredInterval(key);
@@ -527,12 +523,12 @@ class AlarmRunner {
       return;
     }
     dlog('FOREGROUND', `[포그라운드] /location 호출 — appointmentId:${this.target.appointmentId} (${lat.toFixed(5)}, ${lng.toFixed(5)}) interval:${this.intervalSec}s`);
-    // 2026-08-14(버그3/8): pollPersonal과 동일 — 호출 시도 시점에 바로 기록(성공 여부 무관).
+    // pollPersonal과 동일 — 호출 시도 시점에 바로 기록(성공 여부 무관).
     setLastCallTime(key, Date.now()).catch(() => {});
     const token = getToken();
     if (!token) { dlog('FOREGROUND', `[포그라운드] 토큰 없음 — appointmentId:${this.target.appointmentId} 호출 스킵`); this.scheduleNextPoll(); return; }
     try {
-      // 2026-08-14(재검토 발견): pollPersonal과 동일 — fetch 기반 대신 네이티브 레벨 타임아웃을
+      // pollPersonal과 동일 — fetch 기반 대신 네이티브 레벨 타임아웃을
       // 쓰는 patchLocation()으로 통일(위 pollPersonal의 상세 주석 참고).
       const res = await patchLocation(`/api/appointments/${this.target.appointmentId}/participants/location`, token, lat, lng);
       if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 데이터 없음 — appointmentId:${this.target.appointmentId}`); return; }
@@ -623,8 +619,8 @@ class AlarmRunner {
       if (departureAlarmTime) this.lastDepartureAlarmTime = departureAlarmTime;
       // departureAlarmTime이 null이어도(NO_ROUTE 확정) syncStages는 항상 호출해야 한다 —
       // syncStagedAlarms()가 null을 받으면 이전에 예약해둔 로컬 1차/2차 알람을 취소하는데,
-      // 여기서 걸러버리면 그 취소 로직이 아예 호출되지 못한다(2026-09-22 발견 — 경로가
-      // 없어진 뒤에도 예전에 잡힌 알람이 그대로 남아있는 버그의 원인).
+      // 여기서 걸러버리면 그 취소 로직이 아예 호출되지 못해 경로가 없어진 뒤에도
+      // 예전에 잡힌 알람이 그대로 남는다.
       await this.syncStages(preparationTime, whichStation, departureAlarmTime);
       return;
     }
@@ -642,7 +638,7 @@ class AlarmRunner {
     // 재사용하는데(그룹과 대칭), 여기서 안 채우면 나중에 개인 알람에도 ON/OFF가 생겼을 때
     // preparationTime=0으로 잘못 호출되는 잠재 버그가 있었음. departureAlarmTime이 null이어도
     // (NO_ROUTE 확정) syncStages를 호출해야 이전에 예약된 로컬 알람이 취소된다(READY 분기와
-    // 동일한 이유, 2026-09-22).
+    // 동일한 이유).
     if (newStatus === 'DEPARTING' || newStatus === 'NEARDEST') {
       this.lastPreparationTime = preparationTime;
       this.lastWhichStation = whichStation;
@@ -683,7 +679,7 @@ class AlarmRunner {
         this.poll();
       }
       // departureAlarmTime이 null이어도(NO_ROUTE 확정) isActive면 syncStages는 호출해야 한다 —
-      // 개인 READY 분기와 동일한 이유(2026-09-22).
+      // 개인 READY 분기와 동일한 이유.
       if (this.isActive) {
         if (departureAlarmTime) this.lastDepartureAlarmTime = departureAlarmTime;
         await this.syncStages(preparationTime, whichStation, departureAlarmTime);
@@ -703,7 +699,7 @@ class AlarmRunner {
     // lastPreparationTime/lastWhichStation/lastDepartureAlarmTime은 isActive와 무관하게 항상
     // 최신으로 갱신(AlarmManager.setActive()가 OFF→ON 전환 시 이 값으로 재동기화하기 때문).
     // departureAlarmTime이 null이어도(NO_ROUTE 확정) isActive면 syncStages를 호출해야 이전에
-    // 예약된 로컬 알람이 취소된다(2026-09-22).
+    // 예약된 로컬 알람이 취소된다.
     if (newStatus === 'DEPARTING' || newStatus === 'NEARDEST') {
       this.lastPreparationTime = preparationTime;
       this.lastWhichStation = whichStation;
@@ -756,9 +752,9 @@ class AlarmManager {
   private runners = new Map<string, AlarmRunner>();
   private starting = new Set<string>();
   // stop() 직후 짧은 시간 안에 _layout.tsx의 startReadyAlarms()(포그라운드 복귀 시 서버 재조회 →
-  // "안 돌고 있는데 아직 활성 상태면 재시작") 재조정 로직과 경쟁하는 문제 방지용(2026-08-17
-  // 실기기로 발견 — 도착확인 시 /arrive가 서버에 반영되기 전에 getAlarms()가 옛 상태(NEARDEST)를
-  // 그대로 읽어와서 방금 끝낸 알람을 도로 살려버림). key별 마지막 stop() 시각만 기록.
+  // "안 돌고 있는데 아직 활성 상태면 재시작") 재조정 로직과 경쟁하는 문제 방지용 — 도착확인 시
+  // /arrive가 서버에 반영되기 전에 getAlarms()가 옛 상태(NEARDEST)를 그대로 읽어와서 방금 끝낸
+  // 알람을 도로 살려버릴 수 있다. key별 마지막 stop() 시각만 기록.
   private recentlyStoppedAt = new Map<string, number>();
 
   private key(journeyId?: number, appointmentId?: number): string {
@@ -792,9 +788,9 @@ class AlarmManager {
         this.runners.delete(k);
         dlog('FOREGROUND', `[AlarmManager] runner 제거 — key:${k} 남은 runners:${this.runners.size}`);
         // removeActiveId()가 AsyncStorage에 반영된 뒤에 폴링 필요 여부를 재판단해야 하므로
-        // await로 순서를 보장한다(2026-08-13 발견 — 예전엔 fire-and-forget이라, 남은 runner가
-        // 있어도 그게 전부 NEARDEST(지오펜스 감시)뿐이면 GPS 폴링은 필요 없는 경우를 놓쳐서
-        // 알람 삭제 후에도 GPS 폴링이 계속 도는 버그가 있었음. 실기기 실측으로 확인됨).
+        // await로 순서를 보장한다 — fire-and-forget이면, 남은 runner가 있어도 그게 전부
+        // NEARDEST(지오펜스 감시)뿐이면 GPS 폴링은 필요 없는 경우를 놓쳐서 알람 삭제 후에도
+        // GPS 폴링이 계속 도는 버그가 생긴다.
         (async () => {
           await removeActiveId(target.journeyId, target.appointmentId);
           await this.reconcileGpsAfterRunnerGone(`key:${k} onFinish`);
@@ -804,10 +800,9 @@ class AlarmManager {
       // 백그라운드 위치추적 태스크가 "추적할 게 있는지" 판단하는 유일한 근거라, runner를
       // map에 등록하는 이 시점에 바로 같이 기록해둔다 — 백그라운드 전환 시점까지 미루면
       // 그 사이 배경 틱이 먼저 발화해 빈 목록으로 잘못 읽는 경쟁 조건이 있었음.
-      // 2026-08-14(재검토, 실기기로 발견 — 시도했다가 되돌림): 한때 이 저장을 await로 바꿔서
-      // runner.start()보다 먼저 끝나도록 시도했었다(poll()의 isKeyActivelyTracked() 방어
-      // 체크가 이 저장이 끝나기 전에 실행되면 "활성 추적 대상 아님"으로 오판하는 경쟁을
-      // 막으려는 의도). 그런데 실기기 재검증 결과, 그 await 자체가 콜드 스타트 직후(특히
+      // 이 저장을 await로 바꿔 runner.start()보다 먼저 끝나게 하면 안 된다(poll()의
+      // isKeyActivelyTracked() 방어 체크가 이 저장이 끝나기 전에 실행되면 "활성 추적 대상
+      // 아님"으로 오판하는 경쟁을 막으려는 의도였으나) — 그 await 자체가 콜드 스타트 직후(특히
       // expo-updates의 JS 레벨 리로드 직후) 영영 안 풀리는 것으로 보이는 정지 현상을
       // 새로 만들어서 포그라운드 폴링이 아예 시작을 못 하는 더 심각한 회귀로 이어졌다
       // (getAlarms 응답 로그 이후 어떤 JS 로그도 안 찍히는 것으로 실기기 로그에서 확인).
@@ -820,7 +815,7 @@ class AlarmManager {
       dlog('FOREGROUND', `[AlarmManager.start] runners 등록 — key:${k} 총:${this.runners.size}개`);
       await runner.start(effectiveTarget);
       dlog('FOREGROUND', `[AlarmManager.start] runner.start() 완료 — key:${k}`);
-      // 2026-08-14(버그3/8, 재발 수정): PersonalAlarmSheet 등 대부분의 호출부가 start() 이후
+      // PersonalAlarmSheet 등 대부분의 호출부가 start() 이후
       // syncForegroundService()를 따로 부르지 않는다 — 그래서 이전 세션에서 남아있던 네이티브
       // 백그라운드 GPS 구독(기본 30초)이 있으면, 방금 포그라운드에서 새로 생성한 알람의
       // AlarmRunner(서버가 준 실제 interval, 예: 300초)와 함께 그대로 병존해서 포/백 알람이
@@ -936,7 +931,7 @@ class AlarmManager {
     // 러너가 이번 세션에서 실제 폴링에 한 번도 성공 못 했으면 status가 start()의 초기값
     // 'SCHEDULED' 그대로다 — 이 상태에서는 lastPreparationTime도 아직 진짜 값이 아니라
     // start()가 넣어둔 기본값 0이라(콜드스타트 직후, routeCandidatesStore에 영속된 후보
-    // 카드를 첫 폴링이 끝나기 전에 곧바로 탭하면 재현됨, 2026-09-10 발견), 그대로
+    // 카드를 첫 폴링이 끝나기 전에 곧바로 탭하면 재현됨), 그대로
     // syncStages를 돌리면 준비시간 0분으로 잘못 예약된다. 서버엔 이미 selectPriority가
     // departureAlarmTime을 반영했으니, 로컬 재등록은 다음 실제 폴링(곧 온다)에 맡기고
     // 여기서는 건너뛴다.
@@ -963,8 +958,8 @@ class AlarmManager {
     // preserveNavInfo=true — 이 함수의 설계 의도는 "메모리에서만 지운다"이지만, runner.stop()을
     // 인자 없이(기본값 false) 부르면 nav info를 여기서 먼저 지워버려서, 뒤이어 호출부
     // (notifications.ts)가 removeOrParkAlarmNavInfo()로 반복 여부를 판단하려 할 때 이미 지워진
-    // 뒤라 항상 "반복 아님"으로 오판하는 경쟁이 있었다(버그45 실기기 테스트로 발견, 2026-08-18 —
-    // 귀가 알람을 백그라운드에서 도착확인했을 때 파킹이 무산됨). true로 넘겨 nav info는 절대
+    // 뒤라 항상 "반복 아님"으로 오판하는 경쟁이 있었다(버그45 — 귀가 알람을 백그라운드에서
+    // 도착확인했을 때 파킹이 무산됨). true로 넘겨 nav info는 절대
     // 건드리지 않고 호출부의 판단에 완전히 맡긴다.
     runner.stop(true);
     this.runners.delete(k);
@@ -999,7 +994,7 @@ class AlarmManager {
     this.runners.clear();
     // 후보 카드 캐시(routeCandidatesStore)는 이 함수의 호출부(ProfileSettingsScreen.tsx의
     // 로그아웃, client.ts의 401 재발급 실패 자동 로그아웃)가 stopAll() 직후 각자
-    // clearAll()을 호출해서 비운다(2026-09-10) — journeyId/appointmentId가 회원과 무관한
+    // clearAll()을 호출해서 비운다 — journeyId/appointmentId가 회원과 무관한
     // 전역 시퀀스라, 안 비우면 다음 계정 로그인 직후 이전 계정의 후보 카드가 잠깐 보일 수
     // 있어서다. "지우면 재로그인 직후 카드가 비어보인다"는 예전 UX 우려보다 이 오표시
     // 위험을 더 우선했다 — stopAll() 자체는 그 정리를 하지 않는다(호출부 책임).
@@ -1015,8 +1010,8 @@ class AlarmManager {
 
   // 백그라운드에서 서버가 새 interval을 줘도 AlarmRunner.intervalSec는 메모리 값이라(마지막
   // 자기가 직접 poll했을 때 값에 머묾) 자동으로 안 따라온다 — 방치하면 포그라운드 복귀 후에도
-  // 낡은 페이스로 다음 poll까지 기다리는 gap이 생긴다(2026-08-14, 버그3/8 — 포그라운드/
-  // 백그라운드가 하나의 연속된 interval을 공유해야 한다는 요구사항). 포그라운드 복귀 시 모든
+  // 낡은 페이스로 다음 poll까지 기다리는 gap이 생긴다(포그라운드/백그라운드가 하나의
+  // 연속된 interval을 공유해야 한다는 요구사항). 포그라운드 복귀 시 모든
   // runner에 resumeIfDue()(경과 시간 기준 재확인 — 무조건 즉시 poll하는 resumePolling()과
   // 다름, 위 AlarmRunner.resumeIfDue() 주석 참고)를 호출해 최신 상태/interval을 이어받는다.
   resumeAll(): void {
@@ -1024,7 +1019,7 @@ class AlarmManager {
     this.runners.forEach((r) => r.resumeIfDue().catch(() => {}));
   }
 
-  // 2026-08-14(버그3/8, 재발 수정): 백그라운드 전환 시점에 _layout.tsx가 호출 — 모든 runner의
+  // 백그라운드 전환 시점에 _layout.tsx가 호출 — 모든 runner의
   // pollTimer를 능동적으로 정리한다(AlarmRunner.pauseTimer() 주석 참고). resumeAll()과 대칭.
   pauseAll(): void {
     dlog('FOREGROUND', `[AlarmManager.pauseAll] 백그라운드 전환 — runners:${this.runners.size}개 타이머 정리`);
@@ -1035,7 +1030,7 @@ class AlarmManager {
     return this.runners.has(this.key(journeyId, appointmentId));
   }
 
-  // 2026-08-12 정책 변경: FGS는 "알람이 하나라도 있으면 상시 유지"로 단순화함(NEARDEST라고
+  // FGS는 "알람이 하나라도 있으면 상시 유지"로 단순화함(NEARDEST라고
   // 꺼지지 않음) — 백그라운드에서 FGS를 새로 켜는 게 안드로이드 정책상 원천 불가능하다는 게
   // 실기기로 확정됐기 때문에(docs/planning/geofencing-migration-plan.md "FGS 생명주기 정책"
   // 참고), NEARDEST 진입 시 잠깐 끄는 배터리 이득보다 "다음 상태 전환 때 다시 못 켤 위험"이
@@ -1050,7 +1045,7 @@ class AlarmManager {
   // GPS 폴링은 FGS와 별개로 maybeSyncGpsPolling()이 ACTIVE_JOURNEYS_KEY/ACTIVE_APPOINTMENTS_KEY
   // 기준으로 판단한다 — 예전엔 여기서 무조건 startBackgroundLocationUpdates()(FGS+GPS 묶음)를
   // 불러서, 추적 중인 알람이 전부 NEARDEST(지오펜스 전용)뿐이어도 포그라운드 복귀할 때마다
-  // GPS 폴링이 불필요하게 다시 켜지는 버그가 있었음(2026-08-13 실기기 실측으로 발견).
+  // GPS 폴링이 불필요하게 다시 켜지는 버그가 있었음.
   async syncForegroundService(): Promise<void> {
     if (this.hasActivePolling()) {
       await startAlarmForegroundService().catch(() => {});

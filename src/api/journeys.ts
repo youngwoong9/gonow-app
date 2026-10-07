@@ -2,9 +2,8 @@ import { getToken } from '@/src/store/authStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { createApiClient } from './client';
 
-// 여정 삭제/수정 성공 시 그 여정의 후보 카드 캐시를 비운다(2026-09-10, 7개 화면 13곳에
-// 중복돼 있던 걸 API 계층으로 중앙화) — 삭제된 여정, 또는 목적지/시간/이동수단이 바뀐 여정의
-// 캐시가 계속 남아있을 이유가 없다.
+// 여정 삭제/수정 성공 시 그 여정의 후보 카드 캐시를 비운다 — 삭제됐거나 목적지/시간/
+// 이동수단이 바뀐 여정의 캐시가 계속 남아있을 이유가 없다.
 function clearJourneyCandidates(journeyId: number): void {
   useRouteCandidatesStore.getState().clear(`j_${journeyId}`).catch(() => {});
 }
@@ -44,20 +43,20 @@ export type JourneyResponse = {
   };
 };
 
-// 구간별 진행 막대바(2026-09-03 착수, BUS 확장 2026-09-09) 렌더링용 — 도보→역까지가 첫 구간,
+// 구간별 진행 막대바 렌더링용 — 도보→역까지가 첫 구간,
 // 목적지까지 도보가 마지막 구간으로 이미 포함된 전체 여정 순서. line_name은 type이
 // SUBWAY/BUS일 때만 채워짐(BUS면 버스 번호).
 export type RouteSegment = {
   type: 'WALK' | 'SUBWAY' | 'BUS' | 'TRANSFER_WALK' | 'DRIVING';
   line_name: string | null;
   duration_min: number;
-  // 승차/환승/하차 이름 요약(2026-09-03, BUS 확장 2026-09-09) — SUBWAY/BUS 구간에서만 채워짐.
+  // 승차/환승/하차 이름 요약 — SUBWAY/BUS 구간에서만 채워짐.
   start_name?: string | null;
   end_name?: string | null;
   // ODsay lane.type(버스 세부 종류 코드) — BUS 구간에서만 채워짐. 노선색이 없는 버스는 이
-  // 값으로 유형별(간선/지선/마을 등) 색을 매긴다(2026-09-09).
+  // 값으로 유형별(간선/지선/마을 등) 색을 매긴다.
   bus_type?: number | null;
-  // 대안 노선이 2개 이상 합쳐진 BUS 세그먼트에서만 채워짐(2026-09-09) — 막대바는 대표색
+  // 대안 노선이 2개 이상 합쳐진 BUS 세그먼트에서만 채워짐 — 막대바는 대표색
   // 하나로 통일하되(segmentColor), 목록 텍스트에서는 노선별로 원래 유형색+배차간격을 보여줄 때 씀.
   alt_lines?: { name: string; bus_type: number | null; interval_min: number | null }[] | null;
   // 배차간격(분, BUS 구간에서만) — 대표 노선의 값, 첫 승차 구간 UI 표시에 사용.
@@ -67,17 +66,17 @@ export type RouteSegment = {
   next_stop_name?: string | null;
 };
 
-// 후보 알림 카드 하나(2026-09-02 착수, BUS 확장 2026-09-08) — SUBWAY/BUS 모드 성공 시에만 옴,
+// 후보 알림 카드 하나 — SUBWAY/BUS 모드 성공 시에만 옴,
 // 그 외엔 LocationResponse.data.candidates 자체가 undefined/null.
 export type RouteCandidate = {
   departure_alarm_time: string;
-  // 도보시간까지만 뺀, 준비시간은 안 뺀 "진짜 마지노선"(2026-09-03) — 이 시각 넘으면 뛰어도
+  // 도보시간까지만 뺀, 준비시간은 안 뺀 "진짜 마지노선" — 이 시각 넘으면 뛰어도
   // 이 열차는 못 탄다는 뜻. departure_alarm_time(1단계 알람, "준비를 시작해야 하는 시각")과
   // 별개 정보라 카드에 같이 보여준다. optional인 이유: 이 필드 추가 이전에 AsyncStorage에
   // 캐싱돼있던 구버전 후보 데이터엔 없을 수 있음(RouteCandidatesView의 방어 처리 참고).
   departure_deadline?: string;
   // 자가용(DRIVING) 후보는 항상 null — "나가는 순간"과 "운전 시작"이 같은 시점이라
-  // 대중교통처럼 별도 탑승 시각 개념이 없음(2026-09-22, TMap 전환과 함께 도입).
+  // 대중교통처럼 별도 탑승 시각 개념이 없음.
   boarding_time: string | null;
   arrival_time: string;
   duration_sec: number;
@@ -87,45 +86,42 @@ export type RouteCandidate = {
   which_station: string;
   // 이 후보가 이 이동수단 풀 안에서 최단시간/최소환승인지 알려주는 정보성 태그
   // ('MIN_TIME'/'MIN_TRANSFER', 보통 1개) — 순수 표시용이며, 탭 동작(selectPriority)과는
-  // 무관하다(2026-09-10, override 정책 폐기로 분리).
+  // 무관하다.
   priority_types?: string[];
   segments?: RouteSegment[];
-  // 이 후보의 이동수단(2026-09-08, SUBWAY+BUS 혼합 풀 도입 / 2026-09-10, MIXED 추가 /
-  // 2026-09-22, DRIVING 추가) — optional인 이유는 위 departure_deadline과 동일(이 필드
+  // 이 후보의 이동수단 — optional인 이유는 위 departure_deadline과 동일(이 필드
   // 추가 이전 캐시엔 없을 수 있음).
   transit_type?: 'SUBWAY' | 'BUS' | 'MIXED' | 'DRIVING';
-  // 플라스크가 뽑은 실제 대표 후보 표시(2026-09-10) — "현재 알림" 배지는 이 값을 그대로
+  // 플라스크가 뽑은 실제 대표 후보 표시 — "현재 알림" 배지는 이 값을 그대로
   // 읽는다. optional인 이유는 위 필드들과 동일(이 필드 추가 이전 캐시엔 없을 수 있음).
   is_representative?: boolean;
-  // DRIVING 전용(2026-09-23) — arrival_time이 자가용에서는 항상 목표시각 그대로라(도착
+  // DRIVING 전용 — arrival_time이 자가용에서는 항상 목표시각 그대로라(도착
   // 예정 표시가 의미 없음) 카드에 대신 보여줄 값. 대중교통 후보에서는 항상 null/undefined.
   distance_meter?: number | null;
   taxi_fare?: number | null;
   // 지도 화면(네이버맵 SDK) 경로선 렌더링용 — DRIVING은 TMap 응답 좌표 그대로. SUBWAY/BUS/
-  // MIXED는 2026-09-28(SUBWAY)/2026-09-30(BUS/MIXED)부터 loadLane 지연 로딩 도입 —
-  // 승차 구간은 저밀도 좌표(원본 ODsay/maasRP 응답 그대로)만 채워져 있고, "동선 보기"
-  // 탭 시 ride_lane_legs로 별도 온디맨드 API를 호출해 더 정밀한 곡선으로 교체해야 한다.
-  // 도보 구간은 이미 실제 도로 기반 좌표라 추가 조회가 필요 없다(2026-09-30 실측 확인).
+  // MIXED는 승차 구간이 저밀도 좌표(원본 ODsay/maasRP 응답 그대로)만 채워져 있고, "동선
+  // 보기" 탭 시 ride_lane_legs로 더 정밀한 곡선을 온디맨드로 받아야 한다. 도보 구간은
+  // 이미 실제 도로 기반 좌표라 추가 조회가 필요 없다.
   coords?: { lat: number; lng: number }[] | null;
   // coords 앞/뒤에서 도보 구간 경계를 알려주는 옛 방식(SUBWAY 전용) — 처음/마지막 도보만
   // 구분하고, 중간 환승 도보는 ODsay 자체에 좌표가 없어 직선 근사로 처리하므로 경계
-  // 표시가 필요 없다. BUS/MIXED는 아래 coord_segments를 쓴다(2026-10-01).
+  // 표시가 필요 없다. BUS/MIXED는 아래 coord_segments를 쓴다.
   walk_to_board_point_count?: number | null;
   walk_from_alight_point_count?: number | null;
-  // coords 안에서 도보/승차 구간 경계를 순서대로 나열(BUS/MIXED 전용, 2026-10-01) —
+  // coords 안에서 도보/승차 구간 경계를 순서대로 나열(BUS/MIXED 전용) —
   // SUBWAY와 달리 중간 환승 도보도 실제 좌표가 있어서(maasRP routes[].xyInfos) 처음/
   // 마지막 2개로 단순화할 수 없다. RIDE 항목은 ride_lane_legs와 순서가 1:1 대응되므로,
   // n번째 RIDE 구간의 좌표를 ride_lane_legs[n]으로 온디맨드 교체하면 된다.
   coord_segments?: { kind: 'WALK' | 'RIDE'; count: number }[] | null;
   // "동선 보기" 탭 시 온디맨드 좌표 조회 API에 그대로 되돌려줘야 하는 구간 설명자
-  // (SUBWAY/BUS 공통, 2026-09-28 도입 — BUS/MIXED 확장은 2026-09-30). 비어있으면(또는
-  // null) 더 가져올 승차 구간 곡선이 없다는 뜻. line_name/start_name/end_name/
-  // start_local_station_id/stops(BUS 전용, 2026-10-05 추가 — 백엔드 ODsay loadLane
-  // 폴백용 전체 정차역 목록) 등 백엔드가 채워주는 필드는 프론트가 내용을 몰라도 그대로
-  // 되돌려 보내기만 하면 된다(opaque 값, 타입에 일부러 다 안 적는다) — mode/bus_type은
-  // 색칠에 직접 쓴다. 응답 legs는 이 배열과 길이·순서가 항상 같다(실패한 leg는 응답
-  // 쪽 자리에 null, 2026-10-01 — 그래서 색은 응답이 아니라 이 요청 쪽 mode/bus_type으로
-  // 결정해야 한다).
+  // (SUBWAY/BUS 공통). 비어있으면(또는 null) 더 가져올 승차 구간 곡선이 없다는 뜻.
+  // line_name/start_name/end_name/start_local_station_id/stops(BUS 전용 — 백엔드
+  // ODsay loadLane 폴백용 전체 정차역 목록) 등 백엔드가 채워주는 필드는 프론트가 내용을
+  // 몰라도 그대로 되돌려 보내기만 하면 된다(opaque 값, 타입에 일부러 다 안 적는다) —
+  // mode/bus_type만 색칠에 직접 쓴다. 응답 legs는 이 배열과 길이·순서가 항상 같다
+  // (실패한 leg는 null) — 색은 응답이 아니라 같은 인덱스의 요청 쪽 mode/bus_type으로
+  // 결정해야 한다.
   ride_lane_legs?: {
     lane_id: number; start_id: number; end_id: number;
     line_name: string; start_name: string; end_name: string;
@@ -133,7 +129,7 @@ export type RouteCandidate = {
   }[] | null;
   // 물리적 경로 고유 식별자 — 수동 선택(pin)한 카드 판별용. optional인 이유는 위와 동일.
   route_id?: string;
-  // 승차/하차 출구 번호+좌표(2026-10-06) — MIXED는 maasRP가 직접 주는 값, SUBWAY 단독은
+  // 승차/하차 출구 번호+좌표 — MIXED는 maasRP가 직접 주는 값, SUBWAY 단독은
   // OSM 자체 수집 데이터로 서버가 별도 계산한 값. BUS 단독은 지하철 leg 자체가 없어 null.
   board_exit_no?: string | null;
   board_exit_lat?: number | null;
@@ -154,7 +150,7 @@ export type LocationResponse = {
     which_station: string | null;
     boarding_time: string | null;
     candidates?: RouteCandidate[];
-    // candidates가 비어있는 이유(2026-09-04) — 후보 카드 시트가 "아직 계산 안 됨"과 "확정된
+    // candidates가 비어있는 이유 — 후보 카드 시트가 "아직 계산 안 됨"과 "확정된
     // 이유로 후보가 원래 없음"을 구분해서 안내하는 데 쓴다. "WALK_ONLY"(700m 이내 도보 전용
     // 확정) / "NO_ROUTE"(제시간에 갈 수 있는 대중교통 경로가 없음 확정 — 이때도 여정은
     // ARRIVED로 끝나지 않고 DEPARTING으로 넘어가 GPS 추적은 계속됨) / null. freeze 중엔 null.
@@ -218,8 +214,7 @@ export function ensureFutureDateTime(planDate: string, targetTime: string, repea
 
   const advancedDate = d.toISOString().split('T')[0];
   // plan_date도 target_time과 같은 날짜로 함께 이동시킨다 — plan_date만 원래 날짜(예: 오늘)에
-  // 남아있으면 "이미 지난 시각의 오늘"이 유효한 발생일처럼 취급돼버린다(2026-08-24 발견 —
-  // 반복 알람 생성 시 오늘 시각이 이미 지났어도 생성이 통과하던 버그의 원인).
+  // 남아있으면 "이미 지난 시각의 오늘"이 유효한 발생일처럼 취급돼버린다.
   return { plan_date: advancedDate, target_time: `${advancedDate}T${timePart}` };
 }
 
@@ -330,8 +325,8 @@ export function createJourneysApi() {
         body: JSON.stringify({ is_active: isActive }),
       }),
 
-    // 후보 알림 카드 탭 → 이번 대표(departureAlarmTime)만 교체한다(2026-09-03, override 정책
-    // 폐기 2026-09-10) — 플라스크 재호출 없이 Journey.departureAlarmTime만 서버가 바로
+    // 후보 알림 카드 탭 → 이번 대표(departureAlarmTime)만 교체한다 — 플라스크 재호출
+    // 없이 Journey.departureAlarmTime만 서버가 바로
     // 갱신한다. 다음 재계산(GPS 갱신)에서는 이 선택과 무관하게 항상 회원 전역 설정 기준으로
     // 대표가 다시 뽑힌다.
     selectPriority: (journeyId: number, departureAlarmTime: string) =>
@@ -345,13 +340,11 @@ export function createJourneysApi() {
         method: 'DELETE',
       }).then((res) => { clearJourneyCandidates(journeyId); return res; }),
 
-    // "동선 보기" 탭 시점에만 호출되는 온디맨드 승차 구간 좌표 조회(2026-09-28 SUBWAY
-    // 도입, BUS/MIXED 확장 2026-09-30) — 후보 카드의 ride_lane_legs를 그대로 되돌려
-    // 보내면 실제 선로/도로 곡선을 받는다. journeyId와 무관한 순수 조회라 개인/막차/
-    // 그룹 공통으로 쓴다. 응답 legs는 요청과 길이·순서가 항상 같다(2026-10-01, 실패한
-    // leg는 그 자리에 null) — 그래서 색은 응답이 아니라 같은 인덱스의 요청 leg(이미
-    // mode/bus_type을 들고 있음)로 결정해야 한다(SUBWAY=getSubwayLineColor,
-    // BUS=getBusTypeColor).
+    // "동선 보기" 탭 시점에만 호출되는 온디맨드 승차 구간 좌표 조회 — 후보 카드의
+    // ride_lane_legs를 그대로 되돌려 보내면 실제 선로/도로 곡선을 받는다. journeyId와
+    // 무관한 순수 조회라 개인/막차/그룹 공통으로 쓴다. 응답 legs는 요청과 길이·순서가
+    // 항상 같다(실패한 leg는 null) — 색은 응답이 아니라 같은 인덱스의 요청 leg(mode/
+    // bus_type)로 결정해야 한다(SUBWAY=getSubwayLineColor, BUS=getBusTypeColor).
     getSubwayRouteShape: (legs: {
       lane_id: number; start_id: number; end_id: number;
       line_name: string; start_name: string; end_name: string;

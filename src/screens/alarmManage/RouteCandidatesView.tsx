@@ -36,8 +36,8 @@ const journeysApi = createJourneysApi();
 const appointmentsApi = createAppointmentsApi();
 
 // 정렬 옵션 — GoNow TransitPriorityType 3종과 1:1 대응(대중교통 전용, 네이버 지도의
-// "최적경로순"/"빠른도착순"은 도입 안 함, 2026-09-10). 자가용은 옵션이 3개 고정 카드라
-// 정렬 개념 자체가 없다(RouteCandidatesView 본문의 isDriving 분기 참고, 2026-09-23).
+// "최적경로순"/"빠른도착순"은 도입 안 함). 자가용은 옵션이 3개 고정 카드라
+// 정렬 개념 자체가 없다(RouteCandidatesView 본문의 isDriving 분기 참고).
 // 플라스크 candidate_sort_key()(transit_route.py)와 동일한 5단계 결정론적 비교를
 // 프론트에서 그대로 재현한다 — 선택한 축이 1순위, 나머지 두 축은 기본 순서(시간→환승→도보)
 // 유지, 4순위 첫 역/정류장까지 도보시간, 5순위 route_id(물리적 경로 고유 식별자). 정렬에
@@ -50,7 +50,7 @@ const SORT_OPTIONS: { key: TransitPriorityType; label: string }[] = [
 
 // 여기 들어가는 키는 전부 숫자 필드여야 compareCandidates()의 뺄셈 비교가 성립한다 —
 // keyof RouteCandidate 전체가 아니라 숫자 필드로만 타입을 좁혀서, 문자열 필드를 실수로
-// 넣으면 컴파일 타임에 막히게 한다(런타임 NaN 비교로 새는 걸 방지, 2026-09-10).
+// 넣으면 컴파일 타임에 막히게 한다(런타임 NaN 비교로 새는 걸 방지).
 type NumericCandidateField = 'duration_sec' | 'transfer_count' | 'total_walk_time';
 const SORT_METRIC_ORDER: Record<TransitPriorityType, NumericCandidateField[]> = {
   MIN_TIME: ['duration_sec', 'transfer_count', 'total_walk_time'],
@@ -63,7 +63,7 @@ const SORT_METRIC_ORDER: Record<TransitPriorityType, NumericCandidateField[]> = 
 // Journey.departureAlarmTime을 갱신한다 — 플라스크 재호출/재폴링 없음(READY 상태에서만
 // 허용, 아래 handleSelect 참고). 이 선택은 "이번엔 이걸 타겠다"는 1회성 의사표시일 뿐이라
 // 다음 실제 재계산(GPS 갱신)에는 전혀 영향을 주지 않는다 — 항상 회원 전역 설정 기준으로
-// 대표가 다시 뽑힌다(2026-09-10, TransitType/PriorityType override 정책 폐기).
+// 대표가 다시 뽑힌다.
 // 실제로 채택된(대표) 카드에만 "현재 알림" 배지 + 굵은 파란 테두리를 주고, [최단시간]/
 // [최소환승] 태그는 "왜 이 카드가 존재하는지"를 알려주는 순수 정보성 표시라 모든 카드에 유지한다.
 
@@ -123,8 +123,8 @@ const PRIORITY_LABELS: Record<string, string> = {
   MIN_TOLL: '무료우선',
 };
 
-// 구간 하나의 막대 색 — SUBWAY는 노선 공식색, BUS는 유형별 색(간선/지선/마을 등, 2026-09-09 —
-// 노선번호엔 공식색이 없어서 ODsay lane.type으로 매김), DRIVING은 고정 색(2026-09-22 — 자가용은
+// 구간 하나의 막대 색 — SUBWAY는 노선 공식색, BUS는 유형별 색(간선/지선/마을 등 —
+// 노선번호엔 공식색이 없어서 ODsay lane.type으로 매김), DRIVING은 고정 색(자가용은
 // 노선 개념이 없어 항상 구간 1개뿐이라 매핑표가 필요 없음), 도보 계열(WALK/TRANSFER_WALK)은 중립 회색.
 function segmentColor(seg: RouteSegment): string {
   if (seg.type === 'SUBWAY') return getSubwayLineColor(seg.line_name);
@@ -135,7 +135,7 @@ function segmentColor(seg: RouteSegment): string {
 
 // 점선 밀도(px) — 세그먼트 실측 폭을 이 값으로 나눠 점 개수를 정하므로, 막대가 길어지면
 // 점도 자동으로 늘어난다. RN의 borderStyle:'dashed'는 실기기(안드로이드)에서 한쪽 변만
-// 있을 때 실선으로 그려지는 걸 확인해(2026-09-17) 직접 점을 그리는 방식으로 바꿨다.
+// 있을 때 실선으로 그려지는 문제가 있어 직접 점을 그리는 방식으로 바꿨다.
 const DASH_UNIT_PX = 8;
 
 // 색상만으로는 버스/지하철이 안 구별돼서(둘 다 진한 색 막대) 질감을 얹는다 — 지하철은
@@ -194,7 +194,7 @@ function SegmentBarItem({ seg }: { seg: RouteSegment }) {
 // 구간별 진행 막대바 — 도보/지하철/버스/환승도보 비율대로 폭을 나누고 구간마다 소요시간 숫자를
 // 표기한다(노선/역 정보는 아래 RouteSummary가 텍스트로 보여주므로 막대는 "비율 + 시간"만).
 // 순수 비율(flex)만으로 폭을 정하면 짧은 구간은 라벨("7분")이 잘려 "7.." 처럼 보이거나 아예
-// 안 보일 정도로 좁아진다(2026-09-10 실기기 발견) — 라벨이 온전히 들어갈 최소폭(minWidth)을
+// 안 보일 정도로 좁아진다 — 라벨이 온전히 들어갈 최소폭(minWidth)을
 // 자릿수 기준으로 먼저 확보하고, 남는 공간만 duration_min 비율대로 나눠서 텍스트 가독성을
 // 비율 정확도보다 우선한다. Yoga가 minWidth를 floor로 두고 나머지를 flexGrow로 재분배해준다.
 // 0분 구간(내리자마자 바로 타는 즉시 환승 등)도 자리를 명시해줘야 유저가 "이 구간은 왜
@@ -208,7 +208,7 @@ function SegmentBar({ segments }: { segments: RouteSegment[] }) {
   );
 }
 
-// 노선명이 비어있을 때(2026-09-10 실기기 발견) 보여줄 문구 — 목표 시각이 확정된 여정에서 그 구간의
+// 노선명이 비어있을 때 보여줄 문구 — 목표 시각이 확정된 여정에서 그 구간의
 // 유일한 버스 lane이 특수/한정 운행으로 제외되고 대체 lane이 없으면(bus_schedule.py
 // _select_best_lane이 None 반환) segments[i].line_name이 빈 문자열로 온다. 백엔드는 이
 // 구간을 버퍼 0으로 관대히 흡수해 후보 자체는 살려두는 기존 정책이라(안전한 쪽 근사),
@@ -222,7 +222,7 @@ function withBusTypeLabel(name: string, busType: number | null | undefined): str
 }
 
 // 세그먼트의 노선명 부분 — SUBWAY는 노선 공식색, BUS는 대안 유무와 무관하게 항상 유형별
-// 색(간선/지선/마을 등)을 입힌다(2026-09-09). 대안 노선이 여러 개면(alt_lines, 플라스크가
+// 색(간선/지선/마을 등)을 입힌다. 대안 노선이 여러 개면(alt_lines, 플라스크가
 // 배차간격→유형우선순위 순으로 이미 정렬해서 보냄) 노선별로 자기 유형색 뱃지로 갈라서
 // "동작08(초록), 150(파랑) 환승"처럼 보여주고, 대안이 없으면 노선 하나만 같은 방식으로 칠한다.
 function LineNameSpan({ segment }: { segment: RouteSegment }) {
@@ -271,7 +271,7 @@ function BusLineRows({ segment, showInterval }: { segment: RouteSegment; showInt
   );
 }
 
-// 승차/환승/하차 타임라인 — SUBWAY/BUS 구간(2026-09-09, BUS 확장)의 start_name/end_name을
+// 승차/환승/하차 타임라인 — SUBWAY/BUS 구간의 start_name/end_name을
 // 이어붙여서 만든다. 구버전 캐시라 이 필드가 없는 경우(하나라도 비어있으면) "undefined"를
 // 보여주는 대신 그냥 숨긴다.
 function RouteSummary({
@@ -279,7 +279,7 @@ function RouteSummary({
 }: {
   segments: RouteSegment[];
   boardingTime: string | null;
-  // 승차/하차 출구 번호(MIXED/SUBWAY 공통, 2026-10-06 SUBWAY도 추가) — 위치가 아니라
+  // 승차/하차 출구 번호(MIXED/SUBWAY 공통) — 위치가 아니라
   // "첫 번째/마지막 지하철 구간"에 붙여야 한다. BUS→지하철로 갈아타는 경로에서는 지하철이
   // 맨 위 줄이 아니라 중간 환승 줄에 있을 수 있어서(ODsay가 그 지하철 leg의 startExitNo를
   // 채워줌), 단순히 첫/끝 줄에 붙이면 엉뚱한 역 옆에 출구 번호가 붙는 사고가 난다.
@@ -398,7 +398,7 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress, onV
   // 참고할 수 있어야 하므로, 흐림 처리는 더 이상 선택 가능성이 없는 미채택 카드에만 준다.
   const dimmed = disabled && !isCurrent;
   // 대중교통만 — 도보 구간 좌표가 2개 이상이거나(직선으로라도 그릴 수 있음) SUBWAY의
-  // ride_lane_legs(온디맨드로 승차 구간 곡선을 더 받아올 수 있음, 2026-09-28)가 있으면
+  // ride_lane_legs(온디맨드로 승차 구간 곡선을 더 받아올 수 있음)가 있으면
   // 버튼을 보여준다. 둘 다 없으면(구버전 캐시, WALK_ONLY 등) 그릴 경로 자체가 없다.
   // DRIVING은 지도가 항상 메인 화면이라(hasDrivingMap) 이 버튼이 따로 필요 없다.
   const canViewRoute = candidate.transit_type !== 'DRIVING'
@@ -416,7 +416,7 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress, onV
           <Text style={styles.durationText}>{formatDurationMin(candidate.duration_sec)}</Text>
           <Text style={styles.separator}>|</Text>
           {/* 자가용은 도착 예정 시각이 항상 목표시각과 같아 표시 의미가 없으므로 거리로
-              대체한다(2026-09-23). distance_meter가 없는 구버전 캐시는 방어적으로 대중교통과
+              대체한다. distance_meter가 없는 구버전 캐시는 방어적으로 대중교통과
               동일하게 도착시각을 보여준다. */}
           {candidate.transit_type === 'DRIVING' && candidate.distance_meter != null ? (
             <Text style={styles.arrivalText}>{formatDistanceKm(candidate.distance_meter)}</Text>
@@ -434,7 +434,7 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress, onV
       </View>
 
       {/* 자가용은 구간이 항상 1개뿐이라(도보/환승 없음) SegmentBar가 색칠된 단색 막대 하나로만
-          그려져 정보 없이 자리만 차지한다(2026-09-23) — 대신 준비 시작/출발 마감을 두 줄로
+          그려져 정보 없이 자리만 차지한다 — 대신 준비 시작/출발 마감을 두 줄로
           크게 보여준다. departure_deadline은 구버전 캐시엔 없을 수 있어(없으면 "NaN시 NaN분"
           대신 생략, RouteSummary와 동일한 방어) 그 줄만 건너뛴다. */}
       {candidate.transit_type === 'DRIVING' ? (
@@ -472,9 +472,9 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress, onV
 
       <View style={styles.metaRow}>
         <Text style={styles.metaText}>
-          {/* 자가용은 환승/도보 개념이 없어(2026-09-22) "환승 없음 | 도보 0분"처럼 어색한
-              문구 대신 택시비를 보여준다(2026-09-23 — TMap 응답에 연료비 필드는 없어서
-              택시비만 표시). taxi_fare가 없는 구버전 캐시는 방어적으로 이동수단만 표기. */}
+          {/* 자가용은 환승/도보 개념이 없어 "환승 없음 | 도보 0분"처럼 어색한 문구 대신
+              택시비를 보여준다(TMap 응답에 연료비 필드는 없어서 택시비만 표시).
+              taxi_fare가 없는 구버전 캐시는 방어적으로 이동수단만 표기. */}
           {candidate.transit_type === 'DRIVING' ? (
             candidate.taxi_fare != null ? `택시비 약 ${formatWon(candidate.taxi_fare)}` : '자동차로 이동'
           ) : (
@@ -531,8 +531,8 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
     setLiveStatus(myStatus);
   }, [myStatus]);
   // 서버의 READY→DEPARTING 전이는 매분 정각 스케줄러 배치라, 카드를 탭한 시점부터 실제
-  // 전이가 반영될 때까지 최대 1분 가까이 지연될 수 있다(2026-09-22 실기기 확인 — 지연
-  // 자체는 서버 부하를 줄이려는 의도된 설계). 그 텀 동안 화면은 아직 READY라 카드가 계속
+  // 전이가 반영될 때까지 최대 1분 가까이 지연될 수 있다(지연 자체는 서버 부하를 줄이려는
+  // 의도된 설계). 그 텀 동안 화면은 아직 READY라 카드가 계속
   // 눌리는 것처럼 보여 "버그인가?" 하는 오해를 살 수 있어서, liveStatus와 별개로
   // departureAlarmTime을 직접 들고 있다가 "지금 시각이 이미 그 시각을 지났는지"도 잠금
   // 판정에 같이 쓴다 — 서버에 아무것도 미리 쓰지 않는 순수 화면 표시용 낙관적 판단이라
@@ -553,8 +553,8 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   }, [journeyId, appointmentId]);
   // 시각 비교만으로 잠그는 경우, "지금 시각이 그 시각을 지났는지"를 재평가할 리렌더 트리거가
   // 필요하다 — 전체 잠금(대표 카드 준비 시각)은 폭넓게 도는 폴링 타이머 대신, 2차 알람이
-  // 실제로 발동(notifee DELIVERED)하는 정확한 순간에만 재평가한다(2026-09-22, 후보 카드
-  // 화면이 열려 있다는 건 앱이 포그라운드라는 뜻이라 이 이벤트가 안정적으로 온다 —
+  // 실제로 발동(notifee DELIVERED)하는 정확한 순간에만 재평가한다(후보 카드 화면이
+  // 열려 있다는 건 앱이 포그라운드라는 뜻이라 이 이벤트가 안정적으로 온다 —
   // DELIVERED 시각 자체가 곧 liveDepartureAlarmTime이므로 값 재전달 없이 리렌더만
   // 트리거해도 충분).
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -590,27 +590,27 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   // (store 갱신) 자동으로 사라짐.
   const [selectingIndex, setSelectingIndex] = useState<number | null>(null);
   // 대중교통 카드의 "동선 보기" — 캐러셀 없이 이 후보 하나만 지도에 그려서 별도 Modal로
-  // 띄운다(2026-09-24, DRIVING의 지도+캐러셀 화면과 별개 기능). null이면 안 뜸.
+  // 띄운다(DRIVING의 지도+캐러셀 화면과 별개 기능). null이면 안 뜸.
   const [viewingRouteCandidate, setViewingRouteCandidate] = useState<RouteCandidate | null>(null);
 
-  // 이동수단 탭(전체/버스/지하철/버스+지하철, 2026-09-09 도입, MIXED 탭 2026-09-10 추가) —
+  // 이동수단 탭(전체/버스/지하철/버스+지하철) —
   // 후보 자체가 SUBWAY+BUS+MIXED 혼합 풀이라 candidate.transit_type으로 바로 필터링 가능.
   const [activeTab, setActiveTab] = useState<'ALL' | 'BUS' | 'SUBWAY' | 'MIXED'>('ALL');
   useEffect(() => {
     setActiveTab('ALL');
   }, [storeKey]);
 
-  // 정렬 옵션(2026-09-10) — 기본값은 회원 전역 설정(MemberSetting.priorityType)이다. 네이버
+  // 정렬 옵션 — 기본값은 회원 전역 설정(MemberSetting.priorityType)이다. 네이버
   // 지도의 "최적경로순"(기본, 종합 기준)에 대응하는 별도 옵션을 만드는 대신, "회원이 평소
   // 중요하게 여기는 축"을 그대로 초기 정렬로 쓴다 — 이미 대표 카드/배지 선정에 쓰는 것과
   // 같은 기준이라 화면 전체가 일관돼 보인다. memberSettingStore(로그인 시 채워지고 설정
-  // 저장 시 갱신됨, 2026-09-11)에서 동기적으로 읽어오므로 네트워크 응답을 기다릴 필요가
+  // 저장 시 갱신됨)에서 동기적으로 읽어오므로 네트워크 응답을 기다릴 필요가
   // 없다 — 매번 getMyProfile()을 호출해서 응답 오기 전엔 틀린 기본값으로 먼저 그렸다가
   // 실제 값으로 다시 정렬되는 깜빡임이 있었는데, 그 원인 자체(매번 새로 조회)를 없앴다.
   const storedPriorityType = useMemberSettingStore((s) => s.transitPriorityType);
   const [sortOption, setSortOption] = useState<TransitPriorityType>(storedPriorityType ?? 'MIN_TIME');
   // 유저가 직접 정렬 칩을 탭한 뒤에는 저장소 값이 뒤늦게 바뀌어도(예: 이 화면이 열려있는
-  // 동안 드물게 refresh가 뒤늦게 도착) 그 선택을 덮어쓰면 안 된다(2026-09-10 발견).
+  // 동안 드물게 refresh가 뒤늦게 도착) 그 선택을 덮어쓰면 안 된다.
   const userPickedSortRef = React.useRef(false);
   // storeKey(다른 여정/약속의 후보 화면으로 전환)가 바뀌면 activeTab과 동일하게 유저 선택
   // 기록을 리셋하고 저장소 기준 기본값으로 되돌린다 — 이 컴포넌트가 언마운트 없이 재사용되는
@@ -634,9 +634,9 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   const subwayCount = data?.candidates.filter((c) => c.transit_type === 'SUBWAY').length ?? 0;
   const mixedCount = data?.candidates.filter((c) => c.transit_type === 'MIXED').length ?? 0;
   // 자가용은 대중교통용 탭(버스/지하철/버스+지하철)과 정렬 칩이 의미가 없다 — 자가용 후보는
-  // RECOMMEND/MIN_TIME/MIN_TOLL 탐색 전략 나열이라(2026-09-23, 이전엔 1개였음. 같은 날 추가된
-  // 병합 로직 때문에 소요시간/거리/통행료가 전부 같은 옵션끼리는 한 카드로 합쳐져 실제로는
-  // 1~3장 사이를 오간다) "정렬"할 풀이 아니고, 탭을 누르면 후보가 0개로 필터링돼 "경로
+  // RECOMMEND/MIN_TIME/MIN_TOLL 탐색 전략 나열이라(소요시간/거리/통행료가 전부 같은
+  // 옵션끼리는 한 카드로 합쳐져 실제로는 1~3장 사이를 오간다) "정렬"할 풀이 아니고,
+  // 탭을 누르면 후보가 0개로 필터링돼 "경로
   // 후보가 없어요"로 보이는 혼란을 막기 위해 아예 숨긴다.
   const isDriving = !!data && data.candidates.length > 0 && data.candidates[0].transit_type === 'DRIVING';
   // 원래 인덱스를 유지해야 selectingIndex 스피너/현재 알림 판정이 필터링·정렬 후에도
@@ -651,8 +651,8 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
         .sort((a, b) => compareCandidates(a.candidate, b.candidate, sortOption));
 
   // manualDepartureAlarmTime이 있으면(방금 카드를 pin함) 그게 유일한 판정 기준이다 — pin 전
-  // 대표였던 카드와 동시에 "현재 알림"이 뜨는 걸 막는다(2026-09-09 실기기 발견). 아니면
-  // 플라스크가 직접 표시한 is_representative를 그대로 읽는다(2026-09-10) —
+  // 대표였던 카드와 동시에 "현재 알림"이 뜨는 걸 막는다. 아니면
+  // 플라스크가 직접 표시한 is_representative를 그대로 읽는다 —
   // candidate.transit_type을 effectiveTransitType과 비교해서 재구성하던 예전 방식은 ALL 선호
   // 회원(대표가 SUBWAY/BUS/MIXED 중 아무거나 될 수 있음)에서 구조적으로 항상 실패했다.
   const isCandidateCurrent = (candidate: RouteCandidate): boolean =>
@@ -664,7 +664,7 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   // 카드 탭 → 이번 대표(departure_alarm_time)만 교체. candidate엔 이미 확정된
   // departure_alarm_time/which_station이 다 있으므로, 플라스크를 다시 부를 필요 없이 그
   // 값을 그대로 서버에 반영하고(Journey.departureAlarmTime) 로컬 단계별 알람도 즉시
-  // 재등록한다. override 축 자체가 없으므로(2026-09-10 폐기) 모든 카드가 동일하게 동작한다.
+  // 재등록한다. override 축 자체가 없으므로 모든 카드가 동일하게 동작한다.
   const handleSelect = (index: number, candidate: RouteCandidate) => {
     if (isReadOnly) return; // READY가 아니면 서버가 400으로 거부함 — 아예 요청을 보내지 않음
     if (isDeadlinePassed(candidate, nowTick)) return; // 이 카드는 이미 출발 마감이 지나 선택 불가
@@ -696,8 +696,8 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
     <View style={{ flex: 1 }}>
       {/* 자가용 지도+캐러셀은 아래 Modal 안에 자체 헤더를 따로 그린다(바텀시트 안에서 지도를
           그대로 그리면 가로 캐러셀 스와이프가 시트의 세로 드래그 제스처와 계속 충돌해서,
-          Modal로 완전히 분리했다 — 2026-09-23, activeOffsetX/failOffsetX로 축을 제한하는
-          시도는 헤더 드래그까지 같이 막혀버려 폐기). */}
+          Modal로 완전히 분리했다(activeOffsetX/failOffsetX로 축을 제한하는 시도는
+          헤더 드래그까지 같이 막혀버려 폐기). */}
       {!hasDrivingMap && (
         <RouteCandidatesHeader onBack={onBack} destination={destination} />
       )}
@@ -706,8 +706,8 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
         <View style={styles.emptyContainer}>
           {/* WALK_ONLY(700m 이내 도보 확정)/NO_ROUTE(대중교통 없음 확정)/null(아직 계산 전)을
               구분해서 안내 — 뭉뚱그리면 "알람이 안 잡힌 건가" 하는 불필요한 불안을 준다.
-              DRIVING은 2026-09-22부터 자가용도 후보 카드를 1개 받으므로 여기 안 옴(candidates
-              가 비어있지 않아 이 분기 자체에 안 들어옴) — 아직 계산 전인 경우만 폴백 문구로 처리. */}
+              DRIVING도 자가용 후보 카드를 1개 받으므로 여기 안 옴(candidates가 비어있지
+              않아 이 분기 자체에 안 들어옴) — 아직 계산 전인 경우만 폴백 문구로 처리. */}
           <Text style={[styles.emptyText, data?.noCandidatesReason === 'NO_ROUTE' && styles.emptyTextWarning]}>
             {data?.noCandidatesReason === 'WALK_ONLY'
               ? '가까운 거리라 지하철 대신 도보로 안내하고 있어요.\n출발 알람은 평소처럼 정상 작동해요.'
@@ -796,7 +796,7 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
       )}
 
       {/* 대중교통 카드의 "동선 보기" — DRIVING 지도(hasDrivingMap)와 별개 트리거라 조건
-          분기 밖에서 독립적으로 띄운다(2026-09-24). */}
+          분기 밖에서 독립적으로 띄운다. */}
       {viewingRouteCandidate && (
         <SingleRouteMapModal
           candidate={viewingRouteCandidate}
@@ -810,25 +810,25 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
 
 const CAROUSEL_CARD_WIDTH = Dimensions.get('window').width - 40;
 const CAROUSEL_CARD_GAP = 12;
-const DRIVING_ACTIVE_PATH_COLOR = '#30D158'; // segmentColor()의 DRIVING 색과 통일(2026-09-24 — 보라 대신 초록으로 변경)
+const DRIVING_ACTIVE_PATH_COLOR = '#30D158'; // segmentColor()의 DRIVING 색과 통일
 const DRIVING_INACTIVE_PATH_COLOR = '#C7C7CC';
 const CAMERA_MARGIN_RATIO = 0.25; // 경로 bounding box 폭/높이의 25%만큼 상하좌우 여백 확보
 const MIN_CAMERA_PAD_DEG = 0.004; // 아주 짧은 경로(bounding box가 거의 0)에서도 최소 여백 보장(약 400m)
 // 나침반 EMA 스무딩 강도/보간 시간 — 렌더와 무관한 순수 상수라 컴포넌트 본문이 아니라
-// 모듈 스코프에 둔다(2026-09-24 리뷰 중 정리 — 매 렌더 재선언될 이유가 없는 값).
+// 모듈 스코프에 둔다(매 렌더 재선언될 이유가 없는 값).
 const HEADING_EMA_ALPHA = 0.8;
 const HEADING_INTERP_MS = 200;
 const ENDPOINT_PIN_WIDTH = 35.4;
 const ENDPOINT_PIN_HEIGHT = 28.3; // 비트맵 비율(160:212) 그대로면 폭 대비 너무 길쭉해 보여 명시적으로 낮춤
 
-// 출발/도착 마커 — SDK 기본 제공 심볼(symbol:'green'/'red')을 그대로 쓴다(2026-09-23,
-// 직접 그린 물방울 핀이 못생겨서 폐기). 캡션은 핀 머리 위쪽에 별도 라벨로 띄운다
+// 출발/도착 마커 — SDK 기본 제공 심볼(symbol:'green'/'red')을 그대로 쓴다(직접 그린
+// 물방울 핀이 못생겨서 폐기). 캡션은 핀 머리 위쪽에 별도 라벨로 띄운다
 // (align:'Top' + offset) — 이전엔 align:'Center'로 핀 머리 안에 얹었는데, 이 프리셋들의
 // 핀 머리 중앙엔 흰 역삼각형이 비트맵으로 구워져 있어(AAR 안 navermap_default_marker_icon_*.png
 // 실측 확인) 텍스트와 계속 겹쳐 보였다. anchor 기본값이 이미 {x:0.5, y:1}(핀 바닥 끝이
 // 좌표를 가리킴)이라 별도 지정 불필요. zIndex 기본값이 0이라 경로선(zIndex 최대 10, 포커스
-// 시 patternImage로 화살표까지 얹음)보다 낮으면 화살표가 마커 위를 덮어버린다(2026-09-23
-// 실기기 발견 — 출발점이 경로 시작점과 같아서 패턴의 첫 화살표가 핀과 겹침) — 경로보다
+// 시 patternImage로 화살표까지 얹음)보다 낮으면 화살표가 마커 위를 덮어버린다(출발점이
+// 경로 시작점과 같아서 패턴의 첫 화살표가 핀과 겹침) — 경로보다
 // 항상 위에 그려지도록 여유 있게 높인다.
 const ENDPOINT_PIN_Z_INDEX = 50;
 
@@ -857,7 +857,7 @@ const STATION_PILL_Z_INDEX = 40; // 경로선(10)보다 위, 출발/도착 핀(5
 const STATION_PILL_HEIGHT = 20;
 
 // 승차역/환승역 알약(pill) 마커 — 네이버지도 네이티브 앱의 "지하철 로고+역이름을 하나의
-// 도형 안에 묶은" 스타일을 재현한다(2026-10-05, 실기기 스크린샷 비교 피드백). 라이브러리가
+// 도형 안에 묶은" 스타일을 재현한다. 라이브러리가
 // 기본 제공하는 image+caption 조합(아이콘과 텍스트가 분리됨)으로는 이 모양이 안 나와서,
 // NaverMapMarkerOverlay의 5번째 image 타입(Custom React View)을 쓴다 — 공식 문서가 "많이
 // 생성되면 성능에 영향"이라 경고하지만, 경로 하나당 역은 보통 1~4개뿐이라 괜찮다고 판단.
@@ -865,9 +865,8 @@ function StationMarker({
   latitude, longitude, name, color, mode,
 }: { latitude: number; longitude: number; name: string; color: string; mode: 'SUBWAY' | 'BUS' }) {
   // 역/정류장 이름 길이에 따라 알약 너비를 대략 맞춘다(동적 텍스트 측정 API가 없어
-  // 추정치 사용). 상한을 두지 않는다(2026-10-07 피드백) — 예전엔 120px로 잘라서
-  // numberOfLines={1}과 맞물려 긴 이름이 "..."으로 생략됐는데, 그러느니 이름 전체가
-  // 다 보이는 쪽이 낫다는 판단.
+  // 추정치 사용). 상한을 두지 않는다 — numberOfLines={1}과 맞물려 긴 이름이 "..."으로
+  // 생략되느니 이름 전체가 다 보이는 쪽이 낫다는 판단.
   const width = Math.max(48, 20 + name.length * 10);
   return (
     <NaverMapMarkerOverlay
@@ -891,18 +890,17 @@ function StationMarker({
 }
 
 // 현재 위치 + 방향 화살표 오버레이 — DrivingMapCarousel과 대중교통 SingleRouteMapModal이
-// 공용으로 쓴다(2026-09-24 추출). 위치(GPS)와 방향(나침반)은 완전히 다른 센서라 따로
+// 공용으로 쓴다. 위치(GPS)와 방향(나침반)은 완전히 다른 센서라 따로
 // 구독한다. watchPositionAsync의 heading은 "GPS 이동 방향"이라 실제로 움직여야만 값이
-// 나오고 제자리에 서서 폰만 돌리면 안 바뀐다(실기기로 확인) — 정지 상태에서도 반응하려면
+// 나오고 제자리에 서서 폰만 돌리면 안 바뀐다 — 정지 상태에서도 반응하려면
 // 자기장 센서 기반인 watchHeadingAsync(나침반)를 써야 한다.
 //
 // expo-location의 watchHeadingAsync(안드로이드)는 TYPE_ACCELEROMETER+TYPE_MAGNETIC_FIELD를
 // SENSOR_DELAY_NORMAL(대략 200ms 간격)로 묶어서 계산한다(자이로 없음, expo-location
-// 네이티브 소스로 직접 확인, 2026-09-24) — 원시 이벤트 자체가 드문드문 오고 노이즈도 있다.
+// 네이티브 소스로 직접 확인) — 원시 이벤트 자체가 드문드문 오고 노이즈도 있다.
 // 2단계로 처리한다: ① 원시값을 지수평활(EMA, 각도 wraparound 보정)로 먼저 눌러서 "노이즈
 // 없는 목표값"을 만들고, ② 그 목표값으로 "직전 표시값→새 목표값"을 시간 기준 선형 보간해서
-// 화면 갱신 자체도 매끄럽게 잇는다. 여러 라운드의 실기기 피드백으로 확정(2026-09-24):
-// alpha는 0.8까지 올려 원시값을 거의 그대로 따라가게 하되(최소한의 노이즈 방어만 남김),
+// 화면 갱신 자체도 매끄럽게 잇는다. alpha는 0.8까지 올려 원시값을 거의 그대로 따라가게 하되(최소한의 노이즈 방어만 남김),
 // 보간 시간은 원시 이벤트 간격(~200ms)과 1:1로 맞춰서 다음 값이 도착하는 순간 직전에
 // 보간이 끝나도록 했다 — 정지 구간도, 지연도 둘 다 최소화하는 조합.
 function useMyLocationOverlay() {
@@ -916,7 +914,7 @@ function useMyLocationOverlay() {
     // cancelled 가드 — await 도중(특히 첫 await인 권한 확인)에 컴포넌트가 빨리
     // 언마운트되면(지도 Modal을 빠르게 열었다 닫는 등) cleanup 함수가 구독이 생기기도 전에
     // 먼저 실행되고, 뒤늦게 await가 풀리며 구독이 시작되면 그걸 정리할 방법이 없어 GPS/나침반
-    // 센서가 화면이 닫힌 뒤에도 계속 돌아가는 누수가 생긴다(2026-09-24 리뷰 중 발견) — 각
+    // 센서가 화면이 닫힌 뒤에도 계속 돌아가는 누수가 생긴다 — 각
     // await 지점마다 취소 여부를 다시 확인해서 이미 취소됐으면 그 자리에서 바로 구독을 해제한다.
     let cancelled = false;
     let positionSub: Location.LocationSubscription | undefined;
@@ -981,9 +979,9 @@ function useMyLocationOverlay() {
 }
 
 // 좌표 배열의 bounding box에 맞춰 카메라를 이동 — DrivingMapCarousel/SingleRouteMapModal
-// 공용(2026-09-24 추출). animateCameraWithTwoCoords엔 padding 옵션이 없어서, 경로
+// 공용. animateCameraWithTwoCoords엔 padding 옵션이 없어서, 경로
 // bounding box 자체를 살짝 부풀려서 넘긴다 — 안 그러면 경로가 화면 가장자리에 딱 붙어
-// 답답해 보인다(2026-09-23). MIN_CAMERA_PAD_DEG는 아주 짧은 경로(bounding box가 거의
+// 답답해 보인다. MIN_CAMERA_PAD_DEG는 아주 짧은 경로(bounding box가 거의
 // 0)에서도 최소 여백을 보장.
 function fitCameraToCoords(
   mapRef: React.RefObject<NaverMapViewRef | null>,
@@ -1005,7 +1003,7 @@ function fitCameraToCoords(
 }
 
 // 자가용 후보 화면 — 네이버/카카오맵처럼 지도가 메인이고, 후보 카드들을 하단에 가로로
-// 깔아 스와이프하면 지도 위 강조 경로가 같이 바뀐다(2026-09-23, 기존 세로 카드 목록에서
+// 깔아 스와이프하면 지도 위 강조 경로가 같이 바뀐다(기존 세로 카드 목록에서
 // 자가용만 이 방식으로 전환).
 function DrivingMapCarousel({
   candidates, isCandidateCurrent, selectingIndex, isReadOnly, nowTick, onSelect,
@@ -1035,7 +1033,7 @@ function DrivingMapCarousel({
 
   // focusedCoords도 의존성에 넣어서, 포커스된 카드가 그대로여도(500m 이탈마다 재계산되는
   // 후보가 같은 옵션 그룹으로 유지된 경우) 경로 모양이 바뀌면 카메라도 같이 재조정된다
-  // (2026-09-23 — 인덱스만 의존하면 "같은 카드인데 경로가 바뀐" 케이스를 놓쳤음). candidates는
+  // (인덱스만 의존하면 "같은 카드인데 경로가 바뀐" 케이스를 놓쳤음). candidates는
   // 매 렌더마다 새 배열이라 그대로 의존성에 넣으면 안 되고, 실제 좌표 배열 참조만 본다 —
   // 폴링으로 실제 데이터가 바뀔 때만 이 참조가 바뀐다(routeCandidatesStore가 불변 갱신).
   const focusedCoords = candidates[safeFocusedListIndex]?.candidate.coords;
@@ -1055,7 +1053,7 @@ function DrivingMapCarousel({
   // 있으면 된다 — 다만 무조건 candidates[0]만 보면, 그 후보의 coords가 비어있는 극단적
   // 케이스(경로선 렌더링 쪽에 이미 coords.length < 2 방어가 있다는 게 이 케이스가 실제로
   // 나올 수 있다는 방증)에서 출발/도착 핀이 겹치거나 아예 안 뜬다 — 좌표가 온전한 첫 후보를
-  // 찾아 쓴다(2026-09-24 리뷰 중 발견).
+  // 찾아 쓴다.
   const anchorCoords = candidates.find(({ candidate }) => (candidate.coords?.length ?? 0) >= 2)?.candidate.coords;
   const origin = anchorCoords?.[0];
   const destinationPoint = anchorCoords?.[anchorCoords.length - 1];
@@ -1115,7 +1113,7 @@ function DrivingMapCarousel({
         )}
       </NaverMapView>
 
-      {/* 지도 컨트롤 버튼 — 캐러셀(하단)과 안 겹치게 지도 영역 우측 상단에 배치(2026-09-23). */}
+      {/* 지도 컨트롤 버튼 — 캐러셀(하단)과 안 겹치게 지도 영역 우측 상단에 배치. */}
       <View style={styles.mapControls}>
         <TouchableOpacity
           style={styles.mapControlBtn}
@@ -1134,7 +1132,7 @@ function DrivingMapCarousel({
 
       {/* @gorhom/bottom-sheet의 BottomSheetFlatList/ScrollView는 "시트가 언제 드래그 우선권을
           가져갈지"를 콘텐츠의 Y축 스크롤 오프셋만 보고 판단한다(useScrollEventsHandlersDefault
-          내부 로직 확인, 2026-09-23) — 가로 FlatList는 Y오프셋이 항상 0으로 고정돼 있어
+          내부 로직 확인) — 가로 FlatList는 Y오프셋이 항상 0으로 고정돼 있어
           "콘텐츠가 항상 맨 위"로 오인되고 계속 시트가 드래그를 가로챈다. 그래서 BottomSheetFlatList로
           바꿔도 안 고쳐졌다. 대신 react-native-gesture-handler가 직접 주는 FlatList를 쓴다 —
           이건 @gorhom의 Y오프셋 판단 로직을 거치지 않고 RNGH 기본 중첩 제스처 우선순위(안쪽
@@ -1169,28 +1167,26 @@ const TRANSIT_ROUTE_PATH_COLOR = '#5E5CE6'; // ride_lane_legs 자체가 없는 �
 // 도보 구간의 실제 화면 색/모양은 아래 NaverMapPathOverlay에서 color를 'transparent'로
 // 덮어쓰고 route_walk_dot.png 이미지만 보여주므로, 이 값 자체는 지도에 그려지지 않는다
 // (세그먼트 객체의 color 필드를 채우기 위한 placeholder) — 실제 보이는 색은 그 PNG
-// 파일 자체의 색(네이버지도 스타일 파란 점, #007AFF)을 바꿔야 바뀐다(2026-10-02,
-// 기존 회색 점이 밝은 배경에서 잘 안 보인다는 피드백으로 교체 — 크기도 12px→28px로 키움).
+// 파일 자체의 색(네이버지도 스타일 파란 점, #007AFF)을 바꿔야 바뀐다.
 const WALK_ROUTE_PATH_COLOR = '#007AFF';
 
 // 대중교통 후보 카드의 "동선 보기" — 자가용(DrivingMapCarousel)과 달리 캐러셀 없이 이
-// 후보 하나만 지도에 그린다(2026-09-24). 도보(회색)와 노선별 승차 구간(막대바와 동일한
+// 후보 하나만 지도에 그린다. 도보(회색)와 노선별 승차 구간(막대바와 동일한
 // 색 — SUBWAY는 공식 노선색, BUS는 유형색)을 색깔별로 나눠 그린다 — drawSegments 참고.
 // SUBWAY의 환승 도보(역 구내)는 원본 ODsay 응답 자체에 좌표가 없어 앞뒤 구간을 잇는
 // 직선으로 자연히 근사되지만, BUS/MIXED의 모든 도보(최초/환승/최종)는 maasRP가 실제
-// 도로 기반 좌표를 이미 주므로(2026-09-30 실측 확인) coord_segments로 그 경계를 받아
-// 전부 회색 점선으로 그린다(2026-10-01 — 이전엔 이 경계 정보 자체가 없어 BUS/MIXED는
-// 도보 구간이 통째로 안 그려졌다). TRANSIT_ROUTE_PATH_COLOR 단색 폴백은 ride_lane_legs
+// 도로 기반 좌표를 이미 주므로 coord_segments로 그 경계를 받아 전부 회색 점선으로
+// 그린다. TRANSIT_ROUTE_PATH_COLOR 단색 폴백은 ride_lane_legs
 // 자체가 없는 구버전 캐시 등 예외 상황에만 쓰인다.
 
 function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: RouteCandidate; destination: string; onBack: () => void }) {
   const mapRef = useRef<NaverMapViewRef>(null);
   const { myPosition, locationOverlay } = useMyLocationOverlay();
 
-  // SUBWAY/BUS 공통(2026-09-28 SUBWAY 도입, 2026-09-30 BUS/MIXED 확장) — 승차 구간
-  // 좌표를 후보 계산 시점에 안 실어보낸다(loadLane 지연 로딩) — 이 화면이 열릴 때(=유저가
-  // 실제로 "동선 보기"를 눌렀을 때)만 온디맨드로 받아온다. 응답은 요청 legs와 길이·순서가
-  // 항상 같다(실패한 leg는 null, 2026-10-01) — 색은 이 응답이 아니라 같은 인덱스의
+  // SUBWAY/BUS 공통 — 승차 구간 좌표를 후보 계산 시점에 안 실어보낸다(loadLane 지연
+  // 로딩) — 이 화면이 열릴 때(=유저가 실제로 "동선 보기"를 눌렀을 때)만 온디맨드로
+  // 받아온다. 응답은 요청 legs와 길이·순서가 항상 같다(실패한 leg는 null) — 색은
+  // 이 응답이 아니라 같은 인덱스의
   // 요청 legs(= candidate.ride_lane_legs)의 mode/bus_type으로 결정한다.
   const [rideLegs, setRideLegs] = useState<({ line_name: string; coords: { lat: number; lng: number }[] } | null)[] | null>(null);
   const [loadingRideCoords, setLoadingRideCoords] = useState(false);
@@ -1220,8 +1216,8 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
 
   // 도보 + 노선별 승차 구간을 색깔별로 나눠서 그릴 세그먼트 목록. kind로 도보/승차를
   // 구분해 렌더링 시 서로 다른 patternImage(도보=동그란 점, 승차=화살표)를 적용한다 —
-  // 네이버맵 네이티브 앱의 도보 경로가 촘촘한 원형 점선인 것과 동일한 스타일(2026-09-28,
-  // NaverMapPathOverlay의 pattern 정수배열 API는 이 래퍼가 노출하지 않고, 대신
+  // 네이버맵 네이티브 앱의 도보 경로가 촘촘한 원형 점선인 것과 동일한 스타일
+  // (NaverMapPathOverlay의 pattern 정수배열 API는 이 래퍼가 노출하지 않고, 대신
   // patternImage+patternInterval로 이미지 자체를 반복시키는 방식만 제공).
   // ride_lane_legs 자체가 없으면(구버전 캐시 등) candidate.coords 전체를 단색 화살표
   // 한 줄로 그린다.
@@ -1233,7 +1229,7 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
     const segments: { coords: { lat: number; lng: number }[]; color: string; kind: 'walk' | 'ride' }[] = [];
 
     if (candidate.coord_segments && candidate.coord_segments.length > 0) {
-      // BUS/MIXED 일반형(2026-10-01) — coords를 coord_segments 순서대로 그대로 잘라나가며,
+      // BUS/MIXED 일반형 — coords를 coord_segments 순서대로 그대로 잘라나가며,
       // WALK는 바로 그리고 RIDE는 같은 순번의 rideLegs로 교체한다(실패/미도착 시 저밀도
       // 원본 좌표로 폴백 — 온디맨드 조회가 없거나 실패해도 그 구간만 거칠게라도 보여줌).
       let offset = 0;
@@ -1273,7 +1269,7 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
 
   // drawSegments가 바뀔 때마다(=rideLegs 도착/재계산) 실제로 몇 개의 walk/ride 구간이
   // 그려졌는지 기록 — "색은 맞는데 도보 점선이 아예 안 보인다" 같은 증상을 로그만으로
-  // 구분할 수 있게 한다(2026-10-02, 실기기 테스트 대비 추가).
+  // 구분할 수 있게 한다.
   useEffect(() => {
     const walkCount = drawSegments.filter((s) => s.kind === 'walk').length;
     const rideCount = drawSegments.filter((s) => s.kind === 'ride').length;
@@ -1281,7 +1277,7 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawSegments]);
 
-  // 승차역/환승역 알약 마커 목록 — 최종 하차역은 제외한다(2026-10-05, 출발/도착 핀이 이미
+  // 승차역/환승역 알약 마커 목록 — 최종 하차역은 제외한다(출발/도착 핀이 이미
   // 도착 지점을 표시하므로 중복). leg[0].startName(최초 승차역) + 마지막 leg를 제외한 각
   // leg의 endName(환승역)만 뽑는다 — 중간 환승역은 "leg[i].endName == leg[i+1].startName"이
   // 항상 성립하므로(같은 물리적 역), 마지막 leg만 건너뛰면 중복 없이 전부 나온다. 좌표는
@@ -1300,15 +1296,15 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
       }
       if (i < legs.length - 1 && leg.end_name) {
         // 환승역은 방금 타고 온 노선(leg)이 아니라 "다음에 갈아탈 노선"(nextLeg) 색으로
-        // 표시한다 — 7호선으로 도착해도 4호선으로 갈아타면 4호선 색이어야 함(2026-10-05 피드백).
+        // 표시한다 — 7호선으로 도착해도 4호선으로 갈아타면 4호선 색이어야 함.
         const nextLeg = legs[i + 1];
         const mode = nextLeg.mode === 'BUS' ? 'BUS' : 'SUBWAY';
         const color = mode === 'BUS' ? getBusTypeColor(nextLeg.bus_type) : getSubwayLineColor(nextLeg.line_name);
         // 좌표도 색과 마찬가지로 "다음 leg"를 기준으로 삼는다 — leg i(방금 탄 구간)와
         // leg i+1(갈아탈 구간)은 각자 독립적인 ODsay loadLane 호출로 따로 받아온
-        // 좌표라, leg i의 끝점이 leg i+1이 실제로 그려지는 시작점과 다를 수 있다
-        // (2026-10-07 실기기 피드백 — 색은 다음 노선인데 위치는 "방금 탄 구간 끝"에
-        // 찍혀서 환승 직전처럼 보이던 문제). leg i+1 좌표가 아직 없으면(온디맨드 로딩
+        // 좌표라, leg i의 끝점이 leg i+1이 실제로 그려지는 시작점과 다를 수 있다(색은
+        // 다음 노선인데 위치는 "방금 탄 구간 끝"에 찍혀서 환승 직전처럼 보이는 문제).
+        // leg i+1 좌표가 아직 없으면(온디맨드 로딩
         // 중/실패) leg i의 끝점으로 폴백한다.
         const nextFetched = rideLegs[i + 1];
         const anchor = nextFetched && nextFetched.coords.length >= 2
@@ -1346,8 +1342,8 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
                 // 도보 구간은 바탕 실선을 투명 처리하고 동그란 점 이미지만 촘촘한 간격으로
                 // 반복시켜, 네이버맵 네이티브 앱의 도보 경로(원형 점선)와 동일한 느낌을 낸다.
                 // patternImage는 (patternInterval x width) 크기 사각형에 맞춰 늘어나므로
-                // (2026-10-02 실기기 확인 — 화살표는 원래 길쭉해서 안 티났지만 점은 폭(6)과
-                // 간격(22)이 달라 타원으로 찌그러짐), 정원으로 보이려면 width를
+                // (화살표는 원래 길쭉해서 안 티났지만 점은 폭(6)과 간격(22)이 달라
+                // 타원으로 찌그러짐), 정원으로 보이려면 width를
                 // patternInterval과 같게 맞춰야 한다.
                 color={seg.kind === 'walk' ? 'transparent' : seg.color}
                 width={seg.kind === 'walk' ? 18 : 6}
