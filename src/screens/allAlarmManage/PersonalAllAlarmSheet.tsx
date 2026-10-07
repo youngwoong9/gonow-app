@@ -152,7 +152,7 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
   const [saving, setSaving] = useState(false);
   // 후보 알림 카드(2026-09-04) — DailyAlarmScreen과 동일한 패턴을 여기(타입별 전체 목록
   // 시트)에도 적용. 이 화면은 이번 세션 초반엔 빠져있었던 곳이라 뒤늦게 추가.
-  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId: number; destination: string; myStatus?: string } | null>(null);
+  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId: number; destination: string; myStatus?: string; isDrivingJourney?: boolean } | null>(null);
   const isEditMode = !!editAlarm.id;
 
   useEffect(() => { loadPlaces().catch(() => {}); }, [loadPlaces]);
@@ -437,7 +437,7 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
                     // 이중 바텀시트 방지(2026-09-05) — 별도 시트를 새로 띄우지 않고 같은
                     // 시트 안에서 view만 전환한다.
                     if (!alarm.journeyId) return;
-                    setCandidatesSheet({ journeyId: alarm.journeyId, destination: alarm.dest_name, myStatus: alarm.myStatus });
+                    setCandidatesSheet({ journeyId: alarm.journeyId, destination: alarm.dest_name, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car' });
                     setView('candidates');
                   }}
                   onEditPress={() => {
@@ -588,6 +588,7 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
           journeyId={candidatesSheet.journeyId}
           destination={candidatesSheet.destination}
           myStatus={candidatesSheet.myStatus}
+          isDrivingJourney={candidatesSheet.isDrivingJourney}
         />
       )}
     </BottomSheet>

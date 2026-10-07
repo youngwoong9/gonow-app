@@ -124,8 +124,8 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   // 별도 시트를 새로 띄우는 대신 이 시트 안에서 view만 'list'↔'candidates'로 전환한다.
   type ViewType = 'list' | 'candidates';
   const [view, setView] = useState<ViewType>('list');
-  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId?: number; appointmentId?: number; destination: string; myStatus?: string } | null>(null);
-  const openCandidates = (target: { journeyId?: number; appointmentId?: number; destination: string; myStatus?: string }) => {
+  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId?: number; appointmentId?: number; destination: string; myStatus?: string; isDrivingJourney?: boolean } | null>(null);
+  const openCandidates = (target: { journeyId?: number; appointmentId?: number; destination: string; myStatus?: string; isDrivingJourney?: boolean }) => {
     setCandidatesSheet(target);
     setView('candidates');
   };
@@ -218,7 +218,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
       const alarm = personal.find((a) => a.journeyId === autoEditId);
       if (!alarm) return;
       consumedAutoEditRef.current = true;
-      openCandidates({ journeyId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus });
+      openCandidates({ journeyId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car' });
     } else if (autoEditKind === 'lastTransit') {
       const alarm = lastTransit.find((a) => a.journeyId === autoEditId);
       if (!alarm) return;
@@ -228,7 +228,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
       const alarm = group.find((a) => a.appointmentId === autoEditId);
       if (!alarm) return;
       consumedAutoEditRef.current = true;
-      openCandidates({ appointmentId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus });
+      openCandidates({ appointmentId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car' });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoEditKind, autoEditId, personal, lastTransit, group]);
@@ -337,7 +337,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   // 후보 알림 카드(2026-09-02 착수) — 메인 영역 탭은 이제 수정이 아니라 경로
                   // 후보 확인. 수정은 우측 연필 아이콘으로 이동(아래 onEditPress).
                   if (!alarm.journeyId) return;
-                  openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus });
+                  openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car' });
                 }}
                 onEditPress={() => {
                   if (alarm.myStatus === 'MOVING') {
@@ -418,7 +418,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   // 막을 이유가 없으므로(RouteCandidatesView가 상태 기반으로 자체 read-only
                   // 처리함) isGroupActive 가드는 onEditPress 쪽으로만 둔다.
                   if (!alarm.appointmentId) return;
-                  openCandidates({ appointmentId: alarm.appointmentId, destination: alarm.place, myStatus: alarm.myStatus });
+                  openCandidates({ appointmentId: alarm.appointmentId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car' });
                 }}
                 onEditPress={() => {
                   if (isGroupActive) {
@@ -519,6 +519,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
           appointmentId={candidatesSheet.appointmentId}
           destination={candidatesSheet.destination}
           myStatus={candidatesSheet.myStatus}
+          isDrivingJourney={candidatesSheet.isDrivingJourney}
         />
       )}
     </BottomSheet>

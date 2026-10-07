@@ -432,7 +432,7 @@ class AlarmRunner {
       // SUBWAY/BUS 성공 시에만 candidates가 옴 — store가 화면과 무관하게 최신값을 들고 있어서
       // 다른 화면을 다녀와도 최신 후보가 보인다.
       useRouteCandidatesStore.getState().setCandidates(`j_${this.target.journeyId}`, candidates, departure_alarm_time, no_candidates_reason);
-      dlog('FOREGROUND', `[포그라운드] /location 응답 — journeyId:${this.target.journeyId} status:${journey_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time}`);
+      dlog('FOREGROUND', `[포그라운드] /location 응답 — journeyId:${this.target.journeyId} status:${journey_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time} no_candidates_reason:${no_candidates_reason}`);
       if (candidates && candidates.length > 0) {
         dlog('FOREGROUND', `[포그라운드] /location candidates — ${summarizeCandidatesForLog(candidates)}`);
       }
@@ -535,7 +535,7 @@ class AlarmRunner {
       const { participant_status, appointment_status, estimated_arrival, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason } = res.data;
       // 개인/막차와 동일하게 그룹도 store에 갱신한다(pollPersonal 참고).
       useRouteCandidatesStore.getState().setCandidates(`a_${this.target.appointmentId}`, candidates, departure_alarm_time, no_candidates_reason);
-      dlog('FOREGROUND', `[포그라운드] /location 응답 — appointmentId:${this.target.appointmentId} participantStatus:${participant_status} appointmentStatus:${appointment_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time}`);
+      dlog('FOREGROUND', `[포그라운드] /location 응답 — appointmentId:${this.target.appointmentId} participantStatus:${participant_status} appointmentStatus:${appointment_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time} no_candidates_reason:${no_candidates_reason}`);
       if (candidates && candidates.length > 0) {
         dlog('FOREGROUND', `[포그라운드] /location candidates — ${summarizeCandidatesForLog(candidates)}`);
       }
