@@ -13,6 +13,7 @@ import {
   cancelStagedAlarms,
   AlarmType,
   sendDebugNotification,
+  sendErrorAlarm,
 } from '@/src/utils/notifications';
 import {
   startAlarmForegroundService,
@@ -32,8 +33,11 @@ import {
   getDesiredInterval,
   getLastCallTime,
   setLastCallTime,
+  isInFlight,
+  setInFlight,
   patchLocation,
   isKeyActivelyTracked,
+  resolveRetryIntervalSec,
 } from '@/src/tasks/backgroundLocationTask';
 import { enterNearDestGeofenceMode, exitNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { enterDepartingGeofenceMode, exitDepartingGeofenceMode } from '@/src/tasks/departingGeofenceTask';
@@ -95,6 +99,9 @@ class AlarmRunner {
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private target: AlarmTarget | null = null;
   private intervalSec = DEFAULT_INTERVAL;
+  // null이 아니면 연속 실패 중 — resolveRetryIntervalSec()가 이 시각 기준으로 빠른/느린 재시도
+  // 간격을 고른다. intervalSec(서버가 준 정상 기준값)은 이 동안 절대 안 건드린다.
+  private failureStartedAt: number | null = null;
   private movingSent = false;
   private arrivedSent = false;
   isActive = true;
@@ -136,6 +143,7 @@ class AlarmRunner {
     this.movingSent = false;
     this.arrivedSent = false;
     this.intervalSec = DEFAULT_INTERVAL;
+    this.failureStartedAt = null;
     this.isActive = target.isActive !== false;
     this.polling = false;
     this.lastPreparationTime = 0;
@@ -231,7 +239,8 @@ class AlarmRunner {
       this.pollTimer = null;
       return;
     }
-    this.pollTimer = setTimeout(() => this.poll(), this.intervalSec * 1000);
+    const sec = resolveRetryIntervalSec(this.intervalSec, this.failureStartedAt, Date.now());
+    this.pollTimer = setTimeout(() => this.poll(), sec * 1000);
   }
 
   // NEARDEST 지오펜스 EXIT 처리 후(READY 복귀) nearDestGeofenceTask.ts가 호출 — 폴링 타이머
@@ -239,9 +248,13 @@ class AlarmRunner {
   // 기존 상태 플래그를 불필요하게 리셋하지 않기 위함. 지오펜스 EXIT 자체가 실제 경계 이동
   // 이벤트라 경과 시간과 무관하게 항상 즉시 재확인해야 한다 — 아래 resumeIfDue()와 이 점이
   // 다르다(단순 포그라운드 복귀는 실제 상태 변화의 증거가 아니므로 경과 시간을 따짐).
-  resumePolling(): void {
+  // markFailure: 지오펜스 콜백 "실패"로 인한 폴백일 때만 true로 넘어온다(정상 EXIT 복귀는 안 씀) —
+  // intervalSec(서버 기준값) 자체는 건드리지 않고 failureStartedAt만 기록해서, scheduleNextPoll()이
+  // 당분간(처음 3분) 짧은 간격으로 재시도하게 한다. 첫 폴링이 성공하면 바로 해제된다.
+  resumePolling(markFailure?: boolean): void {
     if (!this.target) return;
-    dlog('FOREGROUND', `[alarmService] 지오펜스로부터 폴링 재개 — status:${this.status}`);
+    if (markFailure && this.failureStartedAt == null) this.failureStartedAt = Date.now();
+    dlog('FOREGROUND', `[alarmService] 지오펜스로부터 폴링 재개 — status:${this.status}${markFailure ? ' (실패 폴백, 빠른 재시도 시작)' : ''}`);
     dlog('FOREGROUND', `resumePolling — key:${this.currentKey()} status:${this.status} → poll() 즉시 실행`);
     // skipActiveCheck=true 필수 — 이 key는 지오펜스로 넘어갈 때 이미 활성 추적 목록에서
     // 빠져있는 상태라(removeActiveId), 기본값(false)이면 poll() 내부의 "활성 추적 대상
@@ -413,13 +426,21 @@ class AlarmRunner {
       this.scheduleNextPoll();
       return;
     }
+    // 시간 기반 가드(위)와 별개 — 호출이 오래 걸리는 중(최악 ~50초)엔 저 가드만으론 안 막아져서
+    // "진행 중" 상태 자체를 따로 확인한다(backgroundLocationTask.ts의 isInFlight 참고).
+    if (await isInFlight(key)) {
+      dlog('FOREGROUND', `[포그라운드] 이미 진행 중 — 중복 스킵 journeyId:${this.target.journeyId}`);
+      this.scheduleNextPoll();
+      return;
+    }
     dlog('FOREGROUND', `[포그라운드] /location 호출 — journeyId:${this.target.journeyId} (${lat.toFixed(5)}, ${lng.toFixed(5)}) interval:${this.intervalSec}s`);
     // 백그라운드 헤드리스 틱과 동일하게, 호출 시도 시점에 바로 기록한다(성공
     // 여부와 무관 — 실패해도 다음 tick에서 바로 재시도하지 않도록). AlarmManager.resumeAll()이
     // 포그라운드 복귀 시 이 값 기준으로 "경과 시간"을 계산해 불필요한 중복 호출을 막는다.
     setLastCallTime(key, Date.now()).catch(() => {});
+    await setInFlight(key, true);
     const token = getToken();
-    if (!token) { dlog('FOREGROUND', `[포그라운드] 토큰 없음 — journeyId:${this.target.journeyId} 호출 스킵`); this.scheduleNextPoll(); return; }
+    if (!token) { dlog('FOREGROUND', `[포그라운드] 토큰 없음 — journeyId:${this.target.journeyId} 호출 스킵`); await setInFlight(key, false); this.scheduleNextPoll(); return; }
     try {
       // fetch 기반 journeysApi.updateLocation()은 이 poll() 타이머가 하필 백그라운드 전환
       // 직전에 발동하면 응답이 무한 대기할 수 있다(JS setTimeout 기반 타임아웃이 백그라운드에서
@@ -427,6 +448,7 @@ class AlarmRunner {
       // XMLHttpRequest.timeout(네이티브 레벨 타임아웃)으로 해결한 검증된 경로라 — 포그라운드
       // 경로도 여기에 통일해서 같은 보호를 받게 한다.
       const res = await patchLocation(`/api/journeys/${this.target.journeyId}/location`, token, lat, lng);
+      this.failureStartedAt = null;
       if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 data 없음 — journeyId:${this.target.journeyId}`); return; }
       const { journey_status, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason } = res.data;
       // SUBWAY/BUS 성공 시에만 candidates가 옴 — store가 화면과 무관하게 최신값을 들고 있어서
@@ -499,14 +521,21 @@ class AlarmRunner {
       }
       await this.handlePersonalStatus(journey_status, preparation_time, interval, which_station, departure_alarm_time);
     } catch (e: any) {
-      const msg = e?.message ?? String(e);
-      if (msg.includes('"success":false') || msg.startsWith('HTTP 4')) {
-        dlog('FOREGROUND', `[포그라운드] /location 서버 오류 — journeyId:${this.target?.journeyId} 폴링 중단`);
+      // 문자열 매칭 대신 실제 숫자 상태코드로 분기한다 — 5xx(플라스크 일시 다운/불확실한
+      // 계산 실패)는 재시도해야 할 상황인데, 예전엔 "success":false 문자열 매칭에 503도
+      // 걸려서 일시적 장애까지 영구 중단시키고 있었다(버그25).
+      const status = e?.status as number | undefined;
+      if (status != null && status >= 400 && status < 500) {
+        dlog('FOREGROUND', `[포그라운드] /location 서버 거부(${status}, code:${e?.code}) — journeyId:${this.target?.journeyId} 폴링 중단`);
+        sendErrorAlarm('GoNow 알람 오류', e?.serverMessage ?? '알람 처리 중 문제가 발생해 추적을 중단했습니다.').catch(() => {});
         this.stop();
       } else {
-        dlog('FOREGROUND', `[포그라운드] /location 호출 실패 — journeyId:${this.target?.journeyId} error:${e}`);
+        dlog('FOREGROUND', `[포그라운드] /location 호출 실패 — journeyId:${this.target?.journeyId} status:${status} error:${e}`);
+        if (this.failureStartedAt == null) this.failureStartedAt = Date.now();
         this.scheduleNextPoll();
       }
+    } finally {
+      setInFlight(key, false).catch(() => {});
     }
   }
 
@@ -522,15 +551,23 @@ class AlarmRunner {
       this.scheduleNextPoll();
       return;
     }
+    // pollPersonal과 동일 — 시간 가드만으론 긴 호출을 못 막아서 진행 중 상태도 같이 확인.
+    if (await isInFlight(key)) {
+      dlog('FOREGROUND', `[포그라운드] 이미 진행 중 — 중복 스킵 appointmentId:${this.target.appointmentId}`);
+      this.scheduleNextPoll();
+      return;
+    }
     dlog('FOREGROUND', `[포그라운드] /location 호출 — appointmentId:${this.target.appointmentId} (${lat.toFixed(5)}, ${lng.toFixed(5)}) interval:${this.intervalSec}s`);
     // pollPersonal과 동일 — 호출 시도 시점에 바로 기록(성공 여부 무관).
     setLastCallTime(key, Date.now()).catch(() => {});
+    await setInFlight(key, true);
     const token = getToken();
-    if (!token) { dlog('FOREGROUND', `[포그라운드] 토큰 없음 — appointmentId:${this.target.appointmentId} 호출 스킵`); this.scheduleNextPoll(); return; }
+    if (!token) { dlog('FOREGROUND', `[포그라운드] 토큰 없음 — appointmentId:${this.target.appointmentId} 호출 스킵`); await setInFlight(key, false); this.scheduleNextPoll(); return; }
     try {
       // pollPersonal과 동일 — fetch 기반 대신 네이티브 레벨 타임아웃을
       // 쓰는 patchLocation()으로 통일(위 pollPersonal의 상세 주석 참고).
       const res = await patchLocation(`/api/appointments/${this.target.appointmentId}/participants/location`, token, lat, lng);
+      this.failureStartedAt = null;
       if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 데이터 없음 — appointmentId:${this.target.appointmentId}`); return; }
       const { participant_status, appointment_status, estimated_arrival, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason } = res.data;
       // 개인/막차와 동일하게 그룹도 store에 갱신한다(pollPersonal 참고).
@@ -594,14 +631,19 @@ class AlarmRunner {
       }
       await this.handleGroupStatus(participant_status, preparation_time, estimated_arrival, interval, which_station, departure_alarm_time);
     } catch (e: any) {
-      const msg = e?.message ?? String(e);
-      if (msg.includes('"success":false') || msg.startsWith('HTTP 4')) {
-        dlog('FOREGROUND', `[포그라운드] /location 서버 오류 — appointmentId:${this.target?.appointmentId} 폴링 중단`);
+      // pollPersonal과 동일 원칙(버그25) — 숫자 상태코드로 재시도/중단을 가른다.
+      const status = e?.status as number | undefined;
+      if (status != null && status >= 400 && status < 500) {
+        dlog('FOREGROUND', `[포그라운드] /location 서버 거부(${status}, code:${e?.code}) — appointmentId:${this.target?.appointmentId} 폴링 중단`);
+        sendErrorAlarm('GoNow 알람 오류', e?.serverMessage ?? '알람 처리 중 문제가 발생해 추적을 중단했습니다.').catch(() => {});
         this.stop();
       } else {
-        dlog('FOREGROUND', `[포그라운드] /location 호출 실패 — appointmentId:${this.target?.appointmentId} error:${e}`);
+        dlog('FOREGROUND', `[포그라운드] /location 호출 실패 — appointmentId:${this.target?.appointmentId} status:${status} error:${e}`);
+        if (this.failureStartedAt == null) this.failureStartedAt = Date.now();
         this.scheduleNextPoll();
       }
+    } finally {
+      setInFlight(key, false).catch(() => {});
     }
   }
 
@@ -969,7 +1011,9 @@ class AlarmManager {
   // NEARDEST 지오펜스 EXIT 처리(nearDestGeofenceTask.ts) 후 READY로 복귀했을 때, 살아있는
   // runner를 찾아 폴링을 재개시킨다. 앱이 포그라운드일 때만 의미 있음(백그라운드/종료 상태면
   // runner 인스턴스 자체가 없거나 무의미 — 호출부가 그 경우 별도로 폴링 목록에 재등록함).
-  resumeFromGeofence(journeyId?: number, appointmentId?: number): void {
+  // markFailure: 지오펜스 실패 폴백 호출만 true로 넘긴다(AlarmRunner.resumePolling() 참고) —
+  // 정상 EXIT 복귀(finishAsArrived 등)는 생략해서 기존 interval을 그대로 쓴다.
+  resumeFromGeofence(journeyId?: number, appointmentId?: number, markFailure?: boolean): void {
     const k = this.key(journeyId, appointmentId);
     const runner = this.runners.get(k);
     dlog('FOREGROUND', `resumeFromGeofence 호출 — key:${k} runner:${runner ? '있음' : '없음(polling 재개 불가)'}`);
@@ -977,7 +1021,7 @@ class AlarmManager {
       dlog('FOREGROUND', `[AlarmManager.resumeFromGeofence] runner 없음 — key:${k}`);
       return;
     }
-    runner.resumePolling();
+    runner.resumePolling(markFailure);
   }
 
   // 로그아웃 등 "전부 한 번에" 종료하는 지점 전용. runner.stop()을 그냥 forEach로 돌리면 각

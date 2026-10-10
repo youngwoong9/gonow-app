@@ -25,11 +25,6 @@ const authApi = createAuthApi();
 // 여기선 버튼을 미리 비활성화해서 "어차피 거부될 요청"을 안 보내는 용도.
 const RESEND_COOLDOWN_SECONDS = 60;
 
-// EmailVerificationService.sendCode()가 쿨다운 중 던지는 메시지 형식과 동일하게 맞춤("33초 후 다시 시도해주세요.").
-// 뒤로가기 후 재진입 등 어떤 경로로 오든, 서버가 알려준 실제 남은 시간으로 카운트다운을 동기화하기 위해 파싱한다.
-// ⚠️ 이것도 메시지 문자열에 의존하는 임시방편 — docs/planning/api-error-code-backlog.md 참고.
-const COOLDOWN_MESSAGE_PATTERN = /^(\d+)초 후 다시 시도해주세요\.$/;
-
 // 백엔드 EmailVerificationService.VERIFIED_GRACE(10분)와 동일한 로컬 추정값.
 // 뒤로가기 후 이메일을 안 바꾸고 재진입했을 때 재발송을 건너뛸지 판단하는 데만 쓰는 "추정"이라,
 // 실제로 어긋나도(백엔드 유예가 이미 끝났어도) 안전함 — leave-time-setup의 recovery 흐름이 최종 안전망.
@@ -70,15 +65,13 @@ export default function EmailVerifyScreen() {
     try {
       await authApi.sendEmailVerification(email);
       setCooldown(RESEND_COOLDOWN_SECONDS);
-    } catch (e) {
-      const message = getErrorMessage(e, '인증코드 발송에 실패했습니다.');
-      const cooldownMatch = message.match(COOLDOWN_MESSAGE_PATTERN);
-      if (cooldownMatch) {
+    } catch (e: any) {
+      if (e?.code === 'EMAIL_RESEND_COOLDOWN' && e?.retryAfterSeconds != null) {
         // 뒤로가기 후 재진입 등으로 이미 쿨다운 중이었던 경우 — 에러로 취급하지 않고
-        // 실제 남은 시간으로 카운트다운을 맞춰서 "재전송" 버튼 문구가 자연스럽게 줄어들게 한다.
-        setCooldown(Number(cooldownMatch[1]));
+        // 실제 남은 시간(Retry-After)으로 카운트다운을 맞춰서 "재전송" 버튼 문구가 자연스럽게 줄어들게 한다.
+        setCooldown(e.retryAfterSeconds);
       } else {
-        setErrorMsg(message);
+        setErrorMsg(getErrorMessage(e, '인증코드 발송에 실패했습니다.'));
       }
     }
   };

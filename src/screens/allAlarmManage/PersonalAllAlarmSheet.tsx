@@ -3,6 +3,7 @@ import MiniCalendar from '@/src/components/common/MiniCalendar';
 import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
+import { getErrorMessage } from '@/src/api/client';
 import { createJourneysApi, ensureFutureDateTime, getRepeatLabel, JourneyDetail, maskToRepeatDays, nextOccurrenceDate, PersonalJourneyPayload, repeatDaysToMask, targetTimeToAmpmHourMinute, toTargetTime } from '@/src/api/journeys';
 import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { alarmService } from '@/src/services/alarmService';
@@ -311,8 +312,8 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
       await loadAlarms();
       bumpAlarmVersion();
       setView('list');
-    } catch {
-      Alert.alert('저장 실패', '다시 시도해주세요.');
+    } catch (e) {
+      Alert.alert('저장 실패', getErrorMessage(e, '다시 시도해주세요.'));
     } finally {
       setSaving(false);
     }
@@ -324,7 +325,7 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
         await journeysApi.deleteJourney(editAlarm.journeyId);
         // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
         alarmService.stop(editAlarm.journeyId);
-      } catch { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
+      } catch (e) { Alert.alert('삭제 실패', getErrorMessage(e, '다시 시도해주세요.')); return; }
     }
     setAlarms((prev) => prev.filter((a) => a.id !== editAlarm.id));
     bumpAlarmVersion();
@@ -411,7 +412,7 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
                     await journeysApi.deleteJourney(alarm.journeyId);
                     // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
                     alarmService.stop(alarm.journeyId);
-                  } catch { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
+                  } catch (e) { Alert.alert('삭제 실패', getErrorMessage(e, '다시 시도해주세요.')); return; }
                 }
                 setAlarms((prev) => prev.filter((a) => a.id !== alarm.id));
                 bumpAlarmVersion();

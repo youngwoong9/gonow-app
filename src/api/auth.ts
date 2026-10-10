@@ -15,19 +15,16 @@ export type SignUpPayload = {
 };
 
 export type SignUpResponse = {
-  success: boolean;
   message: string;
   data: null;
 };
 
 export type CheckResponse = {
-  success: boolean;
   message: string;
   data: null;
 };
 
 export type ExistsResponse = {
-  success: boolean;
   message: string;
   data: { exists: boolean };
 };
@@ -38,7 +35,6 @@ export function createAuthApi(clientOptions?: ApiClientOptions) {
   return {
     login: (body: LoginPayload) =>
       request<{
-        success: boolean;
         message: string;
         data: { member_id: number; access_token: string; refresh_token: string };
       }>('/api/auth/login', {
@@ -79,7 +75,7 @@ export function createAuthApi(clientOptions?: ApiClientOptions) {
       }),
 
     logout: () =>
-      request<{ success: boolean; message: string; data: null }>('/api/auth/logout', {
+      request<{ message: string; data: null }>('/api/auth/logout', {
         method: 'POST',
       }),
   };

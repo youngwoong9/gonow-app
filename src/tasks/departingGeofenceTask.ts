@@ -13,6 +13,9 @@ import {
   removeActiveId,
   removeOrParkAlarmNavInfo,
   startGpsPolling,
+  isInFlight,
+  setInFlight,
+  markFailureStarted,
 } from '@/src/tasks/backgroundLocationTask';
 
 // nearDestGeofenceTask.ts와 동일한 이유(Doze 모드 무한 대기 방지) — 상세 주석은 그쪽 참고.
@@ -183,11 +186,15 @@ export async function reconcileDepartingGeofences(activeKeys: string[]): Promise
 // 구독을 재개한다.
 async function resumeAsPolling(journeyId?: number, appointmentId?: number): Promise<void> {
   await addActiveId(journeyId, appointmentId);
+  // readyGeofenceTask.ts의 fallbackToPolling()과 동일 이유 — desiredIntervals(서버 기준값)는
+  // 건드리지 않고 실패 시작 시각만 기록해 당분간만 짧게 재시도한다.
+  const key = journeyId != null ? `j_${journeyId}` : `a_${appointmentId}`;
+  await markFailureStarted(key);
   if (AppState.currentState === 'active') {
     try {
       // 순환 import 회피 — nearDestGeofenceTask.ts의 fallbackToPolling()과 동일한 동적 import 패턴
       const { alarmService } = await import('@/src/services/alarmService');
-      alarmService.resumeFromGeofence(journeyId, appointmentId);
+      alarmService.resumeFromGeofence(journeyId, appointmentId, true);
       return;
     } catch (e: any) {
       dlog('DEPARTING', `[DEPARTING 지오펜스] alarmService 동적 import 실패 — 백그라운드 폴링으로 폴백: ${e?.message}`);
@@ -335,6 +342,12 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
       return;
     }
 
+    // readyGeofenceTask.ts와 동일 — 폴링 드라이버와 공유하는 진행 중 상태 확인.
+    if (await isInFlight(key)) {
+      dlog('DEPARTING', `key:${key} 이미 진행 중 — 스킵`);
+      return;
+    }
+    await setInFlight(key, true);
     try {
       const response = journeyId != null
         ? await patchLocation(`/api/journeys/${journeyId}/location`, token, coords.latitude, coords.longitude)
@@ -401,6 +414,8 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
       await sendDebugNotification('/location 호출 실패 → 폴백', `key:${key} 좌표출처:${coordSource === 'cache' ? '캐시' : '신규GPS'} 에러:${String(e)}`);
       await exitDepartingGeofenceMode(key);
       await resumeAsPolling(journeyId, appointmentId);
+    } finally {
+      await setInFlight(key, false);
     }
   });
 });

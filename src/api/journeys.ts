@@ -35,7 +35,6 @@ export type LastTransitJourneyPayload = {
 export type JourneyStatus = 'SCHEDULED' | 'READY' | 'DEPARTING' | 'MOVING' | 'ARRIVED' | 'NEARDEST';
 
 export type JourneyResponse = {
-  success: boolean;
   message: string;
   data: {
     journey_id: number;
@@ -174,7 +173,6 @@ export type JourneyDetail = {
 };
 
 export type JourneyDetailResponse = {
-  success: boolean;
   message: string;
   data: JourneyDetail;
 };

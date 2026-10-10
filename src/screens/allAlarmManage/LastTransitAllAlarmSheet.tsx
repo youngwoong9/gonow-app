@@ -327,7 +327,7 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
         await journeysApi.deleteJourney(editAlarm.journeyId);
         // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
         alarmService.stop(editAlarm.journeyId);
-      } catch { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
+      } catch (e: any) { Alert.alert('삭제 실패', extractApiErrorMessage(e?.message ?? '', '다시 시도해주세요.')); return; }
     }
     setAlarms((prev) => prev.filter((a) => a.id !== editAlarm.id));
     bumpAlarmVersion();
@@ -418,7 +418,7 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
                     await journeysApi.deleteJourney(alarm.journeyId);
                     // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
                     alarmService.stop(alarm.journeyId);
-                  } catch { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
+                  } catch (e: any) { Alert.alert('삭제 실패', extractApiErrorMessage(e?.message ?? '', '다시 시도해주세요.')); return; }
                 }
                 setAlarms((prev) => prev.filter((a) => a.id !== alarm.id));
                 bumpAlarmVersion();

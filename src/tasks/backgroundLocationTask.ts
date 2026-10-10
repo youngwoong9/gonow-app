@@ -3,7 +3,8 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, Platform } from 'react-native';
 import { TOKEN_KEY } from '@/src/store/authStore';
-import { syncStagedAlarms, cancelStagedAlarms, AlarmType, sendDebugNotification } from '@/src/utils/notifications';
+import { reissueAccessToken } from '@/src/api/client';
+import { syncStagedAlarms, cancelStagedAlarms, AlarmType, sendDebugNotification, sendErrorAlarm } from '@/src/utils/notifications';
 import { emitAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
@@ -21,6 +22,7 @@ export const ACTIVE_APPOINTMENTS_KEY = 'gonow_active_appointments';
 export const DESIRED_INTERVALS_KEY = 'gonow_desired_intervals'; // Record<key, seconds>
 export const SESSION_READY_KEY = 'gonow_session_ready';         // init() 완료 후 '1' 세팅
 const LAST_CALL_TIMES_KEY = 'gonow_last_call_times';           // Record<key, ms timestamp>
+const IN_FLIGHT_KEY = 'gonow_in_flight';                       // Record<key, true> — 진행 중인 key만 존재
 
 // 2026-08-13: FGS(상단바 알림)와 GPS 위치 구독을 완전히 분리했다(modules/foreground-service
 // 도입) — 예전엔 Location.startLocationUpdatesAsync()의 foregroundService 옵션이 FGS를
@@ -306,6 +308,70 @@ export function getDesiredInterval(key: string): Promise<number | null> {
   });
 }
 
+// 지오펜스/폴링이 연속 실패 중일 때의 재시도 간격 — 처음 FAST_RETRY_WINDOW_MS 동안은 빠르게,
+// 그 이후엔 SLOW_RETRY_INTERVAL_SEC로 낮춰 배터리 소모를 줄인다. desiredIntervals(서버가 준
+// 정상 간격)는 이 재시도 동안 절대 덮어쓰지 않는다 — 성공하면 그 값 그대로 복귀한다(서버가
+// interval:null로 응답해도 기준값이 오염된 적이 없어 영구히 갇히지 않음).
+export const FAST_RETRY_INTERVAL_SEC = 10;
+export const SLOW_RETRY_INTERVAL_SEC = 120;
+const FAST_RETRY_WINDOW_MS = 3 * 60 * 1000;
+const FAILURE_RETRY_KEY = 'gonow_failure_retry'; // Record<key, ms timestamp> — 연속 실패 시작 시각
+
+let failureRetryQueue: Promise<void> = Promise.resolve();
+function withFailureRetryLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = failureRetryQueue.then(fn, fn);
+  failureRetryQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+export function getFailureStartedAt(key: string): Promise<number | null> {
+  return withFailureRetryLock(async () => {
+    try {
+      const raw = await AsyncStorage.getItem(FAILURE_RETRY_KEY);
+      const map: Record<string, number> = raw ? JSON.parse(raw) : {};
+      return map[key] ?? null;
+    } catch {
+      return null;
+    }
+  });
+}
+
+// 이미 기록돼 있으면 덮어쓰지 않는다 — 같은 실패 스트릭 중 두 번째 이후 호출에서도 "최초
+// 실패 시각"이 유지돼야 3분 경계 판단이 정확하다.
+export function markFailureStarted(key: string): Promise<void> {
+  return withFailureRetryLock(async () => {
+    try {
+      const raw = await AsyncStorage.getItem(FAILURE_RETRY_KEY);
+      const map: Record<string, number> = raw ? JSON.parse(raw) : {};
+      if (map[key] == null) {
+        map[key] = Date.now();
+        await AsyncStorage.setItem(FAILURE_RETRY_KEY, JSON.stringify(map));
+      }
+    } catch {}
+  });
+}
+
+export function clearFailureStarted(key: string): Promise<void> {
+  return withFailureRetryLock(async () => {
+    try {
+      const raw = await AsyncStorage.getItem(FAILURE_RETRY_KEY);
+      if (!raw) return;
+      const map: Record<string, number> = JSON.parse(raw);
+      if (!(key in map)) return;
+      delete map[key];
+      await AsyncStorage.setItem(FAILURE_RETRY_KEY, JSON.stringify(map));
+    } catch {}
+  });
+}
+
+// desiredIntervals(서버 기준값)는 그대로 두고, 지금 연속 실패 중인지만 보고 "몇 초 뒤 재시도"를
+// 계산한다 — alarmService.ts(포그라운드, failureStartedAt을 인메모리로 자체 관리)와 이 파일의
+// 헤드리스 틱이 공통으로 재사용하는 순수 함수.
+export function resolveRetryIntervalSec(baselineSec: number, failureStartedAt: number | null, now: number): number {
+  if (failureStartedAt == null) return baselineSec;
+  return now - failureStartedAt < FAST_RETRY_WINDOW_MS ? FAST_RETRY_INTERVAL_SEC : SLOW_RETRY_INTERVAL_SEC;
+}
+
 // 2026-08-14(버그3/8): LAST_CALL_TIMES_KEY("마지막으로 실제 /location을 호출한 시각")를
 // alarmService.ts(포그라운드 AlarmRunner)도 같이 읽고 쓰게 됐다 — 원래는 이 파일의 헤드리스
 // 틱만 쓰는 값이라 _taskRunning 가드만으로 충분했지만, 이제 두 실행 컨텍스트가 동시에
@@ -339,6 +405,40 @@ export function setLastCallTime(key: string, ms: number): Promise<void> {
       const times: Record<string, number> = raw ? JSON.parse(raw) : {};
       times[key] = ms;
       await AsyncStorage.setItem(LAST_CALL_TIMES_KEY, JSON.stringify(times));
+    } catch {}
+  });
+}
+
+// LAST_CALL_TIMES_KEY(시간 기반 중복 방지)와 별개 — 저건 "최근에 시작했는지"만 보고, 호출이
+// 타임아웃 근처(최악 ~50초, 내부 1회 재시도 포함)까지 오래 걸리면 짧은 폴링 간격에서 안 막아준다.
+// isInFlight는 "지금 끝났는지 안 끝났는지"(상태)만 보므로 호출이 얼마나 걸리든 겹치지 않는다.
+// 포그라운드/헤드리스/지오펜스 태스크 전부가 patchLocation 호출 전 반드시 같이 확인해야 한다.
+let inFlightQueue: Promise<void> = Promise.resolve();
+function withInFlightLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = inFlightQueue.then(fn, fn);
+  inFlightQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+export function isInFlight(key: string): Promise<boolean> {
+  return withInFlightLock(async () => {
+    try {
+      const raw = await AsyncStorage.getItem(IN_FLIGHT_KEY);
+      const flags: Record<string, true> = raw ? JSON.parse(raw) : {};
+      return !!flags[key];
+    } catch {
+      return false;
+    }
+  });
+}
+
+export function setInFlight(key: string, value: boolean): Promise<void> {
+  return withInFlightLock(async () => {
+    try {
+      const raw = await AsyncStorage.getItem(IN_FLIGHT_KEY);
+      const flags: Record<string, true> = raw ? JSON.parse(raw) : {};
+      if (value) flags[key] = true; else delete flags[key];
+      await AsyncStorage.setItem(IN_FLIGHT_KEY, JSON.stringify(flags));
     } catch {}
   });
 }
@@ -381,7 +481,18 @@ function patchLocationOnce(path: string, token: string, lat: number, lng: number
           reject(e);
         }
       } else {
-        reject(new Error(`HTTP ${xhr.status}`));
+        // 호출측(alarmService.ts/backgroundLocationTask.ts)이 문자열 파싱 대신 status(숫자)로
+        // 재시도 여부를, code(ApiResult.code)로 안내 문구를 결정할 수 있게 함께 실어 보낸다.
+        const err: any = new Error(`HTTP ${xhr.status}`);
+        err.status = xhr.status;
+        try {
+          const body = JSON.parse(xhr.responseText);
+          err.code = body?.code;
+          err.serverMessage = body?.message;
+        } catch {
+          // 본문이 JSON이 아닐 수 있음(예: 게이트웨이가 직접 낸 에러) — status만으로도 충분
+        }
+        reject(err);
       }
     };
     xhr.onerror = () => reject(new Error('네트워크 오류'));
@@ -401,6 +512,19 @@ export async function patchLocation(path: string, token: string, lat: number, ln
     dlog('POLLING', `[patchLocation] +${Date.now() - t0}ms 1차 성공`);
     return result;
   } catch (e: any) {
+    if (e?.status === 401) {
+      // Access Token 만료 추정 — client.ts의 request()와 동일한 단일 비행 재발급(reissueAccessToken)을
+      // 그대로 가져다 써서 새 토큰으로 한 번 더 시도한다. 재발급까지 실패하면(리프레시 토큰도
+      // 만료) 더 할 수 있는 게 없어 그대로 던진다 — 다음에 유저가 앱을 열어 request()가 401을
+      // 맞으면 그쪽의 로그아웃 처리가 마무리한다.
+      const newToken = await reissueAccessToken(BASE_URL);
+      if (newToken) {
+        dlog('POLLING', `[patchLocation] 401 → 재발급 성공, 새 토큰으로 재시도`);
+        return await patchLocationOnce(path, newToken, lat, lng, PATCH_LOCATION_TIMEOUT_MS);
+      }
+      dlog('POLLING', `[patchLocation] 401 → 재발급 실패`);
+      throw e;
+    }
     if (e?.message?.startsWith('HTTP ')) throw e; // 서버가 명시적으로 응답한 거부는 재시도 무의미
     const failMsg = e?.message ?? String(e);
     const firstElapsed = Date.now() - t0;
@@ -725,7 +849,8 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
     ...journeyIds.map(async (id) => {
       const key = `j_${id}`;
 
-      const intervalMs = (desiredIntervals[key] ?? 30) * 1000;
+      const failureStartedAt = await getFailureStartedAt(key);
+      const intervalMs = resolveRetryIntervalSec(desiredIntervals[key] ?? 30, failureStartedAt, now) * 1000;
       const elapsed = now - (lastCallTimes[key] ?? 0);
       if (elapsed < intervalMs) {
         dlog('POLLING', `[백그라운드] journeyId:${id} interval 미달 (${Math.round(elapsed/1000)}s / ${Math.round(intervalMs/1000)}s) — skip`);
@@ -740,6 +865,13 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
         remainingJourneys.push(id);
         return;
       }
+      // 시간 가드와 별개 — 호출이 오래 걸리는 중(최악 ~50초)엔 저 가드만으론 짧은 폴링 간격에서
+      // 안 막아줘서 진행 중 상태도 같이 확인(isInFlight 정의부 참고).
+      if (await isInFlight(key)) {
+        dlog('POLLING', `[백그라운드] journeyId:${id} 이미 진행 중 — 중복 스킵`);
+        remainingJourneys.push(id);
+        return;
+      }
       lastCallTimes[key] = now;
       lastCallTimeSets[key] = now;
       lastCallTimeDeletes.delete(key);
@@ -750,10 +882,12 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
       // 호출을 실제로 시작하는 이 시점에 바로 한 번 더 기록해 그 틈 자체를 없앤다 — 아래
       // 델타 병합 저장과 값이 같아 중복 저장이어도 무해하다.
       setLastCallTime(key, now).catch(() => {});
+      await setInFlight(key, true);
 
       try {
         dlog('POLLING', `/location 호출 — journeyId:${id}`);
         const res = await patchLocation(`/api/journeys/${id}/location`, token, lat, lng);
+        clearFailureStarted(key).catch(() => {});
         const { journey_status, preparation_time, journey_type, dest_name, which_station, interval, departure_alarm_time, candidates, no_candidates_reason } = res?.data ?? {};
         dlog('POLLING', `/location 응답 — journeyId:${id} status:${journey_status} interval:${interval}`);
         const type: AlarmType = journey_type === 'LAST_TRANSIT' ? 'lastTransit' : 'personal';
@@ -875,8 +1009,13 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
           remainingJourneys.push(id);
         }
       } catch (e: any) {
-        if (e?.message?.startsWith('HTTP 4')) {
-          dlog('POLLING', `[백그라운드] journeyId:${id} 서버 ${e.message} → ID 제거 (삭제된 알람)`);
+        // 문자열 매칭 대신 숫자 상태코드로 분기(버그25) — 5xx(플라스크 일시 다운 등)까지
+        // "HTTP 4" 매칭 여부와 무관하게 전부 여기로 왔었는데, status가 없으니 재시도와
+        // 영구 정리를 구분 못 했다. 이제 4xx만 영구 정리하고 5xx/네트워크 오류는 재시도한다.
+        const status = e?.status as number | undefined;
+        if (status != null && status >= 400 && status < 500) {
+          dlog('POLLING', `[백그라운드] journeyId:${id} 서버 거부(${status}, code:${e?.code}) → ID 제거 (삭제된 알람 등)`);
+          sendErrorAlarm('GoNow 알람 오류', e?.serverMessage ?? '알람 처리 중 문제가 발생해 추적을 중단했습니다.').catch(() => {});
           delete lastCallTimes[key];
           lastCallTimeDeletes.add(key);
           delete lastCallTimeSets[key];
@@ -886,16 +1025,21 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
           removeAlarmNavInfo(key).catch(() => {});
           removeActiveId(id, undefined).catch(() => {});
           exitMovingGeofenceMode(key).catch(() => {}); // 삭제된 알람에 대한 MOVING 지오펜스 방치 방지(위 ARRIVED 분기와 동일 이유)
+          clearFailureStarted(key).catch(() => {});
         } else {
-          dlog('POLLING', `[백그라운드] journeyId:${id} 네트워크 오류 → 다음 주기 재시도 error:${e?.message}`);
+          dlog('POLLING', `[백그라운드] journeyId:${id} 재시도 대상(status:${status}) — 다음 주기 재시도 error:${e?.message}`);
+          markFailureStarted(key).catch(() => {});
           remainingJourneys.push(id);
         }
+      } finally {
+        setInFlight(key, false).catch(() => {});
       }
     }),
     ...appointmentIds.map(async (id) => {
       const key = `a_${id}`;
 
-      const intervalMs = (desiredIntervals[key] ?? 30) * 1000;
+      const failureStartedAt = await getFailureStartedAt(key);
+      const intervalMs = resolveRetryIntervalSec(desiredIntervals[key] ?? 30, failureStartedAt, now) * 1000;
       const elapsed = now - (lastCallTimes[key] ?? 0);
       if (elapsed < intervalMs) {
         dlog('POLLING', `[백그라운드] appointmentId:${id} interval 미달 (${Math.round(elapsed/1000)}s / ${Math.round(intervalMs/1000)}s) — skip`);
@@ -910,15 +1054,23 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
         remainingAppointments.push(id);
         return;
       }
+      // journeyIds 루프와 동일 — 시간 가드만으론 긴 호출을 못 막아서 진행 중 상태도 같이 확인.
+      if (await isInFlight(key)) {
+        dlog('POLLING', `[백그라운드] appointmentId:${id} 이미 진행 중 — 중복 스킵`);
+        remainingAppointments.push(id);
+        return;
+      }
       lastCallTimes[key] = now;
       lastCallTimeSets[key] = now;
       lastCallTimeDeletes.delete(key);
       // journeyIds 루프와 동일 — 잔여 경쟁 제거(위 주석 참고).
       setLastCallTime(key, now).catch(() => {});
+      await setInFlight(key, true);
 
       try {
         dlog('POLLING', `/location 호출 — appointmentId:${id}`);
         const res = await patchLocation(`/api/appointments/${id}/participants/location`, token, lat, lng);
+        clearFailureStarted(key).catch(() => {});
         const { participant_status, preparation_time, dest_name, which_station, interval, departure_alarm_time, candidates, no_candidates_reason } = res?.data ?? {};
         dlog('POLLING', `/location 응답 — appointmentId:${id} status:${participant_status} interval:${interval}`);
 
@@ -989,8 +1141,11 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
           remainingAppointments.push(id);
         }
       } catch (e: any) {
-        if (e?.message?.startsWith('HTTP 4')) {
-          dlog('POLLING', `[백그라운드] appointmentId:${id} 서버 ${e.message} → ID 제거 (삭제된 알람)`);
+        // journeyIds 분기와 동일 원칙(버그25) — 숫자 상태코드로 재시도/영구정리를 가른다.
+        const status = e?.status as number | undefined;
+        if (status != null && status >= 400 && status < 500) {
+          dlog('POLLING', `[백그라운드] appointmentId:${id} 서버 거부(${status}, code:${e?.code}) → ID 제거 (삭제된 알람 등)`);
+          sendErrorAlarm('GoNow 알람 오류', e?.serverMessage ?? '알람 처리 중 문제가 발생해 추적을 중단했습니다.').catch(() => {});
           await cancelStagedAlarms(key);
           delete lastCallTimes[key];
           lastCallTimeDeletes.add(key);
@@ -1001,10 +1156,14 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
           removeAlarmNavInfo(key).catch(() => {});
           removeActiveId(undefined, id).catch(() => {});
           exitMovingGeofenceMode(key).catch(() => {}); // 삭제된 알람에 대한 MOVING 지오펜스 방치 방지(위 ARRIVED 분기와 동일 이유)
+          clearFailureStarted(key).catch(() => {});
         } else {
-          dlog('POLLING', `[백그라운드] appointmentId:${id} 네트워크 오류 → 다음 주기 재시도 error:${e?.message}`);
+          dlog('POLLING', `[백그라운드] appointmentId:${id} 재시도 대상(status:${status}) — 다음 주기 재시도 error:${e?.message}`);
+          markFailureStarted(key).catch(() => {});
           remainingAppointments.push(id);
         }
+      } finally {
+        setInFlight(key, false).catch(() => {});
       }
     }),
   ]);

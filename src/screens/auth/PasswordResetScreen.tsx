@@ -23,10 +23,6 @@ const authApi = createAuthApi();
 // "어차피 거부될 요청"을 안 보내는 용도. 실제 판정은 서버가 최종 담당.
 const RESEND_COOLDOWN_SECONDS = 60;
 
-// EmailVerificationService.sendCode()가 쿨다운 중 던지는 메시지 형식과 동일("33초 후 다시 시도해주세요.")
-// ⚠️ 메시지 문자열에 의존하는 임시방편 — docs/planning/api-error-code-backlog.md 참고.
-const COOLDOWN_MESSAGE_PATTERN = /^(\d+)초 후 다시 시도해주세요\.$/;
-
 // 서버(PasswordResetRequest.newPassword)와 동일한 규칙: 공백 없는 영문/숫자/특수문자 8~64자
 const PASSWORD_REGEX = /^[\x21-\x7E]{8,64}$/;
 
@@ -76,15 +72,13 @@ export default function PasswordResetScreen() {
       await authApi.sendEmailVerification(email);
       setCooldown(RESEND_COOLDOWN_SECONDS);
       setStep('code');
-    } catch (e) {
-      const message = getErrorMessage(e, '인증코드 발송에 실패했습니다.');
-      const cooldownMatch = message.match(COOLDOWN_MESSAGE_PATTERN);
-      if (cooldownMatch) {
+    } catch (e: any) {
+      if (e?.code === 'EMAIL_RESEND_COOLDOWN' && e?.retryAfterSeconds != null) {
         // 직전에 이미 발송된 상태 — 에러로 취급하지 않고 코드 입력 단계로 넘겨서 이어서 진행
-        setCooldown(Number(cooldownMatch[1]));
+        setCooldown(e.retryAfterSeconds);
         setStep('code');
       } else {
-        setErrorMsg(message);
+        setErrorMsg(getErrorMessage(e, '인증코드 발송에 실패했습니다.'));
       }
     }
   };

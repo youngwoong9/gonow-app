@@ -1,6 +1,7 @@
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
 import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
 import { createJourneysApi, ensureFutureDateTime, JourneyDetail, maskToRepeatDays, PersonalJourneyPayload, repeatDaysToMask, targetTimeToAmpmHourMinute, toTargetTime } from '@/src/api/journeys';
+import { getErrorMessage } from '@/src/api/client';
 import { alarmService } from '@/src/services/alarmService';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
 import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
@@ -223,8 +224,8 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
       // 실제로 날짜가 바뀐 경우 화면도 그 날짜로 따라가서 방금 만든 알람을 바로 보여준다.
       if (plan_date !== selectedDate) setSelectedDate(plan_date);
       onClose();
-    } catch {
-      Alert.alert('저장 실패', '다시 시도해주세요.');
+    } catch (e) {
+      Alert.alert('저장 실패', getErrorMessage(e, '다시 시도해주세요.'));
     } finally {
       setSaving(false);
     }
@@ -236,8 +237,8 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
         await journeysApi.deleteJourney(editAlarm.journeyId);
         // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
         alarmService.stop(editAlarm.journeyId);
-      } catch {
-        Alert.alert('삭제 실패', '다시 시도해주세요.');
+      } catch (e) {
+        Alert.alert('삭제 실패', getErrorMessage(e, '다시 시도해주세요.'));
         return;
       }
     }

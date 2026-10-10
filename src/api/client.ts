@@ -22,7 +22,10 @@ export type ApiClientOptions = {
 // 요청은 첫 번째가 이미 교체해버린 옛 토큰을 들고 있어 실패 → 정상 유저도 로그아웃당하는 버그가 생김.
 let reissuePromise: Promise<string | null> | null = null;
 
-async function reissueAccessToken(baseUrl: string): Promise<string | null> {
+// backgroundLocationTask.ts의 patchLocation()도 이 함수를 그대로 가져다 쓴다(export) —
+// 독립적으로 재구현하면 동시에 터진 401 두 건이 각자 재발급을 시도해 리프레시 토큰 회전
+// 충돌을 일으킨다(위 single-flight 설명 참고), 그래서 반드시 이 하나만 써야 한다.
+export async function reissueAccessToken(baseUrl: string): Promise<string | null> {
   if (reissuePromise) {
     dlog('AUTH', '[reissue] 이미 진행 중인 재발급에 합류(single-flight)');
     return reissuePromise;
@@ -109,11 +112,26 @@ export function createApiClient(options: ApiClientOptions = {}) {
       // 완전히 비운 뒤 이동한다.
       router.dismissAll();
       router.replace('/(auth)/login');
-      throw new Error('401 Unauthorized');
+      const err: any = new Error('401 Unauthorized');
+      err.status = 401;
+      throw err;
     }
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(text || `HTTP ${res.status}`);
+      // backgroundLocationTask.ts의 patchLocationOnce()와 동일한 패턴 — status/code/serverMessage를
+      // Error 객체 속성으로 실어서, 호출부가 문자열 재파싱 없이 바로 분기할 수 있게 한다.
+      const err: any = new Error(text || `HTTP ${res.status}`);
+      err.status = res.status;
+      const retryAfter = res.headers.get('Retry-After');
+      if (retryAfter != null) err.retryAfterSeconds = Number(retryAfter);
+      try {
+        const body = JSON.parse(text);
+        err.code = body?.code;
+        err.serverMessage = body?.message;
+      } catch {
+        // 본문이 JSON이 아닐 수 있음 — status만으로도 충분
+      }
+      throw err;
     }
     return (await res.json()) as T;
   }

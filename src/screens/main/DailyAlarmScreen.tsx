@@ -1,4 +1,5 @@
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
+import { getErrorMessage } from '@/src/api/client';
 import { createAppointmentsApi } from '@/src/api/appointments';
 import { createJourneysApi, getRepeatLabel, maskToRepeatDays, targetTimeToAmpmHourMinute } from '@/src/api/journeys';
 import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
@@ -308,7 +309,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 await journeysApi.deleteJourney(alarm.journeyId); // 후보 카드 캐시 정리는 deleteJourney가 처리
                 // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
                 alarmService.stop(alarm.journeyId);
-              } catch { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
+              } catch (e) { Alert.alert('삭제 실패', getErrorMessage(e, '다시 시도해주세요.')); return; }
               setPersonal(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
             }}>
@@ -376,15 +377,16 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   appointmentsApi.getAppointment(alarm.appointmentId),
                   membersApi.getMyProfile(),
                 ]);
-                if (!detailRes.success || !detailRes.data || !profileRes.data) return;
+                if (!detailRes.data || !profileRes.data) return;
                 const myMemberId = profileRes.data.member_id;
                 const isHost = detailRes.data.participants.some(p => p.member_id === myMemberId && p.is_host);
+                // 실패하면 request()가 throw해서 아래 catch가 "삭제 실패" 알림을 띄운다 — 성공
+                // 플래그는 2xx 응답에선 항상 true라(GlobalExceptionHandler가 실패를 전부 비2xx로
+                // 응답하므로) 여기서 다시 확인할 필요가 없다.
                 if (isHost) {
-                  const res = await appointmentsApi.deleteAppointment(alarm.appointmentId);
-                  if (!res.success) { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
+                  await appointmentsApi.deleteAppointment(alarm.appointmentId);
                 } else {
-                  const res = await appointmentsApi.removeParticipant(alarm.appointmentId, myMemberId);
-                  if (!res.success) { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
+                  await appointmentsApi.removeParticipant(alarm.appointmentId, myMemberId);
                 }
                 // alarmService.stop()이 내부적으로 ACTIVE_APPOINTMENTS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
                 alarmService.stop(undefined, alarm.appointmentId);
@@ -392,7 +394,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 // 분기)는 "추방"과 함수가 같아서 API 계층에서 자동으로 못 비운다 — 이 분기(자진 탈퇴)
                 // 한정으로 여기서 직접 비운다.
                 useRouteCandidatesStore.getState().clear(`a_${alarm.appointmentId}`).catch(() => {});
-              } catch { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
+              } catch (e) { Alert.alert('삭제 실패', getErrorMessage(e, '다시 시도해주세요.')); return; }
               setGroup(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
             }} icon="trash">
@@ -457,7 +459,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 await journeysApi.deleteJourney(alarm.journeyId); // 후보 카드 캐시 정리는 deleteJourney가 처리
                 // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
                 alarmService.stop(alarm.journeyId);
-              } catch { Alert.alert('삭제 실패', '다시 시도해주세요.'); return; }
+              } catch (e) { Alert.alert('삭제 실패', getErrorMessage(e, '다시 시도해주세요.')); return; }
               setLastTransit(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
             }}>

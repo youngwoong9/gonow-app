@@ -28,7 +28,6 @@ export type AlarmItem = {
 };
 
 export type AlarmsResponse = {
-  success: boolean;
   message: string;
   data: AlarmItem[] | null;
 };

@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 import { TOKEN_KEY } from '@/src/store/authStore';
 import { sendDebugNotification } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
-import { SESSION_READY_KEY, patchLocation } from '@/src/tasks/backgroundLocationTask';
+import { SESSION_READY_KEY, patchLocation, isInFlight, setInFlight } from '@/src/tasks/backgroundLocationTask';
 import { finishAsArrived } from '@/src/tasks/departingGeofenceTask';
 
 // nearDestGeofenceTask.ts/departingGeofenceTask.ts와 동일한 이유(Doze 모드 무한 대기 방지).
@@ -204,6 +204,13 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
       return;
     }
 
+    // MOVING은 폴링과 이 보조 지오펜스가 동시에 같은 key를 건드릴 수 있어 다른 지오펜스
+    // 태스크보다 겹침 위험이 더 크다 — 진행 중 상태 확인이 특히 중요.
+    if (await isInFlight(key)) {
+      dlog('MOVING', `key:${key} 이미 진행 중(폴링과 겹침) — 스킵`);
+      return;
+    }
+    await setInFlight(key, true);
     try {
       const response = journeyId != null
         ? await patchLocation(`/api/journeys/${journeyId}/location`, token, coords.latitude, coords.longitude)
@@ -229,6 +236,8 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
     } catch (e) {
       dlog('MOVING', `key:${key} /location 호출 실패 — 폴링이 계속 감시 중이라 폴백 불필요. 에러:${String(e)}`);
       await exitMovingGeofenceMode(key);
+    } finally {
+      await setInFlight(key, false);
     }
   });
 });

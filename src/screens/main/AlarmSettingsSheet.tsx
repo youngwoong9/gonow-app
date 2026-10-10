@@ -1,4 +1,5 @@
 import { createMembersApi, TransitPriorityType, DrivingPriorityType, TransitType } from '@/src/api/members';
+import { getErrorMessage } from '@/src/api/client';
 import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { Feather } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
@@ -57,8 +58,8 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
       useMemberSettingStore.getState().setLocal(transitType, transitPriorityType, drivingPriorityType);
       onSave();
       onClose();
-    } catch {
-      Alert.alert('저장 실패', '다시 시도해주세요.');
+    } catch (e) {
+      Alert.alert('저장 실패', getErrorMessage(e, '다시 시도해주세요.'));
     } finally {
       setSaving(false);
     }

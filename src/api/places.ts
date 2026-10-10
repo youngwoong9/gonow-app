@@ -18,7 +18,6 @@ export type SavePlacePayload = {
 };
 
 type PlacesApiResponse<T> = {
-  success: boolean;
   message: string;
   data: T;
 };

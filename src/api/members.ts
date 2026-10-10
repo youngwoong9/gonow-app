@@ -47,7 +47,6 @@ export type MyProfile = {
 };
 
 type MemberApiResponse = {
-  success: boolean;
   message: string;
   data: null;
 };
@@ -60,7 +59,7 @@ export function createMembersApi(clientOptions?: ApiClientOptions) {
 
   return {
     getMyProfile: () =>
-      request<{ success: boolean; message: string; data: MyProfile }>('/api/members/me'),
+      request<{ message: string; data: MyProfile }>('/api/members/me'),
 
     updateHome: (body: UpdateHomePayload) =>
       request<MemberApiResponse>('/api/members/me/home', {

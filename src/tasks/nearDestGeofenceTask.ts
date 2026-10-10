@@ -10,6 +10,9 @@ import {
   patchLocation,
   addActiveId,
   startGpsPolling,
+  isInFlight,
+  setInFlight,
+  markFailureStarted,
 } from '@/src/tasks/backgroundLocationTask';
 
 // Doze 모드에서 위치 요청이 응답 없이 무한 대기할 수 있어(실측으로 확인됨 — 백그라운드/종료
@@ -155,15 +158,14 @@ export async function reconcileNearDestGeofences(activeKeys: string[]): Promise<
 // 되돌린다 — 지오펜스 EXIT는 폴링과 달리 재시도가 없는 단발 이벤트라, 실패를 그냥 버리지
 // 않고 알려진 안정적 경로(기존 폴링)로 폴백시키는 게 안전하다.
 async function fallbackToPolling(journeyId?: number, appointmentId?: number): Promise<void> {
-  // 2026-08-14(재검토, 실기기로 발견 — 되돌림): 예전(2026-08-13)엔 여기서 clearDesiredInterval()로
-  // DESIRED_INTERVALS_KEY를 강제로 지워서 EXIT 직후 기본값(30초)부터 다시 시작하게 했다 — 그
-  // 당시엔 NEARDEST 시절의 긴 주기가 그대로 남아있어 재진입 감지가 5분씩 느려지는 문제가
-  // 있었기 때문. 그런데 이후 NEARDEST 자체가 서버 계산으로 이미 짧은 interval(30~120초, 시간
-  // 기반)을 받도록 개선되면서 이 방어 코드가 불필요해졌고, 오히려 역효과를 낸다 — 지운 직후
-  // 서버가 "interval:null"(변경 없음)로 응답하면 아무도 복구를 안 해줘서 백그라운드 네이티브
-  // 구독이 30초에 영구히 갇힌다(포그라운드는 러너 메모리 intervalSec을 그대로 써서 정상으로
-  // 보이는 통에 실측 전까진 안 드러났음 — 실외 EXIT 테스트로 발견). NEARDEST 시절 값을 그대로
-  // 이어받는 게 이미 충분히 짧고, 위 DESIRED_INTERVALS_KEY 초기화 버그와 같은 클래스라 제거.
+  // 2026-08-14(재검토, 실기기로 발견 — 되돌림): 예전엔 여기서 DESIRED_INTERVALS_KEY를 강제로
+  // 지워서 EXIT 직후 기본값(30초)부터 다시 시작하게 했는데, 지운 직후 서버가 "interval:null"
+  // (변경 없음)로 응답하면 복구가 안 돼 영구히 그 값에 갇히는 부작용이 있었다. 지금은
+  // desiredIntervals(서버 기준값) 자체를 절대 안 건드리고, 실패 시작 시각만 별도로 기록해
+  // 당분간만 짧게 재시도한다(markFailureStarted/resolveRetryIntervalSec, backgroundLocationTask.ts
+  // 참고) — READY/DEPARTING 폴백과 동일한 방식이라 NEARDEST만 다르게 취급할 이유가 없다.
+  const key = journeyId != null ? `j_${journeyId}` : `a_${appointmentId}`;
+  await markFailureStarted(key);
 
   // backgroundLocationTask.ts의 잠금 걸린 공용 함수를 그대로 재사용 — 백그라운드 틱/alarmService
   // 시작·종료와 같은 큐를 타야 통째 덮어쓰기로 서로의 갱신을 유실시키는 일이 없다.
@@ -177,7 +179,7 @@ async function fallbackToPolling(journeyId?: number, appointmentId?: number): Pr
     try {
       // 순환 import 회피 — notifications.ts의 onBackgroundEvent와 동일한 동적 import 패턴
       const { alarmService } = await import('@/src/services/alarmService');
-      alarmService.resumeFromGeofence(journeyId, appointmentId);
+      alarmService.resumeFromGeofence(journeyId, appointmentId, true);
       return;
     } catch (e: any) {
       // dev-client(Metro 번들러) 환경은 일부 모듈을 그때그때 Metro 서버에서 받아오는데, USB가
@@ -304,6 +306,12 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
       return;
     }
 
+    // readyGeofenceTask.ts와 동일 — 폴링 드라이버와 공유하는 진행 중 상태 확인.
+    if (await isInFlight(key)) {
+      dlog('NEARDEST', `key:${key} 이미 진행 중 — 스킵`);
+      return;
+    }
+    await setInFlight(key, true);
     try {
       const response = journeyId != null
         ? await patchLocation(`/api/journeys/${journeyId}/location`, token, coords.latitude, coords.longitude)
@@ -330,6 +338,8 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
       await sendDebugNotification('/location 호출 실패 → 폴백', `key:${key} 좌표출처:${coordSource === 'cache' ? '캐시' : '신규GPS'} 에러:${String(e)}`);
       await exitNearDestGeofenceMode(key);
       await fallbackToPolling(journeyId, appointmentId);
+    } finally {
+      await setInFlight(key, false);
     }
   });
 });

@@ -6,7 +6,7 @@ import AlarmListCard from '@/src/components/common/AlarmListCard';
 import AlarmCardSkeleton from '@/src/components/common/AlarmCardSkeleton';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { createAppointmentsApi } from '@/src/api/appointments';
-import { defaultBaseUrl } from '@/src/api/client';
+import { defaultBaseUrl, getErrorMessage } from '@/src/api/client';
 import { alarmService } from '@/src/services/alarmService';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import RouteCandidatesView from '@/src/screens/alarmManage/RouteCandidatesView';
@@ -194,7 +194,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
           if (!item.appointment_id || myMemberId == null) return { ...base, isCurrentUserHost: true };
           try {
             const detail = await appointmentsApi.getAppointment(item.appointment_id);
-            const isHost = detail.success && detail.data
+            const isHost = detail.data
               ? detail.data.participants.some((p) => p.member_id === myMemberId && p.is_host)
               : true;
             return { ...base, isCurrentUserHost: isHost };
@@ -296,7 +296,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
         inviteCode.trim(),
         joinTransport === 'public' ? 'TRANSIT' : 'DRIVING',
       );
-      if (res.success && res.data) {
+      if (res.data) {
         if (res.data.participant_status === 'READY') {
           const detail = await appointmentsApi.getAppointment(res.data.appointment_id);
           if (detail.data) {
@@ -310,17 +310,10 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
         bumpAlarmVersion();
         setView('list');
       } else {
-        setInviteError(res.message ?? '참여에 실패했습니다.');
+        setInviteError('참여에 실패했습니다.');
       }
-    } catch (e: any) {
-      let message = '네트워크 오류가 발생했습니다.';
-      try {
-        const parsed = JSON.parse(e?.message ?? '');
-        if (parsed?.message) message = parsed.message;
-      } catch {
-        // e.message가 JSON이 아니면 실제 네트워크 단절 등 — 기본 문구 유지
-      }
-      setInviteError(message);
+    } catch (e) {
+      setInviteError(getErrorMessage(e, '네트워크 오류가 발생했습니다.'));
     }
   };
   const openEdit = async (alarm: GroupAlarm) => {
@@ -339,7 +332,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
         appointmentsApi.getAppointment(alarm.appointmentId),
         membersApi.getMyProfile(),
       ]);
-      if (detailRes.success && detailRes.data) {
+      if (detailRes.data) {
         const d = detailRes.data;
         const myMemberId = profileRes.data?.member_id;
         const isCurrentUserHost = myMemberId != null
@@ -431,15 +424,13 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
       try {
         const transportType = editAlarm.transport === 'public' ? 'TRANSIT' : 'DRIVING';
         if (editAlarm.isCurrentUserHost === false) {
-          const res = await appointmentsApi.updateParticipantTransport(editAlarm.appointmentId, transportType); // 후보 카드 캐시 정리는 updateParticipantTransport가 처리
-          if (res.success) {
-            alarmService.start({ alarmType: 'group', destination: editAlarm.place, appointmentId: editAlarm.appointmentId, destLat: editAlarm.place_lat, destLng: editAlarm.place_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
-            await loadAlarms();
-            bumpAlarmVersion();
-            setView('list');
-          } else {
-            Alert.alert('수정 실패', res.message ?? '다시 시도해주세요.');
-          }
+          // 실패하면 request()가 throw해서 아래 catch가 알림을 띄운다(성공 플래그는 2xx에서
+          // 항상 true라 다시 확인할 필요 없음, 아래 동일 패턴 전부 동일 이유).
+          await appointmentsApi.updateParticipantTransport(editAlarm.appointmentId, transportType); // 후보 카드 캐시 정리는 updateParticipantTransport가 처리
+          alarmService.start({ alarmType: 'group', destination: editAlarm.place, appointmentId: editAlarm.appointmentId, destLat: editAlarm.place_lat, destLng: editAlarm.place_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
+          await loadAlarms();
+          bumpAlarmVersion();
+          setView('list');
         } else {
           if (!editAlarm.date) { Alert.alert('날짜를 선택해주세요.'); return; }
           if (!(await checkCoreAlarmPermissions())) return;
@@ -452,21 +443,18 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
             dest_lng: editAlarm.place_lng ?? 0,
             transport_type: transportType,
           });
-          if (res.success) { // 후보 카드 캐시 정리는 updateAppointment가 처리
-            if (res.data?.participant_status === 'READY') {
-              alarmService.start({ alarmType: 'group', destination: editAlarm.place, appointmentId: editAlarm.appointmentId, destLat: editAlarm.place_lat, destLng: editAlarm.place_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
-            } else if (res.data?.participant_status === 'SCHEDULED' && editAlarm.appointmentId != null) {
-              alarmService.stop(undefined, editAlarm.appointmentId);
-            }
-            await loadAlarms();
-            bumpAlarmVersion();
-            setView('list');
-          } else {
-            Alert.alert('수정 실패', res.message ?? '다시 시도해주세요.');
+          // 후보 카드 캐시 정리는 updateAppointment가 처리
+          if (res.data?.participant_status === 'READY') {
+            alarmService.start({ alarmType: 'group', destination: editAlarm.place, appointmentId: editAlarm.appointmentId, destLat: editAlarm.place_lat, destLng: editAlarm.place_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
+          } else if (res.data?.participant_status === 'SCHEDULED' && editAlarm.appointmentId != null) {
+            alarmService.stop(undefined, editAlarm.appointmentId);
           }
+          await loadAlarms();
+          bumpAlarmVersion();
+          setView('list');
         }
-      } catch {
-        Alert.alert('수정 실패', '네트워크 오류가 발생했습니다.');
+      } catch (e) {
+        Alert.alert('수정 실패', getErrorMessage(e, '네트워크 오류가 발생했습니다.'));
       }
       return;
     }
@@ -484,7 +472,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
         dest_lng: editAlarm.place_lng,
         transport_type: editAlarm.transport === 'public' ? 'TRANSIT' : 'DRIVING',
       });
-      if (res.success && res.data) {
+      if (res.data) {
         if (res.data.participant_status === 'READY') {
           alarmService.start({ alarmType: 'group', destination: editAlarm.place, appointmentId: res.data.appointment_id, destLat: editAlarm.place_lat, destLng: editAlarm.place_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
         }
@@ -492,10 +480,10 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
         bumpAlarmVersion();
         setView('list');
       } else {
-        Alert.alert('저장 실패', res.message ?? '다시 시도해주세요.');
+        Alert.alert('저장 실패', '다시 시도해주세요.');
       }
-    } catch {
-      Alert.alert('저장 실패', '네트워크 오류가 발생했습니다.');
+    } catch (e) {
+      Alert.alert('저장 실패', getErrorMessage(e, '네트워크 오류가 발생했습니다.'));
     }
   };
 
@@ -506,17 +494,13 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
       {
         text: '추방', style: 'destructive', onPress: async () => {
           try {
-            const res = await appointmentsApi.removeParticipant(editAlarm.appointmentId!, parseInt(member.id));
-            if (res.success) {
-              await loadAlarms();
-              bumpAlarmVersion();
-              await openEdit(editAlarm);
-              Alert.alert('추방 완료', `${member.name}님을 추방했습니다.`);
-            } else {
-              Alert.alert('추방 실패', '다시 시도해주세요.');
-            }
-          } catch {
-            Alert.alert('추방 실패', '네트워크 오류가 발생했습니다.');
+            await appointmentsApi.removeParticipant(editAlarm.appointmentId!, parseInt(member.id));
+            await loadAlarms();
+            bumpAlarmVersion();
+            await openEdit(editAlarm);
+            Alert.alert('추방 완료', `${member.name}님을 추방했습니다.`);
+          } catch (e) {
+            Alert.alert('추방 실패', getErrorMessage(e, '네트워크 오류가 발생했습니다.'));
           }
         },
       },
@@ -531,18 +515,14 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
       {
         text: '탈퇴', style: 'destructive', onPress: async () => {
           try {
-            const res = await appointmentsApi.removeParticipant(editAlarm.appointmentId!, parseInt(myMember.id));
-            if (res.success) {
-              await loadAlarms();
-              bumpAlarmVersion();
-              Alert.alert('탈퇴 완료', '그룹에서 탈퇴했습니다.', [
-                { text: '확인', onPress: () => setView('list') },
-              ]);
-            } else {
-              Alert.alert('탈퇴 실패', '다시 시도해주세요.');
-            }
-          } catch {
-            Alert.alert('탈퇴 실패', '네트워크 오류가 발생했습니다.');
+            await appointmentsApi.removeParticipant(editAlarm.appointmentId!, parseInt(myMember.id));
+            await loadAlarms();
+            bumpAlarmVersion();
+            Alert.alert('탈퇴 완료', '그룹에서 탈퇴했습니다.', [
+              { text: '확인', onPress: () => setView('list') },
+            ]);
+          } catch (e) {
+            Alert.alert('탈퇴 실패', getErrorMessage(e, '네트워크 오류가 발생했습니다.'));
           }
         },
       },
@@ -551,18 +531,14 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
   const handleDelete = async () => {
     if (!editAlarm.appointmentId) return;
     try {
-      const res = await appointmentsApi.deleteAppointment(editAlarm.appointmentId); // 후보 카드 캐시 정리는 deleteAppointment가 처리
-      if (res.success) {
-        // alarmService.stop()이 내부적으로 ACTIVE_APPOINTMENTS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
-        alarmService.stop(undefined, editAlarm.appointmentId);
-        await loadAlarms();
-        bumpAlarmVersion();
-        setView('list');
-      } else {
-        Alert.alert('삭제 실패', res.message ?? '다시 시도해주세요.');
-      }
-    } catch {
-      Alert.alert('삭제 실패', '네트워크 오류가 발생했습니다.');
+      await appointmentsApi.deleteAppointment(editAlarm.appointmentId); // 후보 카드 캐시 정리는 deleteAppointment가 처리
+      // alarmService.stop()이 내부적으로 ACTIVE_APPOINTMENTS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
+      alarmService.stop(undefined, editAlarm.appointmentId);
+      await loadAlarms();
+      bumpAlarmVersion();
+      setView('list');
+    } catch (e) {
+      Alert.alert('삭제 실패', getErrorMessage(e, '네트워크 오류가 발생했습니다.'));
     }
   };
 
@@ -651,28 +627,24 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                     appointmentsApi.getAppointment(alarm.appointmentId),
                     membersApi.getMyProfile(),
                   ]);
-                  if (!detailRes.success || !detailRes.data || !profileRes.data) return;
+                  if (!detailRes.data || !profileRes.data) return;
                   const myMemberId = profileRes.data.member_id;
                   const isHost = detailRes.data.participants.some(
                     (p) => p.member_id === myMemberId && p.is_host,
                   );
                   if (isHost) {
-                    const res = await appointmentsApi.deleteAppointment(alarm.appointmentId); // 후보 카드 캐시 정리는 deleteAppointment가 처리
-                    if (res.success) {
-                      // alarmService.stop()이 내부적으로 ACTIVE_APPOINTMENTS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
-                      alarmService.stop(undefined, alarm.appointmentId);
-                      await loadAlarms(); bumpAlarmVersion();
-                    }
+                    await appointmentsApi.deleteAppointment(alarm.appointmentId); // 후보 카드 캐시 정리는 deleteAppointment가 처리
+                    // alarmService.stop()이 내부적으로 ACTIVE_APPOINTMENTS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
+                    alarmService.stop(undefined, alarm.appointmentId);
+                    await loadAlarms(); bumpAlarmVersion();
                   } else {
                     // "추방"과 함수가 같은 removeParticipant는 API 계층에서 자동으로 캐시를 못 비운다
                     // (appointments.ts clearAppointmentCandidates 주석 참고) — 이 분기(자진 탈퇴)
                     // 한정으로 여기서 직접 비운다.
-                    const res = await appointmentsApi.removeParticipant(alarm.appointmentId, myMemberId);
-                    if (res.success) {
-                      alarmService.stop(undefined, alarm.appointmentId);
-                      useRouteCandidatesStore.getState().clear(`a_${alarm.appointmentId}`).catch(() => {});
-                      await loadAlarms(); bumpAlarmVersion();
-                    }
+                    await appointmentsApi.removeParticipant(alarm.appointmentId, myMemberId);
+                    alarmService.stop(undefined, alarm.appointmentId);
+                    useRouteCandidatesStore.getState().clear(`a_${alarm.appointmentId}`).catch(() => {});
+                    await loadAlarms(); bumpAlarmVersion();
                   }
                 } catch {}
               }}>

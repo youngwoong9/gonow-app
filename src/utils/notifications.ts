@@ -46,6 +46,9 @@ export const CHANNEL_SILENT = 'gonow-silent';
 // 바꾼 이유: 기존 채널이 이미 sound:'default'로 생성된 적 있어서(안드로이드 채널 불변
 // 특성상) 같은 ID로는 무음으로 못 바꿈 — 새 ID를 발급해야 새 설정이 적용됨.
 const DEBUG_CHANNEL_ID = 'gonow-debug-silent';
+// /location 폴링이 서버 오류(4xx)로 영구 중단될 때 사용자에게 알리는 채널(버그25) — 반복
+// 알람이 아니라 1회성 안내라 sound/vibrate/silent 3종 분리 없이 하나로 충분.
+const ERROR_CHANNEL_ID = 'gonow-polling-error';
 
 // 채널 목록을 세션 중 한 번만 실제로 생성하기 위한 플래그. ensureChannels()는 알람을
 // 보낼 때마다(하루 여러 번) 호출되는데, notifee.createChannel()이 이미 존재하는
@@ -552,6 +555,13 @@ async function ensureChannels(): Promise<void> {
       importance: AndroidImportance.HIGH,
       vibration: false,
     }),
+
+    notifee.createChannel({
+      id: ERROR_CHANNEL_ID,
+      name: 'GoNow 알람 오류 안내',
+      importance: AndroidImportance.HIGH,
+      vibration: true,
+    }),
   ]);
 
   channelsEnsured = true;
@@ -766,6 +776,21 @@ export async function sendArrivalAlarm(
     body: `${memberName}님이 ${arrivalTime}에 ${destination}에 도착 예정이에요!`,
     android: {
       channelId: ARRIVAL_EXPECTED_CHANNEL_IDS[mode],
+      importance: AndroidImportance.HIGH,
+      pressAction: { id: 'default', launchActivity: 'default' },
+    },
+  });
+}
+
+// /location 폴링이 서버 4xx로 영구 중단될 때 사용자에게 알린다(버그25) — message는 서버가
+// 내려준 ApiResult.message를 그대로 쓴다(한국어 사람이 읽는 문구라 가공 없이 바로 노출 가능).
+export async function sendErrorAlarm(title: string, message: string): Promise<void> {
+  await ensureChannels();
+  await notifee.displayNotification({
+    title,
+    body: message,
+    android: {
+      channelId: ERROR_CHANNEL_ID,
       importance: AndroidImportance.HIGH,
       pressAction: { id: 'default', launchActivity: 'default' },
     },

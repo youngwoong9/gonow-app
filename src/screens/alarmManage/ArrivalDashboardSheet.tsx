@@ -48,7 +48,7 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
     else setLoading(true);
     try {
       const res = await appointmentsApi.getDashboard(appointmentId);
-      if (res.success && res.data) {
+      if (res.data) {
         const d = res.data;
         setDestName(d.dest_name);
         setTargetTime(formatTargetTime(d.target_time));

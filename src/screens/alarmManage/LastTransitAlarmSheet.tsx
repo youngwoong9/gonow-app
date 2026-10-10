@@ -243,8 +243,8 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
         await journeysApi.deleteJourney(editAlarm.journeyId);
         // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
         alarmService.stop(editAlarm.journeyId);
-      } catch {
-        Alert.alert('삭제 실패', '다시 시도해주세요.');
+      } catch (e: any) {
+        Alert.alert('삭제 실패', extractApiErrorMessage(e?.message ?? '', '다시 시도해주세요.'));
         return;
       }
     }

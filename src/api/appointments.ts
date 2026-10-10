@@ -34,7 +34,6 @@ export type ParticipantLocationResponse = {
 };
 
 export type ParticipantArriveResponse = {
-  success: boolean;
   message: string;
   data: {
     appointment_status: AppointmentStatus;
@@ -53,7 +52,6 @@ export type CreateAppointmentPayload = {
 };
 
 export type CreateAppointmentResponse = {
-  success: boolean;
   message: string;
   data: {
     appointment_id: number;
@@ -73,7 +71,6 @@ export type UpdateAppointmentPayload = {
 };
 
 export type UpdateAppointmentResponse = {
-  success: boolean;
   message: string;
   data: {
     participant_status: JourneyStatus;
@@ -101,7 +98,6 @@ export type AppointmentDetail = {
 };
 
 export type GetAppointmentResponse = {
-  success: boolean;
   message: string;
   data: AppointmentDetail | null;
 };
@@ -121,7 +117,6 @@ export type DashboardData = {
 };
 
 export type GetDashboardResponse = {
-  success: boolean;
   message: string;
   data: DashboardData | null;
 };
@@ -134,30 +129,33 @@ export function createAppointmentsApi() {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
+    // 캐시 정리(clearAppointmentCandidates)는 .then() 안에서 무조건 실행한다 — request()가
+    // 실패(비2xx) 시 이미 throw해서 .then()에 도달하지 못하므로, 여기 도달했다는 것 자체가
+    // 성공을 뜻한다(HTTP 상태코드가 성공 여부를 의미 — 바디에 success 필드 자체가 없음).
     updateAppointment: (appointmentId: number, payload: UpdateAppointmentPayload) =>
       request<UpdateAppointmentResponse>(`/api/appointments/${appointmentId}`, {
         method: 'PATCH',
         body: JSON.stringify(payload),
-      }).then((res) => { if (res.success) clearAppointmentCandidates(appointmentId); return res; }),
+      }).then((res) => { clearAppointmentCandidates(appointmentId); return res; }),
     getAppointment: (appointmentId: number) =>
       request<GetAppointmentResponse>(`/api/appointments/${appointmentId}`, { method: 'GET' }),
     deleteAppointment: (appointmentId: number) =>
-      request<{ success: boolean; message: string; data: null }>(
+      request<{ message: string; data: null }>(
         `/api/appointments/${appointmentId}`,
         { method: 'DELETE' },
-      ).then((res) => { if (res.success) clearAppointmentCandidates(appointmentId); return res; }),
+      ).then((res) => { clearAppointmentCandidates(appointmentId); return res; }),
     updateParticipantTransport: (appointmentId: number, transport_type: TransportType) =>
-      request<{ success: boolean; message: string; data: null }>(
+      request<{ message: string; data: null }>(
         `/api/appointments/${appointmentId}/participants/transport`,
         { method: 'PATCH', body: JSON.stringify({ transport_type }) },
-      ).then((res) => { if (res.success) clearAppointmentCandidates(appointmentId); return res; }),
+      ).then((res) => { clearAppointmentCandidates(appointmentId); return res; }),
     joinAppointment: (invite_code: string, transport_type: TransportType) =>
-      request<{ success: boolean; message: string; data: { appointment_id: number; participant_status: JourneyStatus } | null }>(
+      request<{ message: string; data: { appointment_id: number; participant_status: JourneyStatus } | null }>(
         '/api/appointments/join',
         { method: 'POST', body: JSON.stringify({ invite_code, transport_type }) },
       ),
     removeParticipant: (appointmentId: number, targetMemberId: number) =>
-      request<{ success: boolean; message: string; data: null }>(
+      request<{ message: string; data: null }>(
         `/api/appointments/${appointmentId}/participants/${targetMemberId}`,
         { method: 'DELETE' },
       ),
@@ -182,7 +180,7 @@ export function createAppointmentsApi() {
     // journeysApi.selectPriority()와 동일 설계를 그룹에 확장, override 정책 폐기 2026-09-10).
     // 플라스크 재호출 없음. 다음 재계산은 항상 회원 전역 설정 기준으로 대표가 다시 뽑힌다.
     selectParticipantPriority: (appointmentId: number, departureAlarmTime: string) =>
-      request<{ success: boolean; message: string; data: null }>(
+      request<{ message: string; data: null }>(
         `/api/appointments/${appointmentId}/participants/priority-selection`,
         { method: 'PATCH', body: JSON.stringify({ departure_alarm_time: departureAlarmTime }) },
       ),

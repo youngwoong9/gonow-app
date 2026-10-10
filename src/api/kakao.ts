@@ -7,7 +7,6 @@ import { createApiClient } from './client';
 const { request } = createApiClient({ getToken });
 
 type KakaoProxyResponse<T> = {
-  success: boolean;
   message: string;
   data: { documents: T[] };
 };

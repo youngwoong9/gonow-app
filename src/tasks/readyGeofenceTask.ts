@@ -11,6 +11,9 @@ import {
   patchLocation,
   addActiveId,
   startGpsPolling,
+  isInFlight,
+  setInFlight,
+  markFailureStarted,
 } from '@/src/tasks/backgroundLocationTask';
 import { enterNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { enterDepartingGeofenceMode, finishAsArrived } from '@/src/tasks/departingGeofenceTask';
@@ -189,10 +192,15 @@ export async function reconcileReadyGeofences(activeKeys: string[]): Promise<voi
 // 아예 없을 때) 네이티브 폴링으로 대체한다.
 async function fallbackToPolling(journeyId?: number, appointmentId?: number): Promise<void> {
   await addActiveId(journeyId, appointmentId);
+  // desiredIntervals(서버 기준값)는 건드리지 않고 "실패 시작 시각"만 기록한다 — resolveRetryIntervalSec()가
+  // 이 값 기준으로 당분간(처음 3분) 짧은 간격으로 재시도하게 하고, 첫 폴링이 성공하면 바로
+  // 해제돼 기준값으로 돌아간다(backgroundLocationTask.ts 참고).
+  const key = journeyId != null ? `j_${journeyId}` : `a_${appointmentId}`;
+  await markFailureStarted(key);
   if (AppState.currentState === 'active') {
     try {
       const { alarmService } = await import('@/src/services/alarmService');
-      alarmService.resumeFromGeofence(journeyId, appointmentId);
+      alarmService.resumeFromGeofence(journeyId, appointmentId, true);
       return;
     } catch (e: any) {
       dlog('READY', `alarmService 동적 import 실패 — 백그라운드 폴링으로 폴백: ${e?.message}`);
@@ -292,6 +300,13 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
       return;
     }
 
+    // 폴링 드라이버와 공유하는 진행 중 상태 확인 — 폴백으로 전환된 폴링과 이 지오펜스 콜백이
+    // 거의 동시에 겹치는 걸 막는다(isInFlight 정의부, backgroundLocationTask.ts 참고).
+    if (await isInFlight(key)) {
+      dlog('READY', `key:${key} 이미 진행 중 — 스킵`);
+      return;
+    }
+    await setInFlight(key, true);
     try {
       const response = journeyId != null
         ? await patchLocation(`/api/journeys/${journeyId}/location`, token, coords.latitude, coords.longitude)
@@ -371,6 +386,8 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
       await sendDebugNotification('/location 호출 실패 → 폴백', `key:${key} 좌표출처:${coordSource === 'cache' ? '캐시' : '신규GPS'} 에러:${String(e)}`);
       await exitReadyGeofenceMode(key);
       await fallbackToPolling(journeyId, appointmentId);
+    } finally {
+      await setInFlight(key, false);
     }
   });
 });
