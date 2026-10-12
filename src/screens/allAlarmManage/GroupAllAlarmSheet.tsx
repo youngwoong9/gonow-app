@@ -11,7 +11,7 @@ import { alarmService } from '@/src/services/alarmService';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import RouteCandidatesView from '@/src/screens/alarmManage/RouteCandidatesView';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
-import { toTransportMode, canNavigateAlarm, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
+import { toTransportMode, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
 import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import { subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import { targetTimeToAmpmHourMinute } from '@/src/api/journeys';
@@ -171,7 +171,9 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
   // 대체한다(응답 도착 시 그 자리에 실제 카드로 교체) — loaded는 그 전환 시점만 표시.
   const [loaded, setLoaded] = useState(false);
   // 후보 알림 카드(2026-09-04) — Personal/LastTransitAllAlarmSheet와 동일한 패턴을 그룹에도 적용.
-  const [candidatesSheet, setCandidatesSheet] = useState<{ appointmentId: number; destination: string; myStatus?: string; isDrivingJourney?: boolean } | null>(null);
+  const [candidatesSheet, setCandidatesSheet] = useState<{ appointmentId: number; destination: string; myStatus?: string; isDrivingJourney?: boolean; destLat?: number; destLng?: number } | null>(null);
+  // DEPARTING 카드 문구 분기용
+  const routeCandidatesByKey = useRouteCandidatesStore((s) => s.byKey);
 
   // 참가자별 호스트 여부까지 N+1 조회하는 무거운 재조회라, alarmVersion이 짧은 간격으로 여러 번
   // 올라가면(GPS 응답 연속 수신 등) 먼저 나간 재조회가 나중 것보다 늦게 도착해 최신 상태를
@@ -556,7 +558,6 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
   };
 
   // DRIVING/TRANSIT 공통 카카오맵 딥링크 — 단일 딥링크 설계 (docs/reference/kakao-map-deeplink-spec.md §2.2~2.4 참고)
-  const canNavigate = (alarm: GroupAlarm) => canNavigateAlarm(alarm.myStatus);
 
   // 매번 새로 GPS를 잡아 열기까지 1~2초 걸릴 수 있어(kakaoMapDeeplink.ts 참고),
   // 버튼이 멈춘 건지 헷갈리지 않도록 눌린 카드의 id만 로딩 표시한다.
@@ -661,6 +662,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                     departureAlarmTime: alarm.departureAlarmTime,
                     planDate: alarm.date,
                     myStatus: alarm.myStatus,
+                    noCandidatesReason: alarm.appointmentId != null ? routeCandidatesByKey[`a_${alarm.appointmentId}`]?.noCandidatesReason : null,
                   })}
                   trailing={alarm.transport === 'public'
                     ? <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.group.color} />
@@ -670,7 +672,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                     // 영역 탭은 경로 후보 확인, 수정은 우측 연필 아이콘으로 이동. 이중
                     // 바텀시트 방지(2026-09-05) — 별도 시트 대신 같은 시트 내부 view 전환.
                     if (!alarm.appointmentId) return;
-                    setCandidatesSheet({ appointmentId: alarm.appointmentId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car' });
+                    setCandidatesSheet({ appointmentId: alarm.appointmentId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car', destLat: alarm.place_lat, destLng: alarm.place_lng });
                     setView('candidates');
                   }}
                   onEditPress={() => {
@@ -684,7 +686,6 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                   }}
                   onArrivalPress={() => onArrivalPress?.(alarm)}
                   arrivalActive={alarm.isArrivalActive}
-                  canNavigate={canNavigate(alarm)}
                   navigating={navigatingId === alarm.id}
                   onNavigatePress={() => handleNavigate(alarm)}
                   enabled={alarm.enabled}
@@ -966,6 +967,8 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
           destination={candidatesSheet.destination}
           myStatus={candidatesSheet.myStatus}
           isDrivingJourney={candidatesSheet.isDrivingJourney}
+          destLat={candidatesSheet.destLat}
+          destLng={candidatesSheet.destLng}
         />
       )}
     </BottomSheet>

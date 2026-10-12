@@ -7,6 +7,7 @@ import { alarmService } from '@/src/services/alarmService';
 import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate, subscribeSecondAlarmDelivered } from '@/src/services/alarmEvents';
 import { getSubwayLineColor, getBusTypeColor, getBusTypeLabel, formatSubwayLineName } from '@/src/utils/subwayLineColors';
 import { dlog } from '@/src/utils/deviceLogger';
+import { handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
 import { Feather, MaterialIcons } from '@expo/vector-icons';
 import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import {
@@ -23,6 +24,7 @@ import {
   ActivityIndicator,
   Alert,
   Dimensions,
+  Image,
   Modal,
   StyleSheet,
   Text,
@@ -520,9 +522,13 @@ interface Props {
   // 이 여정/참가자가 자가용(DRIVING) 모드인지 — candidates가 비어있으면(경로 없음 확정)
   // candidates[0].transit_type로는 자가용 여부를 알 수 없어서 부모가 직접 넘긴다.
   isDrivingJourney?: boolean;
+  // ALL_ROUTES_LATE(모든 경로가 지각)일 때 카카오맵 길찾기 버튼을 띄우는 데 필요 —
+  // 이 뷰는 destLat/destLng를 자체적으로 모르므로 부모가 알람 데이터에서 직접 넘긴다.
+  destLat?: number | null;
+  destLng?: number | null;
 }
 
-export default function RouteCandidatesView({ onBack, journeyId, appointmentId, destination, myStatus, isDrivingJourney }: Props) {
+export default function RouteCandidatesView({ onBack, journeyId, appointmentId, destination, myStatus, isDrivingJourney, destLat, destLng }: Props) {
   // routeCandidatesStore/alarmService의 키 규약과 동일한 문자열 키 — journeyId와 appointmentId는
   // 서로 독립된 시퀀스라 숫자만으로는 충돌 위험이 있다(store 파일 주석 참고).
   const storeKey = journeyId != null ? `j_${journeyId}` : `a_${appointmentId}`;
@@ -642,6 +648,18 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   // 탭을 누르면 후보가 0개로 필터링돼 "경로
   // 후보가 없어요"로 보이는 혼란을 막기 위해 아예 숨긴다.
   const isDriving = !!isDrivingJourney;
+  // ALL_ROUTES_LATE 길찾기 버튼용 — 매번 GPS를 새로 잡아 1~2초 걸릴 수 있어(kakaoMapDeeplink.ts
+  // 참고) 로딩 중임을 보여준다. 모드는 isDriving과 무관하게 항상 'car'로 연다 — 대중교통도
+  // "전부 지각"이 확정된 상황이라 대중교통 길찾기를 다시 보여주는 건 의미가 없다.
+  const [navigatingLate, setNavigatingLate] = useState(false);
+  const handleNavigateLate = async () => {
+    setNavigatingLate(true);
+    try {
+      await handleNavigateAlarm(destLat, destLng, true);
+    } finally {
+      setNavigatingLate(false);
+    }
+  };
   // NO_ROUTE 문구 분기(자가용 페리 거부 등) 실기기 테스트용 — isDrivingJourney가 부모에서
   // 제대로 넘어오는지, noCandidatesReason이 어떻게 바뀌는지 logcat만으로 확인하기 위함.
   useEffect(() => {
@@ -712,19 +730,30 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
 
       {!data || data.candidates.length === 0 ? (
         <View style={styles.emptyContainer}>
-          {/* WALK_ONLY(700m 이내 도보 확정)/NO_ROUTE(경로 없음 확정)/null(아직 계산 전)을
-              구분해서 안내 — 뭉뚱그리면 "알람이 안 잡힌 건가" 하는 불필요한 불안을 준다.
-              NO_ROUTE는 대중교통뿐 아니라 자가용(섬 등 페리 구간만 있는 목적지)도 겪을 수
-              있어 isDrivingJourney로 문구를 나눈다. */}
-          <Text style={[styles.emptyText, data?.noCandidatesReason === 'NO_ROUTE' && styles.emptyTextWarning]}>
+          {/* WALK_ONLY/ALL_ROUTES_LATE/NO_ROUTE_EXISTS/null을 구분해서 안내 */}
+          <Text style={[styles.emptyText, (data?.noCandidatesReason === 'ALL_ROUTES_LATE' || data?.noCandidatesReason === 'NO_ROUTE_EXISTS') && styles.emptyTextWarning]}>
             {data?.noCandidatesReason === 'WALK_ONLY'
               ? '가까운 거리라 지하철 대신 도보로 안내하고 있어요.\n출발 알람은 평소처럼 정상 작동해요.'
-              : data?.noCandidatesReason === 'NO_ROUTE'
+              : data?.noCandidatesReason === 'NO_ROUTE_EXISTS'
               ? (isDriving
-                  ? '해당 목적지로 가는 자가용 경로를 찾을 수 없어요.\n다른 이동 수단을 확인해 주세요.'
+                  ? '배나 비행기로만 갈 수 있는 곳이라 자가용 경로를 찾을 수 없어요.\n다른 이동 수단을 확인해 주세요.'
+                  : '이 목적지로 가는 지하철/버스 경로 자체가 없어요.\n다른 이동 수단을 확인해 주세요.')
+              : data?.noCandidatesReason === 'ALL_ROUTES_LATE'
+              ? (isDriving
+                  ? '지금 출발해도 목표 시각엔 도착하기 어려워요.'
                   : '제시간에 도착할 수 있는 대중교통 경로가 없어요.\n택시 등 다른 이동 수단을 확인해 주세요.')
               : '아직 계산된 경로 후보가 없어요.\n위치 정보를 받으면 표시됩니다.'}
           </Text>
+          {data?.noCandidatesReason === 'ALL_ROUTES_LATE' && destLat != null && destLng != null && (
+            <TouchableOpacity style={styles.navigateLateButton} onPress={handleNavigateLate} disabled={navigatingLate}>
+              {navigatingLate
+                ? <ActivityIndicator size="small" color="#FFFFFF" />
+                : <>
+                    <Image source={require('../../../assets/images/kakaomap_basic.png')} style={styles.navigateLateIcon} />
+                    <Text style={styles.navigateLateButtonText}>카카오맵으로 바로 가기</Text>
+                  </>}
+            </TouchableOpacity>
+          )}
         </View>
       ) : hasDrivingMap ? (
         <Modal visible animationType="slide" onRequestClose={onBack} statusBarTranslucent>
@@ -1438,6 +1467,13 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 14, color: '#888888', textAlign: 'center', lineHeight: 20 },
   // "경로 없음 확정" 상황은 지각 위험을 알리는 거라 다른 두 상태보다 톤을 세게 준다
   emptyTextWarning: { color: '#FF3B30', fontWeight: '600' },
+  navigateLateButton: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    marginTop: 16, paddingVertical: 12, paddingHorizontal: 20,
+    backgroundColor: '#1A1A1A', borderRadius: 24, minWidth: 180,
+  },
+  navigateLateButtonText: { fontSize: 14, fontWeight: '600', color: '#FFFFFF' },
+  navigateLateIcon: { width: 18, height: 18, borderRadius: 4 },
   tabsRow: {
     flexDirection: 'row', gap: 8,
     paddingHorizontal: 16, paddingBottom: 12,

@@ -6,7 +6,7 @@ import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { createMembersApi } from '@/src/api/members';
 import { alarmService } from '@/src/services/alarmService';
 import { subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
-import { toTransportMode, canNavigateAlarm, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
+import { toTransportMode, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
 import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
 import AlarmListCard from '@/src/components/common/AlarmListCard';
@@ -89,8 +89,7 @@ interface Props {
   // 이 시트가 보여줄 날짜. MainCalendarScreen이 탭 시점에 동기적으로 아는 값을 그대로 넘긴다 —
   // useCalendarStore().selectedDate는 Fabric 크래시 회피를 위해 InteractionManager로 갱신이
   // 지연되어 있어서(2026-08-24), 그 값을 그대로 쓰면 시트가 뜨는 첫 프레임에 직전에 보고 있던
-  // 날짜의 카드가 잠깐 보였다가 방금 탭한 날짜로 바뀌는 깜빡임이 있었다(2026-09-05 발견). 이
-  // 시트는 store의 selectedDate와 별개로 이 prop으로 시드된 자기 날짜만 본다.
+  // 날짜의 카드가 잠깐 보였다가 방금 탭한 날짜로 바뀌는 깜빡임이 있었다(2026-09-05 발견).
   initialDate: string;
   onPersonalAdd: () => void;
   onPersonalEdit: (journeyId: number, alarm: AlarmCard) => void;
@@ -107,11 +106,13 @@ interface Props {
 
 export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, onPersonalEdit, onGroupAdd, onGroupEdit, onLastTransitAdd, onLastTransitEdit, onArrivalPress, autoEditKind, autoEditId }: Props) {
   const { selectedMonth, setSelectedDate, alarmVersion, bumpAlarmVersion } = useCalendarStore();
-  // 이 시트 안에서 보여줄 날짜 — initialDate로 한 번만 시드하고, 캘린더 쪽 store의 selectedDate
-  // 갱신(지연됨)과는 완전히 독립적으로 움직인다.
+  // 최초 마운트 시점 값으로만 고정 — 이후 store의 selectedDate가 바뀌어도(InteractionManager로
+  // 지연 갱신) 이 시트가 보여주는 날짜는 안 바뀐다(위 Props의 initialDate 주석 참고).
   const [viewDate] = useState(initialDate);
   const today = new Date();
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  // DEPARTING 카드 문구 분기용 — 렌더 루프에서 키별 조회만 하도록 한 번만 구독
+  const routeCandidatesByKey = useRouteCandidatesStore((s) => s.byKey);
 
   // 분류별 시트(PersonalAllAlarmSheet 등)와 동일한 바텀시트 셸 — 88% 스냅포인트 하나로 시작하고
   // 스와이프로 내리면 onChange(index -1)에서 onClose()를 불러 오버레이 자체를 닫는다. 터치
@@ -125,8 +126,8 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   // 별도 시트를 새로 띄우는 대신 이 시트 안에서 view만 'list'↔'candidates'로 전환한다.
   type ViewType = 'list' | 'candidates';
   const [view, setView] = useState<ViewType>('list');
-  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId?: number; appointmentId?: number; destination: string; myStatus?: string; isDrivingJourney?: boolean } | null>(null);
-  const openCandidates = (target: { journeyId?: number; appointmentId?: number; destination: string; myStatus?: string; isDrivingJourney?: boolean }) => {
+  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId?: number; appointmentId?: number; destination: string; myStatus?: string; isDrivingJourney?: boolean; destLat?: number | null; destLng?: number | null } | null>(null);
+  const openCandidates = (target: { journeyId?: number; appointmentId?: number; destination: string; myStatus?: string; isDrivingJourney?: boolean; destLat?: number | null; destLng?: number | null }) => {
     setCandidatesSheet(target);
     setView('candidates');
   };
@@ -219,17 +220,17 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
       const alarm = personal.find((a) => a.journeyId === autoEditId);
       if (!alarm) return;
       consumedAutoEditRef.current = true;
-      openCandidates({ journeyId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car' });
+      openCandidates({ journeyId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car', destLat: alarm.destLat, destLng: alarm.destLng });
     } else if (autoEditKind === 'lastTransit') {
       const alarm = lastTransit.find((a) => a.journeyId === autoEditId);
       if (!alarm) return;
       consumedAutoEditRef.current = true;
-      openCandidates({ journeyId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus });
+      openCandidates({ journeyId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus, destLat: alarm.destLat, destLng: alarm.destLng });
     } else if (autoEditKind === 'group') {
       const alarm = group.find((a) => a.appointmentId === autoEditId);
       if (!alarm) return;
       consumedAutoEditRef.current = true;
-      openCandidates({ appointmentId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car' });
+      openCandidates({ appointmentId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car', destLat: alarm.destLat, destLng: alarm.destLng });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoEditKind, autoEditId, personal, lastTransit, group]);
@@ -255,9 +256,8 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   };
 
   // DRIVING/TRANSIT 공통 카카오맵 딥링크 — 단일 딥링크 설계
-  // (docs/reference/kakao-map-deeplink-spec.md §2.2~2.4 참고)
-  const canNavigate = (alarm: AlarmCard) => canNavigateAlarm(alarm.myStatus);
-
+  // (docs/reference/kakao-map-deeplink-spec.md §2.2~2.4 참고). 길찾기 미리보기는 상태와
+  // 무관하게 항상 가능하게 둔다(출발 전에도 경로를 미리 보고 싶을 수 있으므로).
   // 매번 새로 GPS를 잡아 열기까지 1~2초 걸릴 수 있어(kakaoMapDeeplink.ts 참고),
   // 버튼이 멈춘 건지 헷갈리지 않도록 눌린 카드의 id만 로딩 표시한다.
   const [navigatingId, setNavigatingId] = useState<string | null>(null);
@@ -325,6 +325,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   departureAlarmTime: alarm.departureAlarmTime,
                   planDate: viewDate,
                   myStatus: alarm.myStatus,
+                  noCandidatesReason: alarm.journeyId != null ? routeCandidatesByKey[`j_${alarm.journeyId}`]?.noCandidatesReason : null,
                 })}
                 trailing={<>
                   {alarm.transport === 'public'
@@ -338,7 +339,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   // 후보 알림 카드(2026-09-02 착수) — 메인 영역 탭은 이제 수정이 아니라 경로
                   // 후보 확인. 수정은 우측 연필 아이콘으로 이동(아래 onEditPress).
                   if (!alarm.journeyId) return;
-                  openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car' });
+                  openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car', destLat: alarm.destLat, destLng: alarm.destLng });
                 }}
                 onEditPress={() => {
                   if (alarm.myStatus === 'MOVING') {
@@ -349,7 +350,6 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   }
                   alarm.journeyId && onPersonalEdit(alarm.journeyId, alarm);
                 }}
-                canNavigate={canNavigate(alarm)}
                 navigating={navigatingId === alarm.id}
                 onNavigatePress={() => handleNavigate(alarm)}
                 enabled={alarm.enabled}
@@ -410,6 +410,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   departureAlarmTime: alarm.departureAlarmTime,
                   planDate: viewDate,
                   myStatus: alarm.myStatus,
+                  noCandidatesReason: alarm.appointmentId != null ? routeCandidatesByKey[`a_${alarm.appointmentId}`]?.noCandidatesReason : null,
                 })}
                 trailing={alarm.transport === 'public'
                   ? <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.group.color} />
@@ -420,7 +421,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   // 막을 이유가 없으므로(RouteCandidatesView가 상태 기반으로 자체 read-only
                   // 처리함) isGroupActive 가드는 onEditPress 쪽으로만 둔다.
                   if (!alarm.appointmentId) return;
-                  openCandidates({ appointmentId: alarm.appointmentId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car' });
+                  openCandidates({ appointmentId: alarm.appointmentId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car', destLat: alarm.destLat, destLng: alarm.destLng });
                 }}
                 onEditPress={() => {
                   if (isGroupActive) {
@@ -433,7 +434,6 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 }}
                 onArrivalPress={() => { if (alarm.appointmentId) { onArrivalPress(alarm.appointmentId); } }}
                 arrivalActive={isGroupActive}
-                canNavigate={canNavigate(alarm)}
                 navigating={navigatingId === alarm.id}
                 onNavigatePress={() => handleNavigate(alarm)}
                 enabled={alarm.enabled}
@@ -478,6 +478,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   hasTargetTime: alarm.targetTimeKnown,
                   isRepeating: !!alarm.repeatDays,
                   myStatus: alarm.myStatus,
+                  noCandidatesReason: alarm.journeyId != null ? routeCandidatesByKey[`j_${alarm.journeyId}`]?.noCandidatesReason : null,
                 })}
                 trailing={<>
                   <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.lastTransit.color} />
@@ -489,7 +490,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   // 후보 알림 카드(2026-09-02 착수) — 개인 섹션과 동일하게 메인 탭은 경로
                   // 후보 확인, 수정은 우측 연필 아이콘으로 이동.
                   if (!alarm.journeyId) return;
-                  openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus });
+                  openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, destLat: alarm.destLat, destLng: alarm.destLng });
                 }}
                 onEditPress={() => {
                   if (alarm.myStatus === 'MOVING') {
@@ -500,7 +501,6 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   }
                   alarm.journeyId && onLastTransitEdit(alarm.journeyId, alarm);
                 }}
-                canNavigate={canNavigate(alarm)}
                 navigating={navigatingId === alarm.id}
                 onNavigatePress={() => handleNavigate(alarm)}
                 enabled={alarm.enabled}
@@ -522,6 +522,8 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
           destination={candidatesSheet.destination}
           myStatus={candidatesSheet.myStatus}
           isDrivingJourney={candidatesSheet.isDrivingJourney}
+          destLat={candidatesSheet.destLat}
+          destLng={candidatesSheet.destLng}
         />
       )}
     </BottomSheet>

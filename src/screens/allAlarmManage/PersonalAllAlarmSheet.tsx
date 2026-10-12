@@ -9,7 +9,7 @@ import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { alarmService } from '@/src/services/alarmService';
 import RouteCandidatesView from '@/src/screens/alarmManage/RouteCandidatesView';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
-import { toTransportMode, canNavigateAlarm, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
+import { toTransportMode, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
 import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import { subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import AlarmListCard from '@/src/components/common/AlarmListCard';
@@ -17,6 +17,7 @@ import AlarmCardSkeleton from '@/src/components/common/AlarmCardSkeleton';
 import { usePlaces } from '@/src/hooks/usePlaces';
 import { buildCurrentSelection, REGISTERED_HOME_ID, withRegisteredHome } from '@/src/utils/addressSearchHelpers';
 import { useCalendarStore } from '@/src/store/calendarStore';
+import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { Picker } from '@react-native-picker/picker';
@@ -153,7 +154,9 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
   const [saving, setSaving] = useState(false);
   // 후보 알림 카드(2026-09-04) — DailyAlarmScreen과 동일한 패턴을 여기(타입별 전체 목록
   // 시트)에도 적용. 이 화면은 이번 세션 초반엔 빠져있었던 곳이라 뒤늦게 추가.
-  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId: number; destination: string; myStatus?: string; isDrivingJourney?: boolean } | null>(null);
+  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId: number; destination: string; myStatus?: string; isDrivingJourney?: boolean; destLat?: number; destLng?: number } | null>(null);
+  // DEPARTING 카드 문구 분기용
+  const routeCandidatesByKey = useRouteCandidatesStore((s) => s.byKey);
   const isEditMode = !!editAlarm.id;
 
   useEffect(() => { loadPlaces().catch(() => {}); }, [loadPlaces]);
@@ -348,7 +351,6 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
   };
 
   // DRIVING/TRANSIT 공통 카카오맵 딥링크 — 단일 딥링크 설계 (docs/reference/kakao-map-deeplink-spec.md §2.2~2.4 참고)
-  const canNavigate = (alarm: Alarm) => canNavigateAlarm(alarm.myStatus);
 
   // 매번 새로 GPS를 잡아 열기까지 1~2초 걸릴 수 있어(kakaoMapDeeplink.ts 참고),
   // 버튼이 멈춘 건지 헷갈리지 않도록 눌린 카드의 id만 로딩 표시한다.
@@ -401,6 +403,7 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
                 departureAlarmTime: alarm.departureAlarmTime,
                 planDate: nextOccurrenceDate(alarm.date, repeatDaysToMask(alarm.repeat)),
                 myStatus: alarm.myStatus,
+                noCandidatesReason: alarm.journeyId != null ? routeCandidatesByKey[`j_${alarm.journeyId}`]?.noCandidatesReason : null,
               });
               // MOVING은 편집 자체를 막고(alarm.isActive), 도착 완료는 편집은 막지 않되
               // DailyAlarmScreen과 동일하게 시각적으로만 흐리게 표시한다.
@@ -438,7 +441,7 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
                     // 이중 바텀시트 방지(2026-09-05) — 별도 시트를 새로 띄우지 않고 같은
                     // 시트 안에서 view만 전환한다.
                     if (!alarm.journeyId) return;
-                    setCandidatesSheet({ journeyId: alarm.journeyId, destination: alarm.dest_name, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car' });
+                    setCandidatesSheet({ journeyId: alarm.journeyId, destination: alarm.dest_name, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car', destLat: alarm.dest_lat, destLng: alarm.dest_lng });
                     setView('candidates');
                   }}
                   onEditPress={() => {
@@ -450,7 +453,6 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
                     }
                     openEdit(alarm);
                   }}
-                  canNavigate={canNavigate(alarm)}
                   navigating={navigatingId === alarm.id}
                   onNavigatePress={() => handleNavigate(alarm)}
                   enabled={alarm.enabled}
@@ -590,6 +592,8 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
           destination={candidatesSheet.destination}
           myStatus={candidatesSheet.myStatus}
           isDrivingJourney={candidatesSheet.isDrivingJourney}
+          destLat={candidatesSheet.destLat}
+          destLng={candidatesSheet.destLng}
         />
       )}
     </BottomSheet>

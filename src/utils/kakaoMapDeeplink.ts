@@ -42,17 +42,6 @@ function buildKakaoMapRouteUrls(origin: Coordinate, dest: Coordinate, mode: Kaka
   };
 }
 
-// 길찾기 딥링크 버튼을 노출할 여정 상태 (docs/reference/kakao-map-deeplink-spec.md 2.1절 기준)
-// READY(더 일찍 출발하고 싶은 사용자 편의)와 NEARDEST(목적지 100m 이내)도 노출 —
-// 출발지=목적지에 가까운 경우 카카오맵이 에러 없이 "출발지와 도착지가 같은 곳이에요"
-// 안내 메시지로 처리하는 것을 웹/실기기 앱 양쪽에서 확인해 노출 안 할 이유가 없다고 판단.
-export const NAVIGABLE_STATUSES = ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'];
-
-/** 알람 카드 화면 6곳에 흩어져 있던 canNavigate 판정을 한 곳으로 통일 — 화면마다 조건이 어긋나는 걸 막기 위함. */
-export function canNavigateAlarm(myStatus: string | null | undefined): boolean {
-  return !!myStatus && NAVIGABLE_STATUSES.includes(myStatus);
-}
-
 /**
  * 알람 카드 화면 6곳에 흩어져 있던 handleNavigate(딥링크 오픈)를 한 곳으로 통일.
  * Promise를 반환하므로 호출부가 await해서 로딩 상태를 표시할 수 있다(매번 새로

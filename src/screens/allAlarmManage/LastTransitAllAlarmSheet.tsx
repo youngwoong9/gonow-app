@@ -10,12 +10,13 @@ import { alarmService } from '@/src/services/alarmService';
 import RouteCandidatesView from '@/src/screens/alarmManage/RouteCandidatesView';
 import { extractApiErrorMessage } from '@/src/utils/notifications';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
-import { toTransportMode, canNavigateAlarm, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
+import { toTransportMode, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
 import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import { subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import { usePlaces } from '@/src/hooks/usePlaces';
 import { buildCurrentSelection, REGISTERED_HOME_ID, withRegisteredHome } from '@/src/utils/addressSearchHelpers';
 import { useCalendarStore } from '@/src/store/calendarStore';
+import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
@@ -146,7 +147,9 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
   const [saving, setSaving] = useState(false);
   // 후보 알림 카드(2026-09-04) — DailyAlarmScreen과 동일한 패턴을 여기(타입별 전체 목록
   // 시트)에도 적용. 이 화면은 이번 세션 초반엔 빠져있었던 곳이라 뒤늦게 추가.
-  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId: number; destination: string; myStatus?: string } | null>(null);
+  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId: number; destination: string; myStatus?: string; destLat?: number; destLng?: number } | null>(null);
+  // DEPARTING 카드 문구 분기용
+  const routeCandidatesByKey = useRouteCandidatesStore((s) => s.byKey);
   const isEditMode = !!editAlarm.id;
 
   useEffect(() => { loadPlaces().catch(() => {}); }, [loadPlaces]);
@@ -350,7 +353,6 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
   };
 
   // 막차는 항상 대중교통 — 단일 딥링크 설계 (docs/reference/kakao-map-deeplink-spec.md §2.2~2.4 참고)
-  const canNavigate = (alarm: LastTransitAlarm) => canNavigateAlarm(alarm.myStatus);
 
   // 매번 새로 GPS를 잡아 열기까지 1~2초 걸릴 수 있어(kakaoMapDeeplink.ts 참고),
   // 버튼이 멈춘 건지 헷갈리지 않도록 눌린 카드의 id만 로딩 표시한다.
@@ -407,6 +409,7 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
                 hasTargetTime: alarm.targetTimeKnown,
                 isRepeating: isRepeatingAlarm(alarm.repeat),
                 myStatus: alarm.myStatus,
+                noCandidatesReason: alarm.journeyId != null ? routeCandidatesByKey[`j_${alarm.journeyId}`]?.noCandidatesReason : null,
               });
               // MOVING은 편집 자체를 막고(alarm.isActive), 도착 완료는 편집은 막지 않되
               // DailyAlarmScreen과 동일하게 시각적으로만 흐리게 표시한다.
@@ -440,7 +443,7 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
                     // 탭은 수정 대신 경로 후보 확인. 수정은 우측 연필 아이콘으로 이동. 이중
                     // 바텀시트 방지(2026-09-05) — 별도 시트 대신 같은 시트 내부 view 전환.
                     if (!alarm.journeyId) return;
-                    setCandidatesSheet({ journeyId: alarm.journeyId, destination: alarm.home_name, myStatus: alarm.myStatus });
+                    setCandidatesSheet({ journeyId: alarm.journeyId, destination: alarm.home_name, myStatus: alarm.myStatus, destLat: alarm.home_lat, destLng: alarm.home_lng });
                     setView('candidates');
                   }}
                   onEditPress={() => {
@@ -452,7 +455,6 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
                     }
                     openEdit(alarm);
                   }}
-                  canNavigate={canNavigate(alarm)}
                   navigating={navigatingId === alarm.id}
                   onNavigatePress={() => handleNavigate(alarm)}
                   enabled={alarm.enabled}
@@ -569,6 +571,8 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
           journeyId={candidatesSheet.journeyId}
           destination={candidatesSheet.destination}
           myStatus={candidatesSheet.myStatus}
+          destLat={candidatesSheet.destLat}
+          destLng={candidatesSheet.destLng}
         />
       )}
     </BottomSheet>

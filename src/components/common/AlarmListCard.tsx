@@ -2,7 +2,7 @@ import { AlarmCardType, ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { AlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import { Feather, FontAwesome6 } from '@expo/vector-icons';
 import React from 'react';
-import { ActivityIndicator, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import AlarmTimeBlock from './AlarmTimeBlock';
 
 export type { AlarmCardType };
@@ -20,7 +20,6 @@ interface Props {
   dimmed?: boolean;
   onPress: () => void;
   onEditPress: () => void;
-  canNavigate: boolean;
   navigating?: boolean;
   onNavigatePress: () => void;
   enabled: boolean;
@@ -32,7 +31,7 @@ interface Props {
 
 export default function AlarmListCard({
   type, place, dateLabel, display, trailing, dimmed,
-  onPress, onEditPress, canNavigate, navigating, onNavigatePress,
+  onPress, onEditPress, navigating, onNavigatePress,
   enabled, onToggle, onArrivalPress, arrivalActive,
 }: Props) {
   const meta = ALARM_TYPE_META[type];
@@ -60,13 +59,13 @@ export default function AlarmListCard({
           </TouchableOpacity>
         )}
         <TouchableOpacity
-          style={[styles.navigateBtn, !canNavigate && styles.navigateBtnDisabled]}
+          style={styles.navigateBtn}
           onPress={onNavigatePress}
-          disabled={!canNavigate || navigating}
+          disabled={navigating}
         >
           {navigating
-            ? <ActivityIndicator size="small" color="#5A5A5E" />
-            : <Feather name="map" size={14} color={canNavigate ? '#5A5A5E' : '#D1D1D6'} />}
+            ? <ActivityIndicator size="small" color="#FFFFFF" />
+            : <Image source={require('../../../assets/images/kakaomap_basic.png')} style={styles.navigateIcon} />}
         </TouchableOpacity>
         <Switch
           value={enabled}
@@ -101,8 +100,8 @@ const styles = StyleSheet.create({
   alarmPlace: { fontSize: 16, fontWeight: '600', color: '#1A1A1A', marginBottom: 5 },
   cardRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   editBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#F0F0F2', alignItems: 'center', justifyContent: 'center' },
-  navigateBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#F0F0F2', alignItems: 'center', justifyContent: 'center' },
-  navigateBtnDisabled: { backgroundColor: '#EEEEEE' },
+  navigateBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#1A1A1A', alignItems: 'center', justifyContent: 'center' },
+  navigateIcon: { width: 18, height: 18, borderRadius: 4 },
   arrivalBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#E0E0E0', alignItems: 'center', justifyContent: 'center' },
   arrivalBtnActive: { backgroundColor: '#5A5A5E' },
 });
