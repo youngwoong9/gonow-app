@@ -16,6 +16,7 @@ import { useDoubleBackToExit } from '@/src/hooks/useDoubleBackToExit';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { useRouter, useFocusEffect } from 'expo-router';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import {
   FlatList,
   LayoutChangeEvent,
@@ -127,8 +128,6 @@ interface CalendarMonthProps {
   year: number;
   month: number;
   todayStr: string;
-  selectedDate: string;
-  onSelectDate: (date: string) => void;
   onDayPress: (date: string) => void;
   containerHeight: number;
   events: EventMap;
@@ -137,8 +136,86 @@ interface CalendarMonthProps {
 
 const alarmsApi = createAlarmsApi();
 
+type CalendarDay = { date: number; month: 'prev' | 'cur' | 'next'; fullDate: string };
+
+interface DayCellProps {
+  day: CalendarDay;
+  di: number;
+  isToday: boolean;
+  dayWidth: number;
+  dayEvents: EventMap[string];
+  alarmCounts: AlarmCountMap;
+  onDayPress: (date: string) => void;
+}
+
+// 눌려있는 동안만 검게 유지하고(onPressIn) 떼는 순간 부드럽게 사라지는(onPressOut) 탭 피드백 —
+// 날짜 칸마다 독립된 애니메이션 값이 필요해서(useSharedValue는 반복문 안에서 못 씀) 별도
+// 컴포넌트로 분리했다. 실제 onDayPress(시트 열기)는 기존처럼 onPress(release-inside)에서만
+// 발화 — 드래그로 벗어난 뒤 떼면 onPressOut만 돌고 onPress는 안 불려서 자연히 취소된다.
+function DayCell({ day, di, isToday, dayWidth, dayEvents, alarmCounts, onDayPress }: DayCellProps) {
+  const isCur = day.month === 'cur';
+  const [isPressed, setIsPressed] = useState(false);
+  const pressProgress = useSharedValue(0);
+  const overlayStyle = useAnimatedStyle(() => ({ opacity: pressProgress.value }));
+
+  return (
+    <TouchableOpacity
+      style={[styles.dayCell, { width: dayWidth }]}
+      onPress={() => { if (isCur) onDayPress(day.fullDate); }}
+      onPressIn={() => {
+        if (!isCur || isToday) return;
+        setIsPressed(true);
+        pressProgress.value = withTiming(1, { duration: 80 });
+      }}
+      onPressOut={() => {
+        if (!isCur || isToday) return;
+        setIsPressed(false);
+        pressProgress.value = withTiming(0, { duration: 350 });
+      }}
+      activeOpacity={0.7}
+    >
+      <View style={[styles.dayNumWrap, isToday && styles.todayCircle]}>
+        {isCur && !isToday && (
+          <Animated.View pointerEvents="none" style={[styles.pressedOverlay, overlayStyle]} />
+        )}
+        <Text style={[
+          styles.dayNum,
+          !isCur && styles.otherMonthDay,
+          isToday && styles.todayText,
+          isPressed && styles.pressedText,
+          di === 0 && isCur && !isToday && !isPressed && styles.sundayText,
+          di === 6 && isCur && !isToday && !isPressed && styles.saturdayText,
+        ]}>
+          {day.date}
+        </Text>
+      </View>
+      {dayEvents.slice(0, 1).map((ev, ei) => (
+        <View key={ei} style={[styles.eventBadge, { maxWidth: dayWidth - 4, backgroundColor: ev.color + '22' }]}>
+          <View style={[styles.eventDot, { backgroundColor: ev.color }]} />
+          <Text style={[styles.eventLabel, { color: ev.color }]} numberOfLines={1}>{ev.label}</Text>
+        </View>
+      ))}
+      {(() => {
+        const c = alarmCounts[day.fullDate];
+        const dots: string[] = [];
+        if (c?.personal) dots.push(KIND_META.personal.color);
+        if (c?.group) dots.push(KIND_META.group.color);
+        if (c?.lastTransit) dots.push(KIND_META.lastTransit.color);
+        if (dots.length === 0) return null;
+        return (
+          <View style={[styles.dotRow, !isCur && { opacity: 0.35 }]}>
+            {dots.map((color, i) => (
+              <View key={i} style={[styles.dot, { backgroundColor: color }]} />
+            ))}
+          </View>
+        );
+      })()}
+    </TouchableOpacity>
+  );
+}
+
 const CalendarMonth = memo(function CalendarMonth({
-  year, month, todayStr, selectedDate, onSelectDate, onDayPress, containerHeight, events, alarmCounts,
+  year, month, todayStr, onDayPress, containerHeight, events, alarmCounts,
 }: CalendarMonthProps) {
   // 모듈 최상단에서 Dimensions.get('window')로 한 번만 고정하면 분할화면/폴더블 등으로 화면
   // 폭이 바뀌어도 요일 칸 너비가 안 따라가는 문제가 있었다(2026-08-25 발견) — useWindowDimensions()로
@@ -162,58 +239,18 @@ const CalendarMonth = memo(function CalendarMonth({
       <View>
         {weeks.map((week, wi) => (
           <View key={wi} style={[styles.weekRow, { height: ROW_HEIGHT }, wi < weeks.length - 1 && styles.weekBorder]}>
-            {week.map((day, di) => {
-              const isToday = day.fullDate === todayStr;
-              const isSelected = day.fullDate === selectedDate;
-              const isCur = day.month === 'cur';
-              const dayEvents = events[day.fullDate] || [];
-              return (
-                <TouchableOpacity
-                  key={di}
-                  style={[styles.dayCell, { width: dayWidth }]}
-                  onPress={() => { if (isCur) onDayPress(day.fullDate); }}
-                  activeOpacity={0.7}
-                >
-                  <View style={[
-                    styles.dayNumWrap,
-                    isToday && styles.todayCircle,
-                    isSelected && !isToday && styles.selectedCircle,
-                  ]}>
-                    <Text style={[
-                      styles.dayNum,
-                      !isCur && styles.otherMonthDay,
-                      isToday && styles.todayText,
-                      isSelected && !isToday && styles.selectedText,
-                      di === 0 && isCur && !isToday && !isSelected && styles.sundayText,
-                      di === 6 && isCur && !isToday && !isSelected && styles.saturdayText,
-                    ]}>
-                      {day.date}
-                    </Text>
-                  </View>
-                  {dayEvents.slice(0, 1).map((ev, ei) => (
-                    <View key={ei} style={[styles.eventBadge, { maxWidth: dayWidth - 4, backgroundColor: ev.color + '22' }]}>
-                      <View style={[styles.eventDot, { backgroundColor: ev.color }]} />
-                      <Text style={[styles.eventLabel, { color: ev.color }]} numberOfLines={1}>{ev.label}</Text>
-                    </View>
-                  ))}
-                  {(() => {
-                    const c = alarmCounts[day.fullDate];
-                    const dots: string[] = [];
-                    if (c?.personal) dots.push(KIND_META.personal.color);
-                    if (c?.group) dots.push(KIND_META.group.color);
-                    if (c?.lastTransit) dots.push(KIND_META.lastTransit.color);
-                    if (dots.length === 0) return null;
-                    return (
-                      <View style={[styles.dotRow, !isCur && { opacity: 0.35 }]}>
-                        {dots.map((color, i) => (
-                          <View key={i} style={[styles.dot, { backgroundColor: color }]} />
-                        ))}
-                      </View>
-                    );
-                  })()}
-                </TouchableOpacity>
-              );
-            })}
+            {week.map((day, di) => (
+              <DayCell
+                key={di}
+                day={day}
+                di={di}
+                isToday={day.fullDate === todayStr}
+                dayWidth={dayWidth}
+                dayEvents={events[day.fullDate] || []}
+                alarmCounts={alarmCounts}
+                onDayPress={onDayPress}
+              />
+            ))}
           </View>
         ))}
       </View>
@@ -226,7 +263,7 @@ export default function MainCalendarScreen() {
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const router = useRouter();
 
-  const { selectedYear, selectedMonth, selectedDate, setSelectedDate, setYearMonth, alarmVersion } = useCalendarStore();
+  const { selectedYear, selectedMonth, setSelectedDate, setYearMonth, alarmVersion } = useCalendarStore();
 
   const [containerHeight, setContainerHeight] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
@@ -599,8 +636,6 @@ export default function MainCalendarScreen() {
         year={year}
         month={month}
         todayStr={todayStr}
-        selectedDate={selectedDate}
-        onSelectDate={setSelectedDate}
         onDayPress={(date) => {
           // 오버레이 자체는 탭한 날짜를 initialDate prop으로 바로 받아서 정확한 날짜를
           // 보여준다(DailyAlarmScreen.tsx의 initialDate 주석 참고). 예전엔 router.push(진짜
@@ -617,7 +652,7 @@ export default function MainCalendarScreen() {
         alarmCounts={alarmCounts}
       />
     );
-  }, [containerHeight, events, alarmCounts, selectedDate, todayStr]);
+  }, [containerHeight, events, alarmCounts, todayStr]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -843,12 +878,12 @@ const styles = StyleSheet.create({
   weekRow: { flexDirection: 'row' },
   weekBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E0E0E0' },
   dayCell: { paddingTop: 4, alignItems: 'center' },
-  dayNumWrap: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginBottom: 2 },
+  dayNumWrap: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginBottom: 2, position: 'relative' },
   todayCircle: { backgroundColor: '#FFCE0C' },
-  selectedCircle: { backgroundColor: '#1A1A1A' },
+  pressedOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 16, backgroundColor: '#1A1A1A' },
   dayNum: { fontSize: 16, fontWeight: '400', color: '#1A1A1A' },
   todayText: { color: '#1A1A1A', fontWeight: '700' },
-  selectedText: { color: '#FFFFFF', fontWeight: '700' },
+  pressedText: { color: '#FFFFFF', fontWeight: '700' },
   otherMonthDay: { color: '#C8C8C8' },
   eventBadge: { flexDirection: 'row', alignItems: 'center', borderRadius: 4, paddingHorizontal: 4, paddingVertical: 1, marginTop: 1, gap: 3 },
   eventDot: { width: 6, height: 6, borderRadius: 3 },
