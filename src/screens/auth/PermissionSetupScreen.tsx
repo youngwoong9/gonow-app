@@ -122,15 +122,32 @@ export default function PermissionSetupScreen() {
   // 알림 + 위치(항상 허용) 2개만 필수 — 이 앱의 핵심 기능(출발 알람)이 이 둘 없이는 아예 작동하지 않음.
   // 나머지(정확한 알람/배터리 제한 해제/미사용앱 관리/GPS/Wi-Fi 스캔)는 권장 사항으로 두고 스킵 허용.
   const requiredGranted = notificationGranted === true && locationStatus === 'granted';
-  // 가입 온보딩 중일 때만 필수 권한을 강제 — 설정 화면에서 재방문한 기존 유저까지 못 나가게 막지 않음
-  const canComplete = !isOnboarding || requiredGranted;
+
+  // 진입 경로(온보딩/알람 생성 차단/설정 메뉴)와 무관하게 버튼은 항상 같게 동작한다 — 어디서
+  // 들어왔는지에 따라 같은 화면의 같은 버튼이 눌리거나 안 눌리면 유저가 버그로 오인하기 쉽다
+  // (Rule of Least Surprise). 대신 필수 권한이 안 켜진 채로 나가려 하면 확인 다이얼로그로
+  // 한 번 더 분명히 안내한다 — "막기"가 아니라 "확인 후 내보내기". 실제로 위험한 동작(알람
+  // 저장)은 이 화면이 아니라 checkCoreAlarmPermissions()가 그 시점에 다시 막아준다.
+  const proceed = () => {
+    if (isOnboarding) goToMainTabs();
+    else goBack();
+  };
 
   // 회원가입 직후(goToPermissionSetup이 붙여준 파라미터)면 메인 탭으로, 설정 화면에서
   // 들어온 거면 뒤로가기 — canGoBack()으로는 구별 불가(회원가입 스택도 뒤로 갈 곳이 남아있음)
   const handleDone = () => {
-    if (!canComplete) return; // 버튼이 disabled면 여기 도달 안 하지만 방어적으로 한 번 더 체크
-    if (isOnboarding) goToMainTabs();
-    else goBack();
+    if (requiredGranted) {
+      proceed();
+      return;
+    }
+    Alert.alert(
+      '필수 권한이 꺼져 있어요',
+      '알림과 위치 권한(항상 허용)을 켜지 않으면 알람이 울리지 않거나 정확한 시각에 계산되지 않아요. 그래도 나가시겠어요?',
+      [
+        { text: '취소', style: 'cancel' },
+        { text: '나가기', style: 'destructive', onPress: proceed },
+      ],
+    );
   };
 
   const handleRequestLocation = async () => {
@@ -348,15 +365,11 @@ export default function PermissionSetupScreen() {
       </ScrollView>
 
       <View style={styles.footer}>
-        <TouchableOpacity
-          style={[styles.completeButton, !canComplete && styles.completeButtonDisabled]}
-          onPress={handleDone}
-          disabled={!canComplete}
-        >
-          <Text style={styles.completeButtonText}>완료</Text>
+        <TouchableOpacity style={styles.completeButton} onPress={handleDone}>
+          <Text style={styles.completeButtonText}>확인</Text>
         </TouchableOpacity>
-        {isOnboarding && !requiredGranted ? (
-          <Text style={styles.footerNoteRequired}>알림과 위치 권한(항상 허용), 이 두 가지만 켜주시면 다음으로 넘어갈 수 있어요.</Text>
+        {!requiredGranted ? (
+          <Text style={styles.footerNoteRequired}>알림과 위치 권한(항상 허용), 이 두 가지는 꼭 켜주세요 — 없으면 알람이 울리지 않아요.</Text>
         ) : (
           <Text style={styles.footerNote}>나중에 설정 화면에서 다시 확인할 수 있어요.</Text>
         )}
@@ -406,7 +419,6 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'center',
   },
-  completeButtonDisabled: { backgroundColor: '#CCCCCC' },
   completeButtonText: { fontSize: 16, fontWeight: '700', color: '#1A1A1A' },
   footerNote: { fontSize: 12, color: '#AAAAAA', marginTop: 10 },
   footerNoteRequired: { fontSize: 12, color: '#FF4444', marginTop: 10, textAlign: 'center', paddingHorizontal: 24 },

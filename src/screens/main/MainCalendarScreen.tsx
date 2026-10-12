@@ -1,3 +1,4 @@
+import LocationPermissionWarningIcon from '@/src/components/common/LocationPermissionWarningIcon';
 import ArrivalDashboardSheet from '@/src/screens/alarmManage/ArrivalDashboardSheet';
 import GroupAllAlarmSheet from '@/src/screens/allAlarmManage/GroupAllAlarmSheet';
 import LastTransitAllAlarmSheet from '@/src/screens/allAlarmManage/LastTransitAllAlarmSheet';
@@ -633,6 +634,7 @@ export default function MainCalendarScreen() {
           </TouchableOpacity>
         </View>
         <View style={styles.headerRight}>
+          <LocationPermissionWarningIcon />
           <TouchableOpacity style={styles.devToolBtn} onPress={() => router.push('/alarm-test' as any)}>
             <Feather name="tool" size={14} color="#888888" />
           </TouchableOpacity>

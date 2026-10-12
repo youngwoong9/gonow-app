@@ -1,5 +1,7 @@
 import * as Location from 'expo-location';
 import { AppState, Platform } from 'react-native';
+import { useLocationPermissionStore } from '@/src/store/locationPermissionStore';
+import { getLocationAlwaysStatus } from '@/src/utils/permissions';
 import type { JourneyStatus } from '@/src/api/journeys';
 import { useAppointmentStatusStore } from '@/src/store/appointmentStatusStore';
 import { useCalendarStore } from '@/src/store/calendarStore';
@@ -48,11 +50,6 @@ import { emitAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import type { KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
 
 const DEFAULT_INTERVAL = 30;
-// ⚠️ 임시 테스트 코드 — 검증 끝나면 반드시 제거할 것. 플라스크가 주는 interval(최대
-// 300초)을 기다리면 테스트 한 사이클에 5분씩 걸려서, 서버 값을 무시하고 이 값으로 강제 고정한다.
-// null로 두면 원래대로(서버 값 사용) 동작 — 원복 시 이 줄과 아래 사용처의 `?? interval`을
-// `interval` 하나로 되돌리면 된다.
-const DEBUG_FORCE_INTERVAL_SEC: number | null = 15;
 // 알람 생성 직후 짧은 AppState 블립 동안 포그라운드/백그라운드 두 드라이버가 동시에 첫 호출을
 // 시도할 수 있다 — 한쪽이 방금(이 시간 내에) 이미 호출했으면 다른 쪽은 중복으로 보고 스킵한다.
 // 정상적인 주기적 폴링 간격(최소 30초)보다 훨씬 짧게 잡아서 정상 동작과는 절대 안 겹치게 한다.
@@ -150,9 +147,17 @@ class AlarmRunner {
     this.lastWhichStation = undefined;
     this.lastDepartureAlarmTime = undefined;
 
-    const { status } = await Location.requestForegroundPermissionsAsync();
+    // requestForegroundPermissionsAsync()(OS 팝업 요청)는 쓰지 않는다 — 이 팝업엔 "항상 허용"
+    // 옵션이 아예 없어서(안드로이드 정책) 떠봤자 "앱 사용 중에만"까지밖에 못 얻고, 그마저도
+    // PermissionSetupScreen을 통한 제대로 된 2단계 흐름과 별개로 느닷없이 뜨는 중복 팝업일
+    // 뿐이다. 알람 생성 시점에 이미 checkCoreAlarmPermissions()가 "항상 허용"을 확인/유도하므로,
+    // 여기서는 조용히 현재 상태만 확인한다 — 권한이 부족하면 상단 배지(버그23)가 안내한다.
+    // "앱 사용 중에만"도 foreground 권한만 보면 통과해버리는데, 이 서비스는 "항상 허용"이 아니면
+    // 비즈니스가 성립하지 않으므로(백그라운드/지오펜싱 필수) getLocationAlwaysStatus()로 엄격하게
+    // 확인한다 — foreground-only면 폴링을 아예 시작하지 않는다(어설프게 돌아가는 척 안 함).
+    const status = await getLocationAlwaysStatus();
     if (status !== 'granted') {
-      dlog('FOREGROUND', `[alarmService.start] GPS 권한 없음 — id:${id} 폴링 시작 불가`);
+      dlog('FOREGROUND', `[alarmService.start] 위치 권한이 "항상 허용"이 아님(${status}) — 폴링 시작 불가`);
       return;
     }
     dlog('FOREGROUND', `[alarmService.start] 완료 — id:${id} 폴링 시작`);
@@ -401,7 +406,20 @@ class AlarmRunner {
     } catch (e: any) {
       const id = this.target?.journeyId ?? `apt${this.target?.appointmentId}`;
       dlog('FOREGROUND', `[포그라운드] GPS 위치 획득 실패 — id:${id} error:${e}`);
-      this.scheduleNextPoll();
+      // "항상 허용"이 아니면 재시도를 멈춘다(버그23 — 배터리 보호 + 이 서비스는 항상 허용이
+      // 아니면 애초에 비즈니스가 성립하지 않으므로 어설프게 foreground만으로 돌아가는 척 안 함).
+      // 신호 불량 등 다른 일시적 실패는 권한이 멀쩡한데도 여기로 오므로 평소처럼 재시도한다 —
+      // 에러 종류로 추정하는 대신 그 자리에서 실제 권한 상태를 다시 조회해 확실하게 구분한다.
+      // 포그라운드 복귀 시점의 AlarmManager.resumeAll()이 권한 상태를 감지해 알려주고, 복귀될
+      // 때 자연스럽게 재개된다.
+      const status = await getLocationAlwaysStatus();
+      dlog('FOREGROUND', `[포그라운드] GPS 실패 원인 재확인 — id:${id} 위치 권한 상태:${status}`);
+      if (status === 'granted') {
+        dlog('FOREGROUND', `[포그라운드] 권한은 정상(일시적 GPS 실패로 추정) — id:${id} 재시도 계속`);
+        this.scheduleNextPoll();
+      } else {
+        dlog('FOREGROUND', `[포그라운드] 위치 권한이 "항상 허용"이 아님(${status}) — 재시도 중단 id:${id}`);
+      }
     } finally {
       this.polling = false;
     }
@@ -467,15 +485,12 @@ class AlarmRunner {
         // 시각" 라벨까지는 못 따라잡으므로(DailyAlarmScreen/MainCalendarScreen 등이 alarmVersion을
         // 구독해 서버 값으로 완전히 최신화됨), 매 GPS 핑마다가 아니라 실제로 바뀔 수 있는 순간에만.
         useCalendarStore.getState().bumpAlarmVersion();
-        const effectiveInterval = DEBUG_FORCE_INTERVAL_SEC ?? interval;
-        dlog('FOREGROUND', `[포그라운드] interval 갱신 — journeyId:${this.target!.journeyId} ${this.intervalSec}s → ${effectiveInterval}s${DEBUG_FORCE_INTERVAL_SEC != null ? `(서버값 ${interval}s 무시, 테스트 강제)` : ''}`);
-        this.intervalSec = effectiveInterval;
+        dlog('FOREGROUND', `[포그라운드] interval 갱신 — journeyId:${this.target!.journeyId} ${this.intervalSec}s → ${interval}s`);
+        this.intervalSec = interval;
         const key = `j_${this.target!.journeyId}`;
-        setDesiredInterval(key, effectiveInterval).catch(() => {});
+        setDesiredInterval(key, interval).catch(() => {});
       }
-      // 등록 시점 대신 실제 호출 성공 시점에 "다음 호출까지 약 N초"를 알려준다
-      // (backgroundLocationTask.ts와 동일한 원칙). 서버가 실제로 준 값도 함께 보여준다(interval: 서버값 →
-      // 적용값초) — DEBUG_FORCE_INTERVAL_SEC로 강제 중일 때 서버 원본값을 가리지 않기 위함.
+      // 등록 시점 대신 실제 호출 성공 시점에 "다음 호출까지 약 N초"를 알려준다(backgroundLocationTask.ts와 동일한 원칙).
       sendDebugNotification('GPS 호출 완료(포그라운드)', `journeyId:${this.target!.journeyId} status:${journey_status} interval: ${interval != null ? interval : '유지'} → ${this.intervalSec}초`).catch(() => {});
       dlog('FOREGROUND', `journeyId:${this.target!.journeyId} /location 응답 status:${journey_status}`);
       if (!this.target) return;
@@ -529,6 +544,17 @@ class AlarmRunner {
         dlog('FOREGROUND', `[포그라운드] /location 서버 거부(${status}, code:${e?.code}) — journeyId:${this.target?.journeyId} 폴링 중단`);
         sendErrorAlarm('GoNow 알람 오류', e?.serverMessage ?? '알람 처리 중 문제가 발생해 추적을 중단했습니다.').catch(() => {});
         this.stop();
+      } else if ((await getLocationAlwaysStatus()) !== 'granted') {
+        // "항상 허용"이 아니면(이 서비스는 항상 허용 없이는 비즈니스가 성립 안 함) 폴링을
+        // 완전히 멈춘다 — 어설프게 foreground-only로 계속 돌아가는 척 안 함. isGeofenceRegistrationError도
+        // 결국 배경 권한 부족이 원인인 경우가 대부분이라 여기 같이 걸린다. 권한이 돌아오면
+        // AlarmManager.checkLocationPermission()의 복구 로직이 다시 깨운다.
+        dlog('FOREGROUND', `[포그라운드] 위치 권한이 "항상 허용"이 아님 — journeyId:${this.target?.journeyId} 폴링 중단`);
+      } else if (e?.isGeofenceRegistrationError) {
+        // 권한은 "항상 허용"인데도 지오펜스 네이티브 등록이 실패한 드문 경우(일시적 OS 문제 등) —
+        // 권한 문제가 아니므로 fast-retry로 몰아붙이지 않고 정상 간격으로 폴링만 유지한다.
+        dlog('FOREGROUND', `[포그라운드] 지오펜스 등록 실패(권한은 정상) — journeyId:${this.target?.journeyId} 정상 간격으로 폴링 유지`);
+        this.scheduleNextPoll();
       } else {
         dlog('FOREGROUND', `[포그라운드] /location 호출 실패 — journeyId:${this.target?.journeyId} status:${status} error:${e}`);
         if (this.failureStartedAt == null) this.failureStartedAt = Date.now();
@@ -584,11 +610,10 @@ class AlarmRunner {
         // non-null이므로 이때만 재조회한다. (그룹은 target_time이 방장 고정값이라 GPS로 안
         // 바뀌지만, 개인/막차와 동일한 신호에 맞춰 일관되게 유지)
         useCalendarStore.getState().bumpAlarmVersion();
-        const effectiveInterval = DEBUG_FORCE_INTERVAL_SEC ?? interval;
-        dlog('FOREGROUND', `[포그라운드] interval 갱신 — appointmentId:${this.target!.appointmentId} ${this.intervalSec}s → ${effectiveInterval}s${DEBUG_FORCE_INTERVAL_SEC != null ? `(서버값 ${interval}s 무시, 테스트 강제)` : ''}`);
-        this.intervalSec = effectiveInterval;
+        dlog('FOREGROUND', `[포그라운드] interval 갱신 — appointmentId:${this.target!.appointmentId} ${this.intervalSec}s → ${interval}s`);
+        this.intervalSec = interval;
         const key = `a_${this.target!.appointmentId}`;
-        setDesiredInterval(key, effectiveInterval).catch(() => {});
+        setDesiredInterval(key, interval).catch(() => {});
       }
       sendDebugNotification('GPS 호출 완료(포그라운드)', `appointmentId:${this.target!.appointmentId} status:${participant_status} interval: ${interval != null ? interval : '유지'} → ${this.intervalSec}초`).catch(() => {});
       dlog('FOREGROUND', `appointmentId:${this.target!.appointmentId} /location 응답 status:${participant_status}`);
@@ -637,6 +662,13 @@ class AlarmRunner {
         dlog('FOREGROUND', `[포그라운드] /location 서버 거부(${status}, code:${e?.code}) — appointmentId:${this.target?.appointmentId} 폴링 중단`);
         sendErrorAlarm('GoNow 알람 오류', e?.serverMessage ?? '알람 처리 중 문제가 발생해 추적을 중단했습니다.').catch(() => {});
         this.stop();
+      } else if ((await getLocationAlwaysStatus()) !== 'granted') {
+        // pollPersonal과 동일 원칙 — "항상 허용"이 아니면 폴링을 완전히 멈춘다.
+        dlog('FOREGROUND', `[포그라운드] 위치 권한이 "항상 허용"이 아님 — appointmentId:${this.target?.appointmentId} 폴링 중단`);
+      } else if (e?.isGeofenceRegistrationError) {
+        // pollPersonal과 동일 원칙 — 권한은 정상인데 지오펜스 등록만 실패한 드문 경우.
+        dlog('FOREGROUND', `[포그라운드] 지오펜스 등록 실패(권한은 정상) — appointmentId:${this.target?.appointmentId} 정상 간격으로 폴링 유지`);
+        this.scheduleNextPoll();
       } else {
         dlog('FOREGROUND', `[포그라운드] /location 호출 실패 — appointmentId:${this.target?.appointmentId} status:${status} error:${e}`);
         if (this.failureStartedAt == null) this.failureStartedAt = Date.now();
@@ -792,6 +824,8 @@ class AlarmRunner {
 
 class AlarmManager {
   private runners = new Map<string, AlarmRunner>();
+  // 권한이 off→on으로 "복구되는 순간"을 감지하기 위한 플래그(checkLocationPermission() 참고).
+  private permissionWasOff = false;
   private starting = new Set<string>();
   // stop() 직후 짧은 시간 안에 _layout.tsx의 startReadyAlarms()(포그라운드 복귀 시 서버 재조회 →
   // "안 돌고 있는데 아직 활성 상태면 재시작") 재조정 로직과 경쟁하는 문제 방지용 — 도착확인 시
@@ -1058,9 +1092,46 @@ class AlarmManager {
   // 연속된 interval을 공유해야 한다는 요구사항). 포그라운드 복귀 시 모든
   // runner에 resumeIfDue()(경과 시간 기준 재확인 — 무조건 즉시 poll하는 resumePolling()과
   // 다름, 위 AlarmRunner.resumeIfDue() 주석 참고)를 호출해 최신 상태/interval을 이어받는다.
-  resumeAll(): void {
+  async resumeAll(): Promise<void> {
     dlog('FOREGROUND', `[AlarmManager.resumeAll] 포그라운드 복귀 — runners:${this.runners.size}개 재확인`);
     this.runners.forEach((r) => r.resumeIfDue().catch(() => {}));
+    await this.checkLocationPermission();
+  }
+
+  // 버그23 — 지오펜스는 권한이 꺼지면 OS가 등록을 내부적으로 무효화해서 콜백 자체가 다시는 안
+  // 오고, 폴링은 권한이 없으면 /location까지 도달도 못 해 서버 쪽 신호(sendErrorAlarm)가 없다.
+  // 콜백/서버 응답 어디에도 의존할 수 없어서, 유저가 앱을 열 때(포그라운드 복귀)마다 직접
+  // 조회하는 방식만이 둘 다 확실하게 잡는다. 알람 존재 여부와 무관하게 항상 확인해서 상단
+  // 배지에 그대로 반영한다 — Alert 팝업은 안 쓴다(진입 시점마다 떴다 안 떴다 하는 것보다, 상태를
+  // 그대로 보여주는 배지 하나가 더 단순하고 예측 가능함).
+  private async checkLocationPermission(): Promise<void> {
+    // getForegroundPermissionsAsync()만 보면 "앱 사용 중에만 허용"도 granted로 나와서 구분이
+    // 안 된다 — 백그라운드 권한까지 같이 확인하는 getLocationAlwaysStatus()(permissions.ts,
+    // PermissionSetupScreen.tsx가 이미 쓰는 것과 동일한 기준)를 써야 "사용 중에만 허용"을
+    // 정확히 "아직 부족함"으로 잡아낸다.
+    const status = await getLocationAlwaysStatus();
+    dlog('FOREGROUND', `[AlarmManager.checkLocationPermission] 위치 권한 상태:${status} (이전에 꺼져있었음:${this.permissionWasOff})`);
+    useLocationPermissionStore.getState().setStatus(status);
+    if (status !== 'granted') {
+      this.permissionWasOff = true;
+      return;
+    }
+    if (this.permissionWasOff) {
+      this.permissionWasOff = false;
+      dlog('FOREGROUND', '[AlarmManager.checkLocationPermission] 권한 복구 감지 — 지오펜스 상태 runner 재확인 시작');
+      // 권한이 꺼져 있던 동안 READY/DEPARTING/NEARDEST(지오펜스 전담 구간)는 OS가 등록을
+      // 내부적으로 무효화했을 수 있어, 권한이 돌아왔다고 자동으로 복구되지 않는다 — MOVING(폴링
+      // 중)은 위 resumeIfDue()가 이미 처리하므로, 그 외(지금 활성 폴링 목록에 없는 key)만
+      // 강제로 한 번 재확인시켜 서버 응답 기준으로 지오펜스를 다시 등록하게 한다.
+      for (const [key, runner] of this.runners) {
+        if (!(await isKeyActivelyTracked(key))) {
+          dlog('FOREGROUND', `[AlarmManager] 위치 권한 복구 — 지오펜스 상태였던 key:${key} 강제 재확인`);
+          runner.resumePolling();
+        } else {
+          dlog('FOREGROUND', `[AlarmManager] 위치 권한 복구 — key:${key}는 폴링 중(resumeIfDue()가 처리) — skip`);
+        }
+      }
+    }
   }
 
   // 백그라운드 전환 시점에 _layout.tsx가 호출 — 모든 runner의

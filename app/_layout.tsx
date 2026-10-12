@@ -27,7 +27,6 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import * as Location from 'expo-location';
 import * as Updates from 'expo-updates';
 import { AppState, Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -135,7 +134,6 @@ export default function RootLayout() {
           });
       };
       setTimeout(() => registerBackgroundTask(), 2000);
-      Location.requestBackgroundPermissionsAsync().catch(() => {});
 
       const journeysApi = createJourneysApi();
       const appointmentsApi = createAppointmentsApi();

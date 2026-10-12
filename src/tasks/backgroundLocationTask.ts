@@ -15,6 +15,7 @@ import { enterMovingGeofenceMode, exitMovingGeofenceMode } from '@/src/tasks/mov
 import { enterReadyGeofenceMode, exitReadyGeofenceMode } from '@/src/tasks/readyGeofenceTask';
 import { dlog } from '@/src/utils/deviceLogger';
 import ForegroundService from '@/modules/foreground-service';
+import { getLocationAlwaysStatus } from '@/src/utils/permissions';
 
 export const BACKGROUND_LOCATION_TASK = 'BACKGROUND-LOCATION-TASK';
 export const ACTIVE_JOURNEYS_KEY = 'gonow_active_journeys';
@@ -39,9 +40,6 @@ const LOCATION_FGS_ACTIVE_KEY = 'gonow_location_fgs_active';
 // 2026-08-14). FGS와 GPS를 분리한 덕분에(위 LOCATION_FGS_ACTIVE_KEY 주석 참고) 이 구독을
 // stop→restart해도 FGS 관련 크래시 위험이 없어져서, 값이 바뀔 때마다 안전하게 재등록할 수 있다.
 const BACKGROUND_LOCATION_TIME_INTERVAL_MS = 30000;
-// ⚠️ 2026-08-14 임시 테스트 코드 — 검증 끝나면 반드시 제거할 것. alarmService.ts의 동명 상수와
-// 반드시 같은 값으로 맞춰야 한다(포/백이 서로 다른 값을 강제하면 그 자체로 새 불일치가 생김).
-const DEBUG_FORCE_INTERVAL_SEC: number | null = 15;
 // 2026-08-14(버그3/8, 재발 수정): 알람 생성 직후 짧은 AppState 블립 동안 포그라운드(alarmService.ts)
 // 쪽 poll()이 GPS 콜드 픽스를 기다리는 사이, 이 헤드리스 틱이 먼저 같은 key로 /location을 호출해
 // 버릴 수 있다(반대로 이 틱이 먼저 호출하고 포그라운드가 뒤늦게 중복 호출하는 문제는 이미
@@ -370,6 +368,18 @@ export function clearFailureStarted(key: string): Promise<void> {
 export function resolveRetryIntervalSec(baselineSec: number, failureStartedAt: number | null, now: number): number {
   if (failureStartedAt == null) return baselineSec;
   return now - failureStartedAt < FAST_RETRY_WINDOW_MS ? FAST_RETRY_INTERVAL_SEC : SLOW_RETRY_INTERVAL_SEC;
+}
+
+// Location.startGeofencingAsync()는 배경 위치 권한이 없으면(예: "앱 사용 중에만 허용") 그
+// 자리에서 예외를 던진다 — 서버 응답 실패나 GPS 신호 불량과 성격이 완전히 다른데, 구분 없이
+// 같은 catch로 흘러가면 fast-retry(10초)로 영원히 재시도하게 된다(배터리 소모만 하고 절대
+// 안 풀림 — 권한이 없는 한 등록은 계속 실패하므로). readyGeofenceTask.ts/departingGeofenceTask.ts/
+// nearDestGeofenceTask.ts의 saveRegionsAndSync()가 이 태그를 붙여 던지면, pollPersonal/
+// pollGroup/헤드리스 틱의 catch가 fast-retry 대신 정상 간격 유지로 분기한다.
+export function markAsGeofenceRegistrationError(e: unknown): Error {
+  const err: any = e instanceof Error ? e : new Error(String(e));
+  err.isGeofenceRegistrationError = true;
+  return err;
 }
 
 // 2026-08-14(버그3/8): LAST_CALL_TIMES_KEY("마지막으로 실제 /location을 호출한 시각")를
@@ -902,18 +912,15 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
         // 바로 반영되고 가끔은 뒤로 갔다 와야 반영되는" 비결정성의 실제 원인이었음).
         emitAlarmLocationUpdate({ journeyId: id, status: journey_status, departureAlarmTime: departure_alarm_time ?? null });
         if (interval != null) {
-          const effectiveInterval = DEBUG_FORCE_INTERVAL_SEC ?? interval;
-          dlog('POLLING', `[백그라운드] interval 갱신 — journeyId:${id} → ${effectiveInterval}s${DEBUG_FORCE_INTERVAL_SEC != null ? `(서버값 ${interval}s 무시, 테스트 강제)` : ''}`);
-          desiredIntervals[key] = effectiveInterval;
-          intervalSets[key] = effectiveInterval;
+          dlog('POLLING', `[백그라운드] interval 갱신 — journeyId:${id} → ${interval}s`);
+          desiredIntervals[key] = interval;
+          intervalSets[key] = interval;
           intervalDeletes.delete(key);
           useCalendarStore.getState().bumpAlarmVersion();
         }
         // 2026-08-14: 등록 시점 알림 대신, 실제 호출이 성공한 이 시점에 "다음 호출까지 약
         // N초"를 알려주는 게 더 직관적이다(사용자 피드백) — 다음 호출 예정 간격은 방금 받은
         // 새 값(있으면) 또는 이미 알고 있던 값(desiredIntervals[key], 없으면 기본 30초).
-        // 2026-08-14(사용자 요청): 서버가 실제로 준 값도 함께 보여준다(interval: 서버값 →
-        // 적용값초) — DEBUG_FORCE_INTERVAL_SEC로 강제 중일 때 서버 원본값을 가리지 않기 위함.
         sendDebugNotification('GPS 호출 완료(백그라운드)', `journeyId:${id} status:${journey_status} interval: ${interval != null ? interval : '유지'} → ${desiredIntervals[key] ?? 30}초`).catch(() => {});
 
         // 2026-08-17(Phase 3): READY도 추가 — READY 지오펜스 전환 직전(최초이자 유일하게 이
@@ -1026,6 +1033,18 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
           removeActiveId(id, undefined).catch(() => {});
           exitMovingGeofenceMode(key).catch(() => {}); // 삭제된 알람에 대한 MOVING 지오펜스 방치 방지(위 ARRIVED 분기와 동일 이유)
           clearFailureStarted(key).catch(() => {});
+        } else if ((await getLocationAlwaysStatus()) !== 'granted') {
+          // "항상 허용"이 아니면(이 서비스는 항상 허용 없이는 비즈니스가 성립 안 함) 완전히
+          // 멈춘다 — remainingJourneys에 안 넣으니 이번 틱에서는 더 이상 재시도하지 않는다.
+          // ACTIVE_JOURNEYS_KEY에서는 안 뺀다(삭제가 아니라 일시정지) — 권한이 돌아오면
+          // AlarmManager.checkLocationPermission()의 복구 로직이나 다음 네이티브 구독 재시작 시
+          // 자연스럽게 다시 시도된다.
+          dlog('POLLING', `[백그라운드] journeyId:${id} 위치 권한이 "항상 허용"이 아님 — 일시정지`);
+        } else if (e?.isGeofenceRegistrationError) {
+          // 권한은 "항상 허용"인데 지오펜스 네이티브 등록만 실패한 드문 경우(일시적 OS 문제 등) —
+          // 권한 문제가 아니므로 fast-retry로 몰지 않고 정상 간격만 유지한다.
+          dlog('POLLING', `[백그라운드] journeyId:${id} 지오펜스 등록 실패(권한은 정상) — 정상 간격으로 재시도 error:${e?.message}`);
+          remainingJourneys.push(id);
         } else {
           dlog('POLLING', `[백그라운드] journeyId:${id} 재시도 대상(status:${status}) — 다음 주기 재시도 error:${e?.message}`);
           markFailureStarted(key).catch(() => {});
@@ -1081,10 +1100,9 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
         // 즉시 반영되도록 로컬 이벤트/alarmVersion을 올린다(2026-08-27).
         emitAlarmLocationUpdate({ appointmentId: id, status: participant_status, departureAlarmTime: departure_alarm_time ?? null });
         if (interval != null) {
-          const effectiveInterval = DEBUG_FORCE_INTERVAL_SEC ?? interval;
-          dlog('POLLING', `[백그라운드] interval 갱신 — appointmentId:${id} → ${effectiveInterval}s${DEBUG_FORCE_INTERVAL_SEC != null ? `(서버값 ${interval}s 무시, 테스트 강제)` : ''}`);
-          desiredIntervals[key] = effectiveInterval;
-          intervalSets[key] = effectiveInterval;
+          dlog('POLLING', `[백그라운드] interval 갱신 — appointmentId:${id} → ${interval}s`);
+          desiredIntervals[key] = interval;
+          intervalSets[key] = interval;
           intervalDeletes.delete(key);
           useCalendarStore.getState().bumpAlarmVersion();
         }
@@ -1157,6 +1175,12 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
           removeActiveId(undefined, id).catch(() => {});
           exitMovingGeofenceMode(key).catch(() => {}); // 삭제된 알람에 대한 MOVING 지오펜스 방치 방지(위 ARRIVED 분기와 동일 이유)
           clearFailureStarted(key).catch(() => {});
+        } else if ((await getLocationAlwaysStatus()) !== 'granted') {
+          // journeyIds 루프와 동일 원칙 — "항상 허용"이 아니면 완전히 멈춘다(삭제는 아님).
+          dlog('POLLING', `[백그라운드] appointmentId:${id} 위치 권한이 "항상 허용"이 아님 — 일시정지`);
+        } else if (e?.isGeofenceRegistrationError) {
+          dlog('POLLING', `[백그라운드] appointmentId:${id} 지오펜스 등록 실패(권한은 정상) — 정상 간격으로 재시도 error:${e?.message}`);
+          remainingAppointments.push(id);
         } else {
           dlog('POLLING', `[백그라운드] appointmentId:${id} 재시도 대상(status:${status}) — 다음 주기 재시도 error:${e?.message}`);
           markFailureStarted(key).catch(() => {});

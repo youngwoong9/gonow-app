@@ -14,6 +14,7 @@ import {
   isInFlight,
   setInFlight,
   markFailureStarted,
+  markAsGeofenceRegistrationError,
 } from '@/src/tasks/backgroundLocationTask';
 import { enterNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { enterDepartingGeofenceMode, finishAsArrived } from '@/src/tasks/departingGeofenceTask';
@@ -100,7 +101,12 @@ async function saveRegionsAndSync(regions: ReadyRegions): Promise<void> {
       notifyOnExit: false,
     }] : []),
   ]);
-  await Location.startGeofencingAsync(READY_GEOFENCE_TASK, geofenceRegions);
+  try {
+    await Location.startGeofencingAsync(READY_GEOFENCE_TASK, geofenceRegions);
+  } catch (e) {
+    dlog('READY', `지오펜스 네이티브 등록 실패(배경 위치 권한 부족 등) — ${e}`);
+    throw markAsGeofenceRegistrationError(e);
+  }
 }
 
 function parseIdentifier(identifier: string): { key: string; kind: 'anchor' | 'dest' } | null {

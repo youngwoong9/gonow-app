@@ -16,6 +16,7 @@ import {
   isInFlight,
   setInFlight,
   markFailureStarted,
+  markAsGeofenceRegistrationError,
 } from '@/src/tasks/backgroundLocationTask';
 
 // nearDestGeofenceTask.ts와 동일한 이유(Doze 모드 무한 대기 방지) — 상세 주석은 그쪽 참고.
@@ -102,7 +103,12 @@ async function saveRegionsAndSync(regions: DepartingRegions): Promise<void> {
       notifyOnExit: false,
     },
   ]);
-  await Location.startGeofencingAsync(DEPARTING_GEOFENCE_TASK, geofenceRegions);
+  try {
+    await Location.startGeofencingAsync(DEPARTING_GEOFENCE_TASK, geofenceRegions);
+  } catch (e) {
+    dlog('DEPARTING', `지오펜스 네이티브 등록 실패(배경 위치 권한 부족 등) — ${e}`);
+    throw markAsGeofenceRegistrationError(e);
+  }
 }
 
 function parseIdentifier(identifier: string): { key: string; kind: 'anchor' | 'dest' } | null {
@@ -150,7 +156,17 @@ export function enterDepartingGeofenceMode(
       anchor: { latitude: anchorLat, longitude: anchorLng },
       dest: { latitude: destLat, longitude: destLng },
     };
-    await saveRegionsAndSync(regions);
+    try {
+      await saveRegionsAndSync(regions);
+    } catch (e) {
+      // saveRegionsAndSync()는 네이티브 등록 성공 여부와 무관하게 AsyncStorage부터 먼저 쓴다 —
+      // 실패했는데 그대로 두면 위 "이미 등록됨 — skip" 체크가 다음 시도부터 영원히 막아버린다
+      // (실제로는 등록된 적이 없는데도). 실패 시 방금 추가한 key를 롤백해서 다음 시도가 다시
+      // 정상적으로 시도되게 한다.
+      delete regions[key];
+      await AsyncStorage.setItem(DEPARTING_GEOFENCE_REGIONS_KEY, JSON.stringify(regions)).catch(() => {});
+      throw e;
+    }
     dlog('DEPARTING', `key:${key} 등록 완료 — 앵커(${anchorLat.toFixed(6)}, ${anchorLng.toFixed(6)}) 목적지(${destLat.toFixed(6)}, ${destLng.toFixed(6)})`);
   });
 }
