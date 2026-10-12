@@ -149,10 +149,8 @@ export type LocationResponse = {
     which_station: string | null;
     boarding_time: string | null;
     candidates?: RouteCandidate[];
-    // candidates가 비어있는 이유 — 후보 카드 시트가 "아직 계산 안 됨"과 "확정된
-    // 이유로 후보가 원래 없음"을 구분해서 안내하는 데 쓴다. "WALK_ONLY"(700m 이내 도보 전용
-    // 확정) / "NO_ROUTE"(제시간에 갈 수 있는 대중교통 경로가 없음 확정 — 이때도 여정은
-    // ARRIVED로 끝나지 않고 DEPARTING으로 넘어가 GPS 추적은 계속됨) / null. freeze 중엔 null.
+    // candidates가 비어있는 이유 — "WALK_ONLY"(도보 확정) / "ALL_ROUTES_LATE"(경로는
+    // 있지만 전부 지각) / "NO_ROUTE_EXISTS"(경로 자체가 없음) / null(아직 계산 전)
     no_candidates_reason?: string | null;
   };
 };

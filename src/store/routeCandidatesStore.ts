@@ -20,8 +20,7 @@ const CANDIDATES_STORAGE_KEY = 'gonow_route_candidates'; // Record<key, JourneyC
 
 interface JourneyCandidates {
   candidates: RouteCandidate[];
-  // candidates가 빈 배열인 확정된 이유 — "아직 계산 안 됨"과 구분해서 시트가 안내 문구를
-  // 고르는 데 쓴다. "WALK_ONLY" | "NO_ROUTE" | null.
+  // candidates가 빈 배열인 확정된 이유 — "WALK_ONLY" | "ALL_ROUTES_LATE" | "NO_ROUTE_EXISTS" | null
   noCandidatesReason: string | null;
   // 유저가 카드를 직접 탭해서 골랐을 때 채워지는 pin(2026-09-09). 서버엔 override 개념이
   // 없어서(2026-09-10 폐기) 탭은 이번 회차 departureAlarmTime만 바꾸고, 다음 GPS 재계산

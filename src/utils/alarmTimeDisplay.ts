@@ -43,8 +43,17 @@ export function isLastModeCrossingMidnight(isLastMode: boolean | undefined, targ
 }
 
 // READY 이후 실시간 상태 표시 — 해당 없으면 null
-function activeStatusDisplay(myStatus: string | undefined, departureAlarmTime: string | null, targetLabel: string): AlarmTimeDisplay | null {
-  if (myStatus === 'DEPARTING') return { state: 'departing', heroText: '지금 출발하세요', subText: targetLabel };
+function activeStatusDisplay(
+  myStatus: string | undefined,
+  departureAlarmTime: string | null,
+  targetLabel: string,
+  noCandidatesReason?: string | null,
+): AlarmTimeDisplay | null {
+  if (myStatus === 'DEPARTING') {
+    // 경로 자체가 없으면("지금 출발하세요"가 틀린 안내) 다른 문구로 분기
+    const heroText = noCandidatesReason === 'NO_ROUTE_EXISTS' ? '경로를 찾을 수 없어요' : '지금 출발하세요';
+    return { state: 'departing', heroText, subText: targetLabel };
+  }
   if (myStatus === 'MOVING') return { state: 'moving', heroText: '이동 중', subText: targetLabel };
   if (myStatus === 'NEARDEST') {
     return departureAlarmTime
@@ -77,6 +86,8 @@ export function getAlarmTimeDisplay(params: {
   planDate: string; // "YYYY-MM-DD"
   isLastMode?: boolean;
   myStatus?: string;
+  // DEPARTING 문구 분기용 — useRouteCandidatesStore 조회 결과(activeStatusDisplay 참고)
+  noCandidatesReason?: string | null;
   // 반복 알람 여부(repeat_days 존재 여부). 막차의 target_time은 여정 레코드에 값이
   // 하나뿐이라(발생일별로 안 나뉨) 반복 알람이면 "오늘 계산된 값"이 미래/과거 발생일에도
   // 그대로 새어나간다 — 그래서 막차+반복 조합에서만 hasTargetTime을 오늘 카드 한정으로만
@@ -84,7 +95,7 @@ export function getAlarmTimeDisplay(params: {
   isRepeating?: boolean;
   now?: Date;
 }): AlarmTimeDisplay {
-  const { targetAmpm, targetHour, targetMinute, targetTime, hasTargetTime = true, departureAlarmTime, planDate, isLastMode, myStatus, isRepeating, now = new Date() } = params;
+  const { targetAmpm, targetHour, targetMinute, targetTime, hasTargetTime = true, departureAlarmTime, planDate, isLastMode, myStatus, noCandidatesReason, isRepeating, now = new Date() } = params;
   const todayStr = toDateStr(now);
   // 막차는 target_time이 채워지는 순간(=departureAlarmTime과 동시에 서버가 계산) 실제
   // 도착 목표 시각을 알 수 있으므로, 그 전까지만 "막차 기준"이라는 자리표시자를 쓴다.
@@ -114,7 +125,7 @@ export function getAlarmTimeDisplay(params: {
   // 자정 넘은 목표시각으로 plan_date가 내일이어도(서비스데이는 오늘) 이미 READY 이후로
   // 진행 중일 수 있다 — 반복 알람은 제외(레코드 상태가 다른 회차 것일 수 있음).
   if (planDate === todayStr || (planDate > todayStr && !isRepeating)) {
-    const active = activeStatusDisplay(myStatus, departureAlarmTime, targetLabel);
+    const active = activeStatusDisplay(myStatus, departureAlarmTime, targetLabel, noCandidatesReason);
     if (active) return active;
     // 이미 READY인데 departureAlarmTime이 아직 없으면(첫 GPS 계산 전) — planDate가 미래로
     // 보여도 "미래 예정(SCHEDULED)"이 아니라 GPS 대기 중인 것뿐이다. future로 떨어지면 안 된다.
