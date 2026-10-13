@@ -1,0 +1,9 @@
+<resources>
+  <!-- app 쪽 AppTheme을 참조하면 release 빌드의 라이브러리 리소스 검증(verifyReleaseResources)이
+       깨진다(이 모듈은 app의 리소스를 볼 수 없는 독립된 검증 단계를 거침) — 그래서 이 모듈
+       자신의 테마를 따로 둔다. Theme.AppCompat 계열도 이 모듈에 androidx.appcompat 의존성이
+       따로 선언돼 있지 않아 동일하게 실패해서, 별도 라이브러리가 필요 없는 플랫폼 기본 테마를
+       쓴다 — DepartureAlarmActivity는 잠금화면 위에 뜨는 전체화면 알람이라 액션바 없는 기본
+       테마면 충분하고 커스터마이징이 필요 없다. -->
+  <style name="DepartureAlarmTheme" parent="android:Theme.Material.NoActionBar"/>
+</resources>

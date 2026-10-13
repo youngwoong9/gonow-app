@@ -11,7 +11,9 @@
          독립 태스크를 쓴다 — 이게 없으면 잠금 상태에서 이 화면이 자동 실행될 때 "GoNow의
          메인 태스크 전체"가 다른 앱(예: 유튜브) 위로 끌려 올라와서, [닫기]로 이 화면을
          닫아도 원래 보던 다른 앱이 아니라 GoNow 메인 화면이 나타나는 문제가 있었다
-         (2026-09-21 실기기 확인). -->
+         (2026-09-21 실기기 확인). theme은 app의 AppTheme이 아니라 이 모듈 자신의
+         DepartureAlarmTheme(res/values/styles.xml)을 쓴다 — app 리소스를 참조하면(패키지를
+         명시해도) release 빌드의 라이브러리 리소스 검증(verifyReleaseResources)이 깨진다. -->
     <activity
       android:name="com.hyeongwon.gonow.DepartureAlarmActivity"
       android:exported="false"
@@ -20,7 +22,7 @@
       android:excludeFromRecents="true"
       android:showWhenLocked="true"
       android:turnScreenOn="true"
-      android:theme="@style/AppTheme"
+      android:theme="@style/DepartureAlarmTheme"
       android:screenOrientation="portrait"/>
     <!-- 알림 패널 [닫기] 액션 전용 투명 릴레이 — notifee의 pressAction.launchActivity가
          직접 겨냥한다(notifications.ts, DepartureAlarmActionRelayActivity.kt 참고). 화면에
