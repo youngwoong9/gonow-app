@@ -13,3 +13,11 @@ android {
     versionName "1.0.0"
   }
 }
+
+dependencies {
+  // GonowBootTaskService/BootReceiver가 HeadlessJsTaskService 등 리액트 네이티브 브릿지
+  // 클래스를 직접 참조한다 — expo-module-gradle-plugin이 기본으로 넣어주지 않아서 명시
+  // 선언 필요(expo-modules-core/android/build.gradle의 동일 선언 참고, 버전은 루트 프로젝트가
+  // 관리하므로 생략).
+  implementation 'com.facebook.react:react-android'
+}

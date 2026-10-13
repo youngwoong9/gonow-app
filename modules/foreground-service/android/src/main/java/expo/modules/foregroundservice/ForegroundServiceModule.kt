@@ -1,5 +1,6 @@
 package expo.modules.foregroundservice
 
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
@@ -15,6 +16,8 @@ class ForegroundServiceModule : Module() {
     Function("start") { title: String, body: String ->
       val context = appContext.reactContext ?: return@Function
       Log.d(TAG, "start() 호출")
+      context.getSharedPreferences(ForegroundAlarmService.PREFS_NAME, Context.MODE_PRIVATE)
+        .edit().putBoolean(ForegroundAlarmService.PREF_KEY_ACTIVE, true).apply()
       val intent = Intent(context, ForegroundAlarmService::class.java).apply {
         putExtra(ForegroundAlarmService.EXTRA_TITLE, title)
         putExtra(ForegroundAlarmService.EXTRA_BODY, body)
@@ -31,6 +34,8 @@ class ForegroundServiceModule : Module() {
       // 값 없는 return@Function은 Unit으로 해석돼 Any?와 타입이 안 맞는다 — Unit을 명시.
       val context = appContext.reactContext ?: return@Function Unit
       Log.d(TAG, "stop() 호출")
+      context.getSharedPreferences(ForegroundAlarmService.PREFS_NAME, Context.MODE_PRIVATE)
+        .edit().putBoolean(ForegroundAlarmService.PREF_KEY_ACTIVE, false).apply()
       context.stopService(Intent(context, ForegroundAlarmService::class.java))
     }
   }

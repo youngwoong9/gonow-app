@@ -153,6 +153,13 @@ export function exitNearDestGeofenceMode(key: string): Promise<void> {
   });
 }
 
+// 재부팅 복구(bootRecoveryTask.ts) 전용 — readyGeofenceTask.ts의 reregisterReadyGeofences()와
+// 동일한 이유/패턴.
+export async function reregisterNearDestGeofences(): Promise<void> {
+  const regions = await loadRegions();
+  await saveRegionsAndSync(regions);
+}
+
 // 앱 부팅/로그인 시점, 서버에서 새로 받아온 활성 알람 key 목록과 등록된 지오펜스 region을
 // 대조해 orphan(더 이상 활성이 아닌데 지오펜스만 남은 key)을 정리하는 저비용 안전망.
 // 정상 플로우(도착확인 버튼, EXIT 처리)에서 이미 정리되지만, 네트워크 실패 등 예상 못한

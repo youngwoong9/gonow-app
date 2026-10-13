@@ -110,5 +110,10 @@ class ForegroundAlarmService : Service() {
     private const val NOTIFICATION_ID = 927341
     private const val NOTIFICATION_COLOR = "#4CAF50" // 기존 알림 색상과 통일
     private const val TAG = "ForegroundAlarmService"
+
+    // 재부팅 복구(BootReceiver)가 참조하는 네이티브 전용 상태 — BOOT_COMPLETED 시점엔 아직 JS
+    // 엔진이 안 떠서 AsyncStorage(JS 쪽 "FGS 켜져 있었는지" 상태)를 읽을 수 없어 별도로 둔다.
+    const val PREFS_NAME = "gonow_fgs_state"
+    const val PREF_KEY_ACTIVE = "fgs_active"
   }
 }

@@ -115,6 +115,13 @@ export function exitMovingGeofenceMode(key: string): Promise<void> {
   });
 }
 
+// 재부팅 복구(bootRecoveryTask.ts) 전용 — readyGeofenceTask.ts의 reregisterReadyGeofences()와
+// 동일한 이유/패턴.
+export async function reregisterMovingGeofences(): Promise<void> {
+  const regions = await loadRegions();
+  await saveRegionsAndSync(regions);
+}
+
 // 앱 부팅/로그인 시점 orphan 정리 — nearDestGeofenceTask.ts/departingGeofenceTask.ts의 동명 함수와 동일한 이유.
 export async function reconcileMovingGeofences(activeKeys: string[]): Promise<void> {
   const regions = await loadRegions();

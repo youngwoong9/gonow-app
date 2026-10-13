@@ -176,6 +176,15 @@ export function exitReadyGeofenceMode(key: string): Promise<void> {
   });
 }
 
+// 재부팅 복구(bootRecoveryTask.ts) 전용 — reconcile과 달리 orphan이 없어도(= 바뀐 게 없어도)
+// 무조건 다시 startGeofencingAsync를 호출한다. 재부팅은 OS가 등록해둔 지오펜스 자체를
+// 전부 지워버리는데(reconcile은 "바뀐 게 없으면 재호출 안 함"이라 이 상황을 못 고친다),
+// 저장된 좌표는 그대로 남아있으니 그걸로 다시 등록만 해주면 된다.
+export async function reregisterReadyGeofences(): Promise<void> {
+  const regions = await loadRegions();
+  await saveRegionsAndSync(regions);
+}
+
 export async function reconcileReadyGeofences(activeKeys: string[]): Promise<void> {
   const regions = await loadRegions();
   const activeSet = new Set(activeKeys);
