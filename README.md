@@ -48,34 +48,45 @@ npm install
 
 ### 환경 변수
 
-기본값은 EC2 프로덕션 서버(`https://gonow-api.uk`)를 바라봅니다. 로컬 백엔드 서버로 테스트하려면 `.env`에 아래 값을 설정하세요.
+기본값은 EC2 프로덕션 서버(`https://gonow-api.uk`)를 바라봅니다. 로컬 백엔드 서버를 바라보려면
+`EXPO_PUBLIC_API_BASE_URL`을 설정해야 하는데, `.env` 계열 파일에 값을 넣어두지 않습니다(값이
+고정돼버려서 실수로 EC2용 빌드에 로컬 값이 섞여 들어가는 사고가 있었음 — 상세는
+`docs/local-vs-ec2-server.md` 참고). 아래 `:local`이 붙은 명령어가 cloudflared 터널 주소를
+실행 시점마다 자동으로 채워준다.
 
-| 변수 | 설명 |
-| --- | --- |
-| `EXPO_PUBLIC_API_BASE_URL` | 로컬 개발 서버 주소. 비워두면 프로덕션 서버를 사용 |
-
-### 개발 (Development 빌드 — 핫리로드)
-
-```bash
-# 최초 1회: Development APK 빌드 후 기기에 설치
-eas build --platform android --profile development
-
-# 이후 매번: Metro 서버 실행 → 기기에서 자동 연결
-npx expo start
-```
-
-### 테스트용 APK 빌드 (Preview 빌드)
+### 개발 (Metro 핫리로드 필요)
 
 ```bash
-eas build --platform android --profile preview
+# 최초 1회: dev client apk를 폰 다운로드 폴더에 저장(EC2) 또는 pc:debug(:local)로 로컬 PC 빌드
+npm run eas:dev          # 또는: npm run eas:dev:local / npm run pc:debug / npm run pc:debug:local
+
+# 설치 후 매번: Metro 서버 실행 → 기기에서 자동 연결
+npm run metro            # EC2 바라볼 때
+npm run metro:local      # 로컬 스프링 바라볼 때
 ```
 
-빌드 완료 후 EAS 대시보드에서 APK를 다운로드할 수 있습니다. 로컬 환경에서 직접 빌드하려면 `npm run android:release`(Gradle `assembleRelease`)로도 가능하며, 결과물은 `npm run android:install`로 USB 연결된 기기에 바로 설치할 수 있습니다.
+### 테스트용 APK(Metro 불필요, 완성품)
+
+```bash
+npm run eas:preview        # EAS 클라우드 빌드, EC2
+npm run eas:preview:local  # EAS 클라우드 빌드, 로컬 스프링
+npm run pc:release         # 내 PC에서 빌드, EC2
+npm run pc:release:local   # 내 PC에서 빌드, 로컬 스프링
+```
+
+EAS 쪽은 빌드 완료 후 링크를 폰에서 다운로드해서 설치하고, `pc:*`는 빌드 후 `adb push`로
+폰의 다운로드 폴더에 직접 복사해준다 — 둘 다 설치는 폰에서 파일을 눌러 수동으로 한다.
+
+### 배포(Play 스토어 제출용)
+
+```bash
+npm run eas:production
+```
 
 ### OTA 업데이트 배포
 
 ```bash
-npm run update:publish -- "업데이트 메시지"
+npm run eas:update -- "업데이트 메시지"
 ```
 
 네이티브 변경 없이 JS 번들만 수정했을 때, 이미 설치된 앱에 즉시 반영합니다.
@@ -84,12 +95,14 @@ npm run update:publish -- "업데이트 메시지"
 
 | 명령어 | 설명 |
 | --- | --- |
-| `npm start` | Expo 개발 서버 실행 |
-| `npm run android` | Android 네이티브 빌드 후 실행 |
+| `npm run metro` / `metro:local` | Expo 개발 서버만 실행(EC2 / 로컬) |
+| `npm run pc:debug` / `pc:debug:local` | 내 PC에서 dev client apk 빌드 → 폰 다운로드 폴더에 복사(EC2 / 로컬) |
+| `npm run pc:release` / `pc:release:local` | 내 PC에서 완성품 apk 빌드 → 폰 다운로드 폴더에 복사(EC2 / 로컬) |
+| `npm run eas:dev` / `eas:dev:local` | EAS 클라우드에서 dev client apk 빌드(EC2 / 로컬) |
+| `npm run eas:preview` / `eas:preview:local` | EAS 클라우드에서 완성품 apk 빌드(EC2 / 로컬) |
+| `npm run eas:production` | 배포(Play 스토어 제출용 app-bundle) 빌드 |
 | `npm run lint` | ESLint 검사 |
-| `npm run android:release` | 로컬에서 Android 릴리즈 APK 빌드 |
-| `npm run android:install` | 빌드된 APK를 USB 연결 기기에 설치 |
-| `npm run update:publish` | EAS Update로 OTA 배포 |
+| `npm run eas:update` / `eas:update:local` | EAS Update로 OTA 배포(EC2 / 로컬) |
 
 ## 프로젝트 구조
 

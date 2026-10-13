@@ -15,7 +15,7 @@ if (!message) {
 }
 
 const isLocal = Boolean(process.env.EXPO_PUBLIC_API_BASE_URL);
-const branch = isLocal ? 'local-dev' : 'preview';
+const branch = isLocal ? 'local' : 'main';
 
 console.log('='.repeat(60));
 console.log(`대상 브랜치: ${branch}`);

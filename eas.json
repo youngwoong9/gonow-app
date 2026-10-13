@@ -11,7 +11,7 @@
       "android": {
         "buildType": "apk"
       },
-      "channel": "development"
+      "channel": "main"
     },
     "preview": {
       "distribution": "internal",
@@ -19,22 +19,14 @@
       "android": {
         "buildType": "apk"
       },
-      "channel": "preview"
-    },
-    "local": {
-      "distribution": "internal",
-      "autoIncrement": true,
-      "android": {
-        "buildType": "apk"
-      },
-      "channel": "local-dev"
+      "channel": "main"
     },
     "production": {
       "autoIncrement": true,
       "android": {
         "buildType": "app-bundle"
       },
-      "channel": "production"
+      "channel": "main"
     }
   },
   "submit": {
