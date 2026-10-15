@@ -68,3 +68,13 @@ export function withRegisteredHome(places: SearchResult[], current: SearchResult
 
   return result;
 }
+
+// 그룹 모드 전용 — 귀가지 삽입(withRegisteredHome)은 쓰지 않지만("그룹 모드는 집이 목적지일
+// 일이 거의 없어 적용 안 함"), "현재 설정된 주소"가 즐겨찾기 목록에도 같은 이름으로 들어있으면
+// 둘 다 표시되는 중복 문제(withRegisteredHome이 처리하던 것과 같은 종류)는 그룹 모드에도
+// 그대로 있어서, 그 부분만 떼어 공유한다(2026-10-14 버그 발견 — 성심당 본점이 "현재 설정된
+// 주소"와 즐겨찾기 목록에 중복 표시됨).
+export function dedupeCurrentAgainstPlaces(current: SearchResult | null, places: SearchResult[]): SearchResult[] {
+  if (!current) return places;
+  return [current, ...places.filter((p) => p.name !== current.name)];
+}

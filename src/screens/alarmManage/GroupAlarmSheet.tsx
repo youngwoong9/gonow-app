@@ -1,4 +1,5 @@
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
+import { dedupeCurrentAgainstPlaces } from '@/src/utils/addressSearchHelpers';
 import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
 import { createAppointmentsApi } from '@/src/api/appointments';
 import { defaultBaseUrl, getErrorMessage } from '@/src/api/client';
@@ -478,7 +479,7 @@ export default function GroupAlarmSheet({ onClose, initialMode, editAppointmentI
           </View>
           <AddressSearchView
             key={searchKey}
-            initialResults={tempPlace?.id === 'current_dest' ? [tempPlace!, ...places] : places}
+            initialResults={tempPlace?.id === 'current_dest' ? dedupeCurrentAgainstPlaces(tempPlace, places) : places}
             selectedId={tempPlace?.id}
             onSelect={(item) => setTempPlace(item)}
             onDeleteServerPlace={deletePlace}

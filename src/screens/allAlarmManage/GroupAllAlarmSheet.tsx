@@ -1,4 +1,5 @@
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
+import { dedupeCurrentAgainstPlaces } from '@/src/utils/addressSearchHelpers';
 import MiniCalendar from '@/src/components/common/MiniCalendar';
 import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
@@ -685,7 +686,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                     openEdit(alarm);
                   }}
                   onArrivalPress={() => onArrivalPress?.(alarm)}
-                  arrivalActive={alarm.isArrivalActive}
+                  arrivalActive // 약속 진행 여부와 무관하게 언제든 도착 현황을 볼 수 있어야 함
                   navigating={navigatingId === alarm.id}
                   onNavigatePress={() => handleNavigate(alarm)}
                   enabled={alarm.enabled}
@@ -951,7 +952,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
           </View>
           <AddressSearchView
             key={searchKey}
-            initialResults={tempPlace?.id === 'current_dest' ? [tempPlace!, ...places] : places}
+            initialResults={tempPlace?.id === 'current_dest' ? dedupeCurrentAgainstPlaces(tempPlace, places) : places}
             selectedId={tempPlace?.id}
             onSelect={(item) => setTempPlace(item)}
             onDeleteServerPlace={deletePlace}

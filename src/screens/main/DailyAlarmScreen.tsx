@@ -433,7 +433,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   alarm.appointmentId && onGroupEdit(alarm.appointmentId, alarm);
                 }}
                 onArrivalPress={() => { if (alarm.appointmentId) { onArrivalPress(alarm.appointmentId); } }}
-                arrivalActive={isGroupActive}
+                arrivalActive // 약속 진행 여부와 무관하게 언제든 도착 현황을 볼 수 있어야 함
                 navigating={navigatingId === alarm.id}
                 onNavigatePress={() => handleNavigate(alarm)}
                 enabled={alarm.enabled}
