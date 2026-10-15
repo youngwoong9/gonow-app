@@ -144,10 +144,11 @@ module.exports = {
         // main/local로 정리. docs/local-vs-ec2-server.md 참고).
         "expo-channel-name": process.env.EXPO_PUBLIC_API_BASE_URL ? "local" : "main"
       },
-      // 로컬 서버 테스트 빌드는 네이티브 자동 OTA 체크 자체를 꺼둔다 — 채널이 분리된 지금은 필수는
-      // 아니지만(잘못된 채널을 받아올 일이 없음), 로컬 테스트 도중 의도치 않게 번들이 바뀌는 것
-      // 자체를 막기 위해 그대로 유지한다. 이 값이 없는 일반 빌드는 원래 기본 동작(ON_LOAD) 유지.
-      checkAutomatically: process.env.EXPO_PUBLIC_API_BASE_URL ? "NEVER" : "ON_LOAD"
+      // local 채널도 ON_LOAD로 통일(2026-10-14) — channel 분리로 "잘못된 서버(main/EC2) 업데이트가
+      // 로컬 테스트 빌드로 섞여 들어오는" 위험은 이미 막혀 있고, local 채널에 올라오는 업데이트는
+      // 사실상 본인이 직접 올린 것뿐이라(개인 터널 전용 채널) "의도치 않게 바뀐다"는 우려가
+      // 실익보다 재빌드 없이 OTA로 빠르게 반복 테스트하지 못하는 손해가 더 컸다.
+      checkAutomatically: "ON_LOAD"
     }
   }
 };

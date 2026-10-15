@@ -7,7 +7,7 @@
 // 깨지는 사고(2026-09-02)를 막기 위함.
 // 사용법: node scripts/with-local-tunnel.js expo start
 //        node scripts/with-local-tunnel.js expo run:android
-//        node scripts/with-local-tunnel.js eas build --profile local
+//        node scripts/with-local-tunnel.js eas build --profile preview
 // (docs/local-vs-ec2-server.md 참고)
 
 const { spawnSync } = require('child_process');
