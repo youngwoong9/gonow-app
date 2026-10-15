@@ -6,6 +6,7 @@ import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Platform,
   StyleSheet,
   Text,
@@ -17,6 +18,10 @@ const appointmentsApi = createAppointmentsApi();
 
 const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
 
+// 실제 좌표 갱신 주기(MOVING 기준 플라스크 동적 interval)보다 빠르게 돌려봐야 체감 차이가
+// 없어 네이버지도 경로 카드와 동일한 15초로 고정.
+const AUTO_REFRESH_INTERVAL_MS = 15000;
+
 const formatEstimatedArrival = formatAmPmClock;
 const formatTargetTime = formatAmPmClock;
 
@@ -25,6 +30,27 @@ function TransportBadge({ transport }: { transport: 'TRANSIT' | 'DRIVING' }) {
     return <MaterialCommunityIcons name="bus-side" size={20} color={ALARM_TYPE_META.group.color} />;
   }
   return <FontAwesome5 name="car-side" size={18} color={ALARM_TYPE_META.group.color} />;
+}
+
+// SCHEDULED/READY/NEARDEST를 전부 "준비 중"으로 묶는다 — READY↔NEARDEST는 "스쳐 지나간
+// 케이스"로 서로 되돌아갈 수 있는데(departingGeofenceTask.ts류와 동일한 상태머신), 둘을 다른
+// 문구로 나누면 참가자 목록에서 그 되돌림이 그대로 보여 혼란스럽다. 같은 문구를 쓰면 전이
+// 자체가 화면에 드러나지 않아 문제가 생기지 않는다.
+function getStatusText(status: DashboardParticipant['participant_status'], estimatedArrival: string | null): string {
+  switch (status) {
+    case 'SCHEDULED':
+    case 'READY':
+    case 'NEARDEST':
+      return '준비 중';
+    case 'DEPARTING':
+      return '출발 중';
+    case 'MOVING':
+      return estimatedArrival ? `${formatEstimatedArrival(estimatedArrival)} 도착 예정` : '계산 중…';
+    case 'ARRIVED':
+      return estimatedArrival ? `${formatEstimatedArrival(estimatedArrival)} 도착 완료` : '도착 완료';
+    default:
+      return '';
+  }
 }
 
 interface Props {
@@ -43,9 +69,26 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
   const [targetDate, setTargetDate] = useState('');
   const [participants, setParticipants] = useState<DashboardParticipant[]>([]);
 
-  const loadDashboard = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
+  const autoRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearAutoRefreshTimer = useCallback(() => {
+    if (autoRefreshTimerRef.current) {
+      clearTimeout(autoRefreshTimerRef.current);
+      autoRefreshTimerRef.current = null;
+    }
+  }, []);
+
+  // silent: 자동 새로고침 전용 — 헤더 새로고침 스피너를 건드리지 않고 조용히 데이터만 갱신한다
+  // (매번 아이콘이 깜빡이면 거슬림). manual은 사용자가 새로고침 버튼을 직접 눌렀을 때만.
+  //
+  // setInterval 대신 "매번 완료 후 다음 틱을 다시 예약"하는 방식을 쓴다 — 수동 새로고침도
+  // 이 함수를 그대로 타기 때문에, 호출될 때마다 기존 타이머를 지우고 새로 거는 것만으로
+  // "수동으로 누르면 자동새로고침 주기가 리셋된다"는 동작이 자연히 성립한다.
+  const loadDashboard = useCallback(async (mode: 'initial' | 'manual' | 'silent' = 'manual') => {
+    clearAutoRefreshTimer();
+    if (mode === 'initial') setLoading(true);
+    else if (mode === 'manual') setRefreshing(true);
+    let allArrived = false;
     try {
       const res = await appointmentsApi.getDashboard(appointmentId);
       if (res.data) {
@@ -58,15 +101,43 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
         const dayName = DAY_NAMES[dateObj.getDay()];
         setTargetDate(`${month}월 ${date}일 ${dayName}요일`);
         setParticipants(d.participants);
+        allArrived = d.participants.length > 0 &&
+          d.participants.every((p) => p.participant_status === 'ARRIVED');
       }
     } catch {}
-    if (isRefresh) setRefreshing(false);
-    else setLoading(false);
-  }, [appointmentId]);
+    if (mode === 'initial') setLoading(false);
+    else if (mode === 'manual') setRefreshing(false);
+
+    // 전원 도착했으면 더 갱신할 게 없어 멈춘다. 화면이 백그라운드에 있는 동안도 새로 예약하지
+    // 않는다 — AppState 리스너가 복귀 시점에 즉시 1회 갱신 + 재예약을 대신 맡는다.
+    //
+    // 예약 직전에 한 번 더 clearAutoRefreshTimer()를 호출한다 — 수동 새로고침과 자동 틱처럼
+    // loadDashboard 호출 두 개가 동시에 진행 중일 때, 먼저 끝난 쪽이 건 타이머가 나중에 끝난
+    // 쪽의 ref 덮어쓰기로 취소되지 않고 그대로 살아남아 추적 안 되는 여분의 새로고침을 만드는
+    // 것을 막는다(함수 맨 앞의 clearAutoRefreshTimer()만으론 이 틈을 못 막음).
+    if (!allArrived && AppState.currentState === 'active') {
+      clearAutoRefreshTimer();
+      autoRefreshTimerRef.current = setTimeout(() => loadDashboard('silent'), AUTO_REFRESH_INTERVAL_MS);
+    }
+  }, [appointmentId, clearAutoRefreshTimer]);
 
   useEffect(() => {
-    loadDashboard();
-  }, [loadDashboard]);
+    loadDashboard('initial');
+    return () => clearAutoRefreshTimer();
+  }, [loadDashboard, clearAutoRefreshTimer]);
+
+  // 화면(시트)이 떠 있어도 앱이 백그라운드로 가면 자동새로고침을 멈추고, 포그라운드로
+  // 돌아오는 순간 즉시 1회 갱신한다 — 안 보는 동안의 폴링은 비용만 들고 의미가 없다.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        loadDashboard('silent');
+      } else {
+        clearAutoRefreshTimer();
+      }
+    });
+    return () => subscription.remove();
+  }, [loadDashboard, clearAutoRefreshTimer]);
 
   const handleSheetChange = useCallback((index: number) => {
     if (index === -1) onClose();
@@ -91,7 +162,7 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
         <Text style={styles.title}>멤버 도착 현황</Text>
         <TouchableOpacity
           style={[styles.headerBtn, styles.refreshBtn]}
-          onPress={() => loadDashboard(true)}
+          onPress={() => loadDashboard('manual')}
           disabled={refreshing}
         >
           {refreshing
@@ -132,11 +203,7 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
                   <TransportBadge transport={p.transport_type} />
                 </View>
                 <Text style={styles.arrivalTime}>
-                  {p.participant_status === 'ARRIVED'
-                    ? `${formatEstimatedArrival(p.estimated_arrival!)} 도착 완료`
-                    : p.estimated_arrival
-                      ? `${formatEstimatedArrival(p.estimated_arrival)} 도착 예정`
-                      : '계산 중…'}
+                  {getStatusText(p.participant_status, p.estimated_arrival)}
                 </Text>
               </View>
             ))}
