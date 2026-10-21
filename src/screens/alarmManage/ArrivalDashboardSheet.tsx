@@ -1,7 +1,9 @@
 import { createAppointmentsApi, DashboardParticipant } from '@/src/api/appointments';
+import { JourneyStatus } from '@/src/api/journeys';
 import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
+import { dlog } from '@/src/utils/deviceLogger';
 import { formatAmPmClock } from '@/src/utils/timeFormat';
-import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Feather, FontAwesome5, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -21,6 +23,10 @@ const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
 // 실제 좌표 갱신 주기(MOVING 기준 플라스크 동적 interval)보다 빠르게 돌려봐야 체감 차이가
 // 없어 네이버지도 경로 카드와 동일한 15초로 고정.
 const AUTO_REFRESH_INTERVAL_MS = 15000;
+
+// 이 중 하나라도 있으면 다음 폴링에서 뭔가 바뀔 가능성이 있다는 뜻 — SCHEDULED/ARRIVED만
+// 남은 경우는 다음 서비스데이 전환/스케줄러까지 아무것도 안 바뀌므로 폴링을 멈춘다.
+const ACTIVE_PARTICIPANT_STATUSES: JourneyStatus[] = ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'];
 
 const formatEstimatedArrival = formatAmPmClock;
 const formatTargetTime = formatAmPmClock;
@@ -68,6 +74,7 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
   const [targetTime, setTargetTime] = useState('');
   const [targetDate, setTargetDate] = useState('');
   const [participants, setParticipants] = useState<DashboardParticipant[]>([]);
+  const [hasActiveParticipant, setHasActiveParticipant] = useState(true);
 
   const autoRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -77,6 +84,33 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
       autoRefreshTimerRef.current = null;
     }
   }, []);
+
+  // 새로고침 버튼 가운데 보이는 15→0 카운트다운(네이버지도 경로 카드와 동일한 패턴).
+  // 실제 새로고침 타이머(autoRefreshTimerRef, setTimeout)와 별개의 1초 틱으로 화면만
+  // 갱신한다 — 두 타이머가 각자 흐르며 어긋나지 않도록, 매 틱마다 "다음 새로고침
+  // 목표 시각"(nextRefreshAtRef)에서 남은 초를 역산한다(자체 카운터를 증감하지 않음).
+  const [secondsUntilRefresh, setSecondsUntilRefresh] = useState<number | null>(null);
+  const nextRefreshAtRef = useRef<number | null>(null);
+  const countdownTickerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const clearCountdownTicker = useCallback(() => {
+    if (countdownTickerRef.current) {
+      clearInterval(countdownTickerRef.current);
+      countdownTickerRef.current = null;
+    }
+    nextRefreshAtRef.current = null;
+    setSecondsUntilRefresh(null);
+  }, []);
+
+  const startCountdown = useCallback((delayMs: number) => {
+    clearCountdownTicker();
+    nextRefreshAtRef.current = Date.now() + delayMs;
+    setSecondsUntilRefresh(Math.ceil(delayMs / 1000));
+    countdownTickerRef.current = setInterval(() => {
+      if (nextRefreshAtRef.current == null) return;
+      setSecondsUntilRefresh(Math.max(0, Math.ceil((nextRefreshAtRef.current - Date.now()) / 1000)));
+    }, 1000);
+  }, [clearCountdownTicker]);
 
   // silent: 자동 새로고침 전용 — 헤더 새로고침 스피너를 건드리지 않고 조용히 데이터만 갱신한다
   // (매번 아이콘이 깜빡이면 거슬림). manual은 사용자가 새로고침 버튼을 직접 눌렀을 때만.
@@ -88,7 +122,7 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
     clearAutoRefreshTimer();
     if (mode === 'initial') setLoading(true);
     else if (mode === 'manual') setRefreshing(true);
-    let allArrived = false;
+    let hasActiveParticipant = true;
     try {
       const res = await appointmentsApi.getDashboard(appointmentId);
       if (res.data) {
@@ -101,30 +135,45 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
         const dayName = DAY_NAMES[dateObj.getDay()];
         setTargetDate(`${month}월 ${date}일 ${dayName}요일`);
         setParticipants(d.participants);
-        allArrived = d.participants.length > 0 &&
-          d.participants.every((p) => p.participant_status === 'ARRIVED');
+        hasActiveParticipant = d.participants.some((p) =>
+          ACTIVE_PARTICIPANT_STATUSES.includes(p.participant_status)
+        );
+        setHasActiveParticipant(hasActiveParticipant);
+
+        // 진행률/ETA 기능 실기기 테스트용 — 야외에서 USB 없이 걸어다니며 확인할 때,
+        // AlarmTestScreen에서 나중에 시간순으로 훑어볼 수 있게 매 새로고침마다 한 줄씩 남긴다.
+        d.participants.forEach((p) => {
+          dlog('DASHBOARD', `appointmentId:${appointmentId} ${p.nickname}(${p.is_me ? '나' : '남'}) status:${p.participant_status} progress:${p.progress_percent ?? '-'}% eta:${p.estimated_arrival ?? '-'}`);
+        });
       }
     } catch {}
     if (mode === 'initial') setLoading(false);
     else if (mode === 'manual') setRefreshing(false);
 
-    // 전원 도착했으면 더 갱신할 게 없어 멈춘다. 화면이 백그라운드에 있는 동안도 새로 예약하지
-    // 않는다 — AppState 리스너가 복귀 시점에 즉시 1회 갱신 + 재예약을 대신 맡는다.
+    // 진행 중인 참가자(READY/DEPARTING/MOVING/NEARDEST)가 하나도 없으면 더 갱신할 게 없어
+    // 멈춘다. 화면이 백그라운드에 있는 동안도 새로 예약하지 않는다 — AppState 리스너가 복귀
+    // 시점에 즉시 1회 갱신 + 재예약을 대신 맡는다.
     //
     // 예약 직전에 한 번 더 clearAutoRefreshTimer()를 호출한다 — 수동 새로고침과 자동 틱처럼
     // loadDashboard 호출 두 개가 동시에 진행 중일 때, 먼저 끝난 쪽이 건 타이머가 나중에 끝난
     // 쪽의 ref 덮어쓰기로 취소되지 않고 그대로 살아남아 추적 안 되는 여분의 새로고침을 만드는
     // 것을 막는다(함수 맨 앞의 clearAutoRefreshTimer()만으론 이 틈을 못 막음).
-    if (!allArrived && AppState.currentState === 'active') {
+    if (hasActiveParticipant && AppState.currentState === 'active') {
       clearAutoRefreshTimer();
       autoRefreshTimerRef.current = setTimeout(() => loadDashboard('silent'), AUTO_REFRESH_INTERVAL_MS);
+      startCountdown(AUTO_REFRESH_INTERVAL_MS);
+    } else {
+      clearCountdownTicker();
     }
-  }, [appointmentId, clearAutoRefreshTimer]);
+  }, [appointmentId, clearAutoRefreshTimer, startCountdown, clearCountdownTicker]);
 
   useEffect(() => {
     loadDashboard('initial');
-    return () => clearAutoRefreshTimer();
-  }, [loadDashboard, clearAutoRefreshTimer]);
+    return () => {
+      clearAutoRefreshTimer();
+      clearCountdownTicker();
+    };
+  }, [loadDashboard, clearAutoRefreshTimer, clearCountdownTicker]);
 
   // 화면(시트)이 떠 있어도 앱이 백그라운드로 가면 자동새로고침을 멈추고, 포그라운드로
   // 돌아오는 순간 즉시 1회 갱신한다 — 안 보는 동안의 폴링은 비용만 들고 의미가 없다.
@@ -134,10 +183,11 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
         loadDashboard('silent');
       } else {
         clearAutoRefreshTimer();
+        clearCountdownTicker();
       }
     });
     return () => subscription.remove();
-  }, [loadDashboard, clearAutoRefreshTimer]);
+  }, [loadDashboard, clearAutoRefreshTimer, clearCountdownTicker]);
 
   const handleSheetChange = useCallback((index: number) => {
     if (index === -1) onClose();
@@ -163,12 +213,20 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
         <TouchableOpacity
           style={[styles.headerBtn, styles.refreshBtn]}
           onPress={() => loadDashboard('manual')}
-          disabled={refreshing}
+          disabled={refreshing || !hasActiveParticipant}
         >
-          {refreshing
-            ? <ActivityIndicator size="small" color={ALARM_TYPE_META.group.color} />
-            : <Feather name="refresh-cw" size={18} color={ALARM_TYPE_META.group.color} />
-          }
+          {refreshing ? (
+            <ActivityIndicator size="small" color={ALARM_TYPE_META.group.color} />
+          ) : (
+            <>
+              <Ionicons name="reload-outline" size={36} color={!hasActiveParticipant ? '#C4C4C4' : ALARM_TYPE_META.group.color} />
+              {secondsUntilRefresh != null && (
+                <View style={styles.refreshCountdownOverlay} pointerEvents="none">
+                  <Text style={styles.refreshCountdownText}>{secondsUntilRefresh}</Text>
+                </View>
+              )}
+            </>
+          )}
         </TouchableOpacity>
       </View>
 
@@ -205,6 +263,16 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
                 <Text style={styles.arrivalTime}>
                   {getStatusText(p.participant_status, p.estimated_arrival)}
                 </Text>
+                {/* MOVING일 때만 진행률 표시 — 서버가 동선 투영으로 계산한 값이라 100%여도
+                    아직 "도착 완료"는 아닐 수 있다(지오펜스 반경 밖, 독립적인 신호). */}
+                {p.participant_status === 'MOVING' && p.progress_percent != null && (
+                  <>
+                    <View style={styles.progressBarTrack}>
+                      <View style={[styles.progressBarFill, { width: `${p.progress_percent}%` }]} />
+                    </View>
+                    <Text style={styles.progressPercentText}>{p.progress_percent}%</Text>
+                  </>
+                )}
               </View>
             ))}
           </View>
@@ -225,7 +293,11 @@ const styles = StyleSheet.create({
     width: 36, height: 36, borderRadius: 18,
     backgroundColor: '#E0E0E0', alignItems: 'center', justifyContent: 'center',
   },
-  refreshBtn: { backgroundColor: '#FFF3E0' },
+  refreshBtn: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#FFF3E0' },
+  // reload-outline 아이콘 글리프가 폰트 내부에서 완전히 중앙에 있지 않아(화살촉 때문에
+  // 좌우 여백이 비대칭) 박스 기준 중앙에 두면 링보다 오른쪽으로 밀려 보임 — 보정용 오프셋.
+  refreshCountdownOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', transform: [{ translateX: -1.5 }] },
+  refreshCountdownText: { fontSize: 11, fontWeight: '700', color: ALARM_TYPE_META.group.color, textAlign: 'center' },
   title: { fontSize: 16, fontWeight: '600', color: '#1A1A1A', flex: 1, textAlign: 'center' },
   loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   content: { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
@@ -252,4 +324,15 @@ const styles = StyleSheet.create({
   },
   memberName: { fontSize: 13, color: '#888888' },
   arrivalTime: { fontSize: 22, fontWeight: '700', color: '#1A1A1A', textAlign: 'center' },
+  progressBarTrack: {
+    width: '100%', height: 6, borderRadius: 3, backgroundColor: '#E0E0E0',
+    marginTop: 10, overflow: 'hidden',
+  },
+  progressBarFill: {
+    height: '100%', borderRadius: 3, backgroundColor: ALARM_TYPE_META.group.color,
+  },
+  progressPercentText: {
+    fontSize: 12, fontWeight: '700', color: ALARM_TYPE_META.group.color,
+    marginTop: 4, textAlign: 'right',
+  },
 });

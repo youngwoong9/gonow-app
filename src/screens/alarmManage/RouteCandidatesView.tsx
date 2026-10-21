@@ -690,14 +690,16 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   // 카드 탭 → 이번 대표(departure_alarm_time)만 교체. candidate엔 이미 확정된
   // departure_alarm_time/which_station이 다 있으므로, 플라스크를 다시 부를 필요 없이 그
   // 값을 그대로 서버에 반영하고(Journey.departureAlarmTime) 로컬 단계별 알람도 즉시
-  // 재등록한다. override 축 자체가 없으므로 모든 카드가 동일하게 동작한다.
+  // 재등록한다. override 축 자체가 없으므로 모든 카드가 동일하게 동작한다. 그룹(appointment)은
+  // candidate 전체를 같이 보낸다 — 서버가 MOVING 진행률 추적용 ProgressTrack을 이 후보로
+  // 즉시 갱신한다(2026-10-20, 개인/막차는 이 추적 자체가 없어 변경 없음).
   const handleSelect = (index: number, candidate: RouteCandidate) => {
     if (isReadOnly) return; // READY가 아니면 서버가 400으로 거부함 — 아예 요청을 보내지 않음
     if (isDeadlinePassed(candidate, nowTick)) return; // 이 카드는 이미 출발 마감이 지나 선택 불가
     setSelectingIndex(index);
     const request = journeyId != null
       ? journeysApi.selectPriority(journeyId, candidate.departure_alarm_time)
-      : appointmentsApi.selectParticipantPriority(appointmentId!, candidate.departure_alarm_time);
+      : appointmentsApi.selectParticipantPriority(appointmentId!, candidate);
     request
       .then(() => {
         // is_representative는 플라스크가 다음 GPS 재계산 때만 새로 찍어주는 값이라, 지금 탭한
