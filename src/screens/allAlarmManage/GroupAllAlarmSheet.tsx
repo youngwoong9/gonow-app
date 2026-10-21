@@ -35,7 +35,6 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  ToastAndroid,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -81,7 +80,6 @@ interface GroupAlarm {
   enabled: boolean;
   members: Member[];
   inviteCode: string;
-  isArrivalActive?: boolean;
   transport: Transport;
   date: string;
   isCurrentUserHost?: boolean;
@@ -113,7 +111,6 @@ function fromAlarmItem(item: AlarmItem): GroupAlarm {
       isMe: i === 0,
     })),
     inviteCode: '',
-    isArrivalActive: item.appointment_status !== 'WAITING',
     transport: item.transport_type === 'TRANSIT' ? 'public' : 'car',
     // UI 표시 기준(calendar_date) — 그룹은 항상 non-null이지만 방어적으로 plan_date 대체 유지
     date: item.calendar_date ?? item.plan_date,
@@ -142,7 +139,6 @@ const DEFAULT_ALARM: GroupAlarm = {
   place: '', enabled: true,
   members: [{ id: 'me', name: '가가가(본인)', isMe: true }],
   inviteCode: '',
-  isArrivalActive: false,
   transport: 'public' as Transport,
   date: '',
   targetTime: null,
@@ -320,12 +316,8 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
     }
   };
   const openEdit = async (alarm: GroupAlarm) => {
-    if (alarm.isArrivalActive) {
-      Platform.OS === 'android'
-        ? ToastAndroid.show('약속이 진행 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
-        : Alert.alert('', '약속이 진행 중에는 수정할 수 없어요.');
-      return;
-    }
+    // 목적지/날짜/시간은 약속 진행 상태와 무관하게 언제든 수정 가능 — 서버가 수정 시점에
+    // 참가자 전원(이동 중이어도) 상태를 새 일정 기준으로 되돌린다.
     setEditAlarm(alarm);
     setView('edit');
     if (!alarm.appointmentId) return;
@@ -654,7 +646,6 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                   type="group"
                   place={alarm.place}
                   dateLabel={alarm.date ? formatCardDate(alarm.date) : undefined}
-                  dimmed={alarm.isArrivalActive}
                   display={getAlarmTimeDisplay({
                     targetAmpm: alarm.ampm,
                     targetHour: alarm.hour,
@@ -676,15 +667,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                     setCandidatesSheet({ appointmentId: alarm.appointmentId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car', destLat: alarm.place_lat, destLng: alarm.place_lng });
                     setView('candidates');
                   }}
-                  onEditPress={() => {
-                    if (alarm.isArrivalActive) {
-                      Platform.OS === 'android'
-                        ? ToastAndroid.show('약속이 진행 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
-                        : Alert.alert('', '약속이 진행 중에는 수정할 수 없어요.');
-                      return;
-                    }
-                    openEdit(alarm);
-                  }}
+                  onEditPress={() => openEdit(alarm)}
                   onArrivalPress={() => onArrivalPress?.(alarm)}
                   arrivalActive // 약속 진행 여부와 무관하게 언제든 도착 현황을 볼 수 있어야 함
                   navigating={navigatingId === alarm.id}

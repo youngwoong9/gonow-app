@@ -3,7 +3,6 @@ import { AppState, Platform } from 'react-native';
 import { useLocationPermissionStore } from '@/src/store/locationPermissionStore';
 import { getLocationAlwaysStatus } from '@/src/utils/permissions';
 import type { JourneyStatus } from '@/src/api/journeys';
-import { useAppointmentStatusStore } from '@/src/store/appointmentStatusStore';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { getToken } from '@/src/store/authStore';
@@ -478,7 +477,7 @@ class AlarmRunner {
       }
       // 지금 떠 있는 알람 목록 화면이 있으면(생성 직후 화면 등) 재조회 없이 즉시 반영하게 알림
       emitAlarmLocationUpdate({ journeyId: this.target.journeyId, status: journey_status, departureAlarmTime: departure_alarm_time });
-      if (interval !== null) {
+      if (interval != null) {
         // interval은 서버가 플라스크를 실제로 호출했을 때만 non-null이다(JourneyService.updateLocation
         // 참고 — 앵커 500m 이탈/최초 수신/MOVING 등). target_time이 바뀔 수 있는 경우도 정확히
         // 이때뿐이라(막차 모드 재계산), 이 신호에 맞춰서만 재조회한다 — 위 로컬 알림만으론 "목표
@@ -595,17 +594,16 @@ class AlarmRunner {
       const res = await patchLocation(`/api/appointments/${this.target.appointmentId}/participants/location`, token, lat, lng);
       this.failureStartedAt = null;
       if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 데이터 없음 — appointmentId:${this.target.appointmentId}`); return; }
-      const { participant_status, appointment_status, estimated_arrival, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason } = res.data;
+      const { participant_status, estimated_arrival, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason } = res.data;
       // 개인/막차와 동일하게 그룹도 store에 갱신한다(pollPersonal 참고).
       useRouteCandidatesStore.getState().setCandidates(`a_${this.target.appointmentId}`, candidates, departure_alarm_time, no_candidates_reason);
-      dlog('FOREGROUND', `[포그라운드] /location 응답 — appointmentId:${this.target.appointmentId} participantStatus:${participant_status} appointmentStatus:${appointment_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time} no_candidates_reason:${no_candidates_reason}`);
+      dlog('FOREGROUND', `[포그라운드] /location 응답 — appointmentId:${this.target.appointmentId} participantStatus:${participant_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time} no_candidates_reason:${no_candidates_reason}`);
       if (candidates && candidates.length > 0) {
         dlog('FOREGROUND', `[포그라운드] /location candidates — ${summarizeCandidatesForLog(candidates)}`);
       }
-      useAppointmentStatusStore.getState().setStatus(this.target.appointmentId, appointment_status);
       // 지금 떠 있는 알람 목록 화면이 있으면(생성 직후 화면 등) 재조회 없이 즉시 반영하게 알림
       emitAlarmLocationUpdate({ appointmentId: this.target.appointmentId, status: participant_status, departureAlarmTime: departure_alarm_time });
-      if (interval !== null) {
+      if (interval != null) {
         // pollPersonal과 동일 이유(위 주석 참고) — interval은 서버가 실제로 재계산했을 때만
         // non-null이므로 이때만 재조회한다. (그룹은 target_time이 방장 고정값이라 GPS로 안
         // 바뀌지만, 개인/막차와 동일한 신호에 맞춰 일관되게 유지)

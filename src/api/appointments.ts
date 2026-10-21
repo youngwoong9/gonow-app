@@ -12,14 +12,11 @@ function clearAppointmentCandidates(appointmentId: number): void {
   useRouteCandidatesStore.getState().clear(`a_${appointmentId}`).catch(() => {});
 }
 
-export type AppointmentStatus = 'WAITING' | 'ACTIVE' | 'FINISHED';
-
 export type ParticipantLocationResponse = {
   status: boolean;
   message: string;
   data: {
     participant_status: JourneyStatus;
-    appointment_status: AppointmentStatus;
     departure_alarm_time: string;
     estimated_arrival: string;
     preparation_time: number;
@@ -30,13 +27,6 @@ export type ParticipantLocationResponse = {
     // journeys.ts의 LocationResponse.data와 동일한 의미, RouteCandidatesView 참고.
     candidates?: RouteCandidate[];
     no_candidates_reason?: string | null;
-  };
-};
-
-export type ParticipantArriveResponse = {
-  message: string;
-  data: {
-    appointment_status: AppointmentStatus;
   };
 };
 
@@ -93,7 +83,6 @@ export type AppointmentDetail = {
   dest_lat: number;
   dest_lng: number;
   invite_code: string;
-  appointment_status: string;
   participants: AppointmentParticipant[];
 };
 
@@ -108,6 +97,8 @@ export type DashboardParticipant = {
   estimated_arrival: string | null;
   participant_status: JourneyStatus;
   is_me: boolean;
+  // 동선 진행률(%, 0~100) — MOVING에서만 값이 있고 그 외 상태는 null
+  progress_percent: number | null;
 };
 
 export type DashboardData = {
@@ -172,17 +163,20 @@ export function createAppointmentsApi() {
         { method: 'PATCH', body: JSON.stringify({ lat, lng }) },
       ),
     arriveParticipant: (appointmentId: number) =>
-      request<ParticipantArriveResponse>(
+      request<{ message: string; data: null }>(
         `/api/appointments/${appointmentId}/participants/arrive`,
         { method: 'PATCH' },
       ),
     // 후보 알림 카드 탭 → 이번 대표(departureAlarmTime)만 교체(2026-09-04,
     // journeysApi.selectPriority()와 동일 설계를 그룹에 확장, override 정책 폐기 2026-09-10).
     // 플라스크 재호출 없음. 다음 재계산은 항상 회원 전역 설정 기준으로 대표가 다시 뽑힌다.
-    selectParticipantPriority: (appointmentId: number, departureAlarmTime: string) =>
+    // 2026-10-20 — candidate(탭한 카드 전체)를 그대로 돌려보낸다: 그룹만 MOVING 진행률
+    // 추적용 ProgressTrack을 이 후보 기준으로 서버가 즉시 갱신하기 때문(개인/막차는
+    // 이 추적이 없어 journeysApi.selectPriority()는 그대로 departureAlarmTime만 보냄).
+    selectParticipantPriority: (appointmentId: number, candidate: RouteCandidate) =>
       request<{ message: string; data: null }>(
         `/api/appointments/${appointmentId}/participants/priority-selection`,
-        { method: 'PATCH', body: JSON.stringify({ departure_alarm_time: departureAlarmTime }) },
+        { method: 'PATCH', body: JSON.stringify({ departure_alarm_time: candidate.departure_alarm_time, candidate }) },
       ),
   };
 }

@@ -22,7 +22,6 @@ export type AlarmItem = {
   transport_type: TransportType;
   is_active: boolean;
   repeat_days: number | null;
-  appointment_status: string | null;
   participant_count: number | null;
   my_status: JourneyStatus;
 };

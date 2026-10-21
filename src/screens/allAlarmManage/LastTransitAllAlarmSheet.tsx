@@ -411,9 +411,9 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
                 myStatus: alarm.myStatus,
                 noCandidatesReason: alarm.journeyId != null ? routeCandidatesByKey[`j_${alarm.journeyId}`]?.noCandidatesReason : null,
               });
-              // MOVING은 편집 자체를 막고(alarm.isActive), 도착 완료는 편집은 막지 않되
-              // DailyAlarmScreen과 동일하게 시각적으로만 흐리게 표시한다.
-              const dimmed = alarm.isActive || display.state === 'arrived';
+              // MOVING은 편집 자체를 막는다(alarm.isActive) — 도착 완료는 더 이상 흐림 처리하지
+              // 않는다(언제든 편집 가능한 카드를 "비활성"처럼 보여주는 신호가 돼 오해를 줬음).
+              const dimmed = alarm.isActive;
               return (
               <SwipeableAlarmCard key={alarm.id} onDelete={async () => {
                 if (alarm.journeyId) {

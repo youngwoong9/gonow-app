@@ -55,7 +55,6 @@ type AlarmCard = {
   targetTimeKnown?: boolean;
   participantCount?: number;
   myStatus?: string;
-  appointmentStatus?: string;
   // 개인/막차 전용 — 반복 요일 비트마스크(버그45, ARRIVED 파킹 판단용)
   repeatDays?: number;
 };
@@ -79,7 +78,6 @@ function toAlarmCard(item: AlarmItem): AlarmCard {
     targetTimeKnown: item.target_time != null,
     participantCount: item.participant_count ?? undefined,
     myStatus: item.my_status,
-    appointmentStatus: item.appointment_status ?? undefined,
     repeatDays: item.repeat_days ?? undefined,
   };
 }
@@ -316,7 +314,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
               <AlarmListCard
                 type="personal"
                 place={alarm.place}
-                dimmed={viewDate < todayStr || (alarm.myStatus === 'ARRIVED' && viewDate === todayStr)}
+                dimmed={viewDate < todayStr}
                 display={getAlarmTimeDisplay({
                   targetAmpm: alarm.ampm,
                   targetHour: alarm.time.split(':')[0],
@@ -368,7 +366,6 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
             </TouchableOpacity>
           </View>
           {!loaded ? <AlarmCardSkeleton /> : group.map((alarm) => {
-            const isGroupActive = alarm.appointmentStatus !== 'WAITING';
             return (
             <SwipeableAlarmCard key={alarm.id} onDelete={async () => {
               if (!alarm.appointmentId) return;
@@ -401,7 +398,6 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
               <AlarmListCard
                 type="group"
                 place={alarm.place}
-                dimmed={isGroupActive}
                 display={getAlarmTimeDisplay({
                   targetAmpm: alarm.ampm,
                   targetHour: alarm.time.split(':')[0],
@@ -417,19 +413,13 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   : <FontAwesome5 name="car-side" size={13} color={ALARM_TYPE_META.group.color} />}
                 onPress={() => {
                   // 후보 알림 카드(2026-09-04) — 개인/막차와 동일하게 메인 영역 탭은 경로 후보
-                  // 확인으로 바뀐다(수정은 우측 연필 아이콘으로 이동). 진행 중이어도 조회 자체는
-                  // 막을 이유가 없으므로(RouteCandidatesView가 상태 기반으로 자체 read-only
-                  // 처리함) isGroupActive 가드는 onEditPress 쪽으로만 둔다.
+                  // 확인으로 바뀐다(수정은 우측 연필 아이콘으로 이동).
                   if (!alarm.appointmentId) return;
                   openCandidates({ appointmentId: alarm.appointmentId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car', destLat: alarm.destLat, destLng: alarm.destLng });
                 }}
                 onEditPress={() => {
-                  if (isGroupActive) {
-                    Platform.OS === 'android'
-                      ? ToastAndroid.show('약속이 진행 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
-                      : Alert.alert('', '약속이 진행 중에는 수정할 수 없어요.');
-                    return;
-                  }
+                  // 목적지/날짜/시간은 약속 진행 상태와 무관하게 언제든 수정 가능 — 서버가
+                  // 수정 시점에 참가자 전원(이동 중이어도) 상태를 새 일정 기준으로 되돌린다.
                   alarm.appointmentId && onGroupEdit(alarm.appointmentId, alarm);
                 }}
                 onArrivalPress={() => { if (alarm.appointmentId) { onArrivalPress(alarm.appointmentId); } }}
@@ -466,7 +456,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
               <AlarmListCard
                 type="lastTransit"
                 place={alarm.place}
-                dimmed={viewDate < todayStr || (alarm.myStatus === 'ARRIVED' && viewDate === todayStr)}
+                dimmed={viewDate < todayStr}
                 display={getAlarmTimeDisplay({
                   targetAmpm: alarm.ampm,
                   targetHour: alarm.time.split(':')[0],
