@@ -556,6 +556,59 @@ export async function patchLocation(path: string, token: string, lat: number, ln
   }
 }
 
+const GET_APPOINTMENT_TIMEOUT_MS = 15000;
+
+function getAppointmentOnce(appointmentId: number, token: string, timeoutMs: number): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.timeout = timeoutMs;
+    xhr.open('GET', `${BASE_URL}/api/appointments/${appointmentId}`);
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText));
+        } catch (e) {
+          reject(e);
+        }
+      } else {
+        const err: any = new Error(`HTTP ${xhr.status}`);
+        err.status = xhr.status;
+        reject(err);
+      }
+    };
+    xhr.onerror = () => reject(new Error('네트워크 오류'));
+    xhr.ontimeout = () => reject(new Error(`timeout after ${timeoutMs}ms`));
+    xhr.send();
+  });
+}
+
+// backgroundAlarmTask.ts의 방장 수정 FCM(participant_status) 처리용 — 헤드리스 컨텍스트에서도
+// (getToken()의 인메모리 캐시에 의존하는 appointmentsApi 대신) patchLocation과 동일한 저수준
+// XHR+AsyncStorage 토큰으로 안전하게 새 목적지 좌표를 가져온다. 실패해도 메인 흐름을 막지 않도록
+// null만 반환 — 실패 시엔 다음 GPS 폴링이 결국 상태를 받아칠 때 기존 캐시된 navInfo로 폴백한다.
+export async function fetchAppointmentDestination(appointmentId: number, token: string): Promise<{ destLat: number; destLng: number; destName: string } | null> {
+  try {
+    const res = await getAppointmentOnce(appointmentId, token, GET_APPOINTMENT_TIMEOUT_MS);
+    const d = res?.data;
+    return d ? { destLat: d.dest_lat, destLng: d.dest_lng, destName: d.dest_name } : null;
+  } catch (e: any) {
+    if (e?.status === 401) {
+      try {
+        const newToken = await reissueAccessToken(BASE_URL);
+        if (!newToken) return null;
+        const res = await getAppointmentOnce(appointmentId, newToken, GET_APPOINTMENT_TIMEOUT_MS);
+        const d = res?.data;
+        return d ? { destLat: d.dest_lat, destLng: d.dest_lng, destName: d.dest_name } : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
 // 활성 추적 대상(ACTIVE_JOURNEYS_KEY/ACTIVE_APPOINTMENTS_KEY) 중 DESIRED_INTERVALS_KEY에 저장된
 // 서버 지시값의 최솟값을 ms로 반환한다 — 여러 알람을 동시에 추적 중이면 가장 급한 쪽 기준으로
 // 네이티브 GPS 구독 자체의 주기를 맞춰야 한다(개별 key의 실제 /location 호출 스킵 여부는

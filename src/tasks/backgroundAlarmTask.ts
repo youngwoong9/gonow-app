@@ -7,32 +7,36 @@ import {
   removeActiveId,
   startGpsPolling,
   ALARM_NAV_INFO_KEY,
+  saveAlarmNavInfo,
+  fetchAppointmentDestination,
 } from '@/src/tasks/backgroundLocationTask';
 import { exitNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { getReadyAnchor, exitReadyGeofenceMode } from '@/src/tasks/readyGeofenceTask';
-import { enterDepartingGeofenceMode } from '@/src/tasks/departingGeofenceTask';
+import { enterDepartingGeofenceMode, exitDepartingGeofenceMode } from '@/src/tasks/departingGeofenceTask';
+import { exitMovingGeofenceMode } from '@/src/tasks/movingGeofenceTask';
 import { cancelStagedAlarms } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
+import { TOKEN_KEY } from '@/src/store/authStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const BACKGROUND_ALARM_TASK = 'BACKGROUND-ALARM-TASK';
 
 // 모듈 로드 시 태스크 정의 (registerTaskAsync 전에 반드시 실행돼야 함)
 TaskManager.defineTask(BACKGROUND_ALARM_TASK, async ({ data, error }) => {
-  console.log('[BACKGROUND_ALARM_TASK] fired');
+  dlog('FCM', '[BACKGROUND_ALARM_TASK] fired');
   if (error) {
-    console.log('[BACKGROUND_ALARM_TASK] error:', JSON.stringify(error));
+    dlog('FCM', `[BACKGROUND_ALARM_TASK] error: ${JSON.stringify(error)}`);
     return;
   }
 
   // 포그라운드면 _layout.tsx의 fcmSub가 처리하므로 백그라운드 태스크는 빠짐
   // (포그라운드 alarmService와 백그라운드 30초 폴링 중복 방지)
   if (AppState.currentState === 'active') {
-    console.log('[BACKGROUND_ALARM_TASK] 포그라운드 상태 — fcmSub가 처리하므로 skip');
+    dlog('FCM', '[BACKGROUND_ALARM_TASK] 포그라운드 상태 — fcmSub가 처리하므로 skip');
     return;
   }
 
-  console.log('[BACKGROUND_ALARM_TASK] data:', JSON.stringify(data));
+  dlog('FCM', `[BACKGROUND_ALARM_TASK] data: ${JSON.stringify(data)}`);
   const fcmData = (data as any)?.data as Record<string, unknown>;
   if (!fcmData) return;
 
@@ -99,6 +103,56 @@ TaskManager.defineTask(BACKGROUND_ALARM_TASK, async ({ data, error }) => {
     return;
   }
 
+  // 방장이 약속 정보(목적지/날짜/시간)를 수정했을 때 참가자 상태를 동기화하는 FCM
+  // (AppointmentService.updateAppointment() — sync_event 없이 appointment_id/participant_status만
+  // 보냄). 포그라운드는 _layout.tsx의 fcmSub가 처리하지만 이 백그라운드 태스크엔 짝이 없었다 —
+  // sync_event가 없어서 아래 ready_transition 폴백으로 떨어지는데, 그 폴백은 appointment_ids
+  // (복수형)만 보기 때문에 이 FCM의 appointment_id(단수형)를 못 찾고 조용히 no-op이 되고 있었다.
+  // 그룹 수정 제약 완화(2026-10-17)로 MOVING/NEARDEST/ARRIVED 참가자에게도 이 FCM이 오게 되면서,
+  // 백그라운드에서 실제로 이동 중이던 참가자가 방장 수정에 반응하지 못하고 옛 목적지를 계속
+  // 추적하는 버그로 이어졌다 — 여기서 짝을 채운다.
+  if (fcmData.appointment_id != null && fcmData.participant_status != null && fcmData.sync_event == null) {
+    const appointmentId = Number(fcmData.appointment_id);
+    const participantStatus = String(fcmData.participant_status);
+    const key = `a_${appointmentId}`;
+    console.log(`[BACKGROUND_ALARM_TASK] 방장 수정 동기화 — appointmentId:${appointmentId} participantStatus:${participantStatus}`);
+
+    // 기존 추적을 상태 무관하게 전부 해제(MOVING 폴링/보조 지오펜스 포함) — AlarmManager.stop()과
+    // 동일하게 4종 지오펜스 해제는 멱등이라 실제로 그 모드였는지 몰라도 안전하다.
+    await cancelStagedAlarms(key).catch(() => {});
+    await exitNearDestGeofenceMode(key).catch(() => {});
+    await exitDepartingGeofenceMode(key).catch(() => {});
+    await exitMovingGeofenceMode(key).catch(() => {});
+    await exitReadyGeofenceMode(key).catch(() => {});
+    await removeActiveId(undefined, appointmentId).catch(() => {});
+
+    if (participantStatus === 'SCHEDULED') {
+      await removeAlarmNavInfo(key).catch(() => {});
+      return;
+    }
+
+    // READY — 새 목적지로 navInfo를 최신화한 뒤 능동 폴링을 재개한다. 여기서 직접 지오펜스에
+    // 진입하지 않는 이유: 지금은 FCM 수신 시점일 뿐 신선한 GPS 좌표가 없다 — 재개된 폴링의
+    // 다음 틱이 실제 GPS로 backgroundLocationTask.ts의 기존 분기를 통해 정확히 전이하게 둔다.
+    try {
+      const token = await AsyncStorage.getItem(TOKEN_KEY);
+      if (token) {
+        const dest = await fetchAppointmentDestination(appointmentId, token);
+        if (dest) {
+          await saveAlarmNavInfo(key, { destLat: dest.destLat, destLng: dest.destLng, destination: dest.destName });
+        } else {
+          console.log(`[BACKGROUND_ALARM_TASK] appointmentId:${appointmentId} 목적지 재조회 실패 — 기존 navInfo로 폴백`);
+        }
+      }
+    } catch (e: any) {
+      console.log(`[BACKGROUND_ALARM_TASK] appointmentId:${appointmentId} 목적지 재조회 오류: ${e?.message ?? e}`);
+    }
+
+    await addActiveId(undefined, appointmentId);
+    await startGpsPolling();
+    return;
+  }
+
   // READY→DEPARTING 시간 트리거(서버 DepartingTransitionScheduler, P>=Q — 위치와 무관한 순수
   // 시간 조건이라 지오펜스로 못 잡음) → READY 지오펜스를 내리고 DEPARTING 지오펜스로 전환.
   // 서버가 좌표를 새로 안 보내줘도 됨 — READY 진입 시 이 클라이언트가 직접 찍었던 앵커를
@@ -111,7 +165,7 @@ TaskManager.defineTask(BACKGROUND_ALARM_TASK, async ({ data, error }) => {
     const departingAppointmentIds: number[] = fcmData.appointment_ids
       ? String(fcmData.appointment_ids).split(',').map(Number).filter(n => !isNaN(n))
       : [];
-    console.log(`[BACKGROUND_ALARM_TASK] departing_transition — journeyIds:${departingJourneyIds} appointmentIds:${departingAppointmentIds}`);
+    dlog('FCM', `[BACKGROUND_ALARM_TASK] departing_transition — journeyIds:${departingJourneyIds} appointmentIds:${departingAppointmentIds}`);
 
     const handOffToDeparting = async (key: string, journeyId?: number, appointmentId?: number) => {
       const anchor = await getReadyAnchor(key);
