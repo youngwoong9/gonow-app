@@ -6,17 +6,19 @@ import { type TransitPriorityType } from '@/src/api/members';
 import { alarmService } from '@/src/services/alarmService';
 import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate, subscribeSecondAlarmDelivered } from '@/src/services/alarmEvents';
 import { getSubwayLineColor, getBusTypeColor, getBusTypeLabel, formatSubwayLineName } from '@/src/utils/subwayLineColors';
+import { useRealtimeArrival } from '@/src/hooks/useRealtimeArrival';
+import type { ArrivalLeg } from '@/src/api/arrival';
 import { dlog } from '@/src/utils/deviceLogger';
 import { handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
-import { Feather, MaterialIcons } from '@expo/vector-icons';
-import { BottomSheetScrollView } from '@gorhom/bottom-sheet';
+import { Feather, Ionicons, MaterialIcons } from '@expo/vector-icons';
+import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import {
   NaverMapMarkerOverlay,
   NaverMapPathOverlay,
   NaverMapView,
   type NaverMapViewRef,
 } from '@mj-studio/react-native-naver-map';
-import { FlatList } from 'react-native-gesture-handler';
+import { FlatList, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -106,6 +108,18 @@ function formatArrivalClock(isoString: string): string {
 // 1km 미만은 그대로 소수점 표기).
 function formatDistanceKm(meters: number): string {
   return `${(meters / 1000).toFixed(1)}km`;
+}
+
+// 실시간 도착정보 카운트다운 표기 — 백엔드가 절대 시각을 주면 프론트가 매초 로컬에서
+// 깎아 보여준다(서버 재호출 없이, useRealtimeArrival의 15초 재동기화와는 별개 틱).
+function formatMinutesUntil(isoString: string): string {
+  // 내림만 쓴다 — 화면에 뜨는 숫자가 실제 남은 시간보다 많아 보이면 지각 위험이 커진다
+  // (반올림/올림은 실제보다 최대 29초~59초까지 과대평가될 수 있음). 1분 미만은 내림하면
+  // "0분"이 되어 헷갈리므로("이미 갔다는 건가?") 숫자 대신 "곧 도착" 문구로 대체한다.
+  const diffSec = Math.round((new Date(isoString).getTime() - Date.now()) / 1000);
+  if (diffSec < 60) return '곧 도착';
+  const min = Math.floor(diffSec / 60);
+  return `${min}분 후`;
 }
 
 function formatWon(amount: number): string {
@@ -1370,8 +1384,34 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rideLegs]);
 
+  // 실시간 도착정보 — 이 상세 화면은 탭해서 들어온 "그 카드 하나"의 SUBWAY leg
+  // 전부(승차+환승역마다)를 대상으로 한다. 목록 화면(첫 leg만)과 달리 여기선 환승
+  // 구간까지 전부 보여줘야 실제로 "지금 타러 가는 길" 안내가 된다.
+  const subwayLegsForArrival = useMemo(
+    () => (legs ?? []).filter((l) => (l.mode ?? 'SUBWAY') === 'SUBWAY') as ArrivalLeg[],
+    [legs],
+  );
+  const {
+    arrivals: legArrivals,
+    loading: arrivalLoading,
+    secondsUntilRefresh: arrivalCountdown,
+    refreshing: arrivalRefreshing,
+    refresh: refreshArrivals,
+  } = useRealtimeArrival(subwayLegsForArrival, '상세');
+
+  // 네이버지도 참고 — 3단계 스냅포인트. 0(머리만, 텍스트/FAB 없음) → 1(50%, 텍스트+FAB) →
+  // 2(80%, 텍스트+FAB). 끝까지 내리면(enablePanDownToClose) index가 -1이 되어 시트 자체가
+  // 사라진다 — 콘텐츠/FAB 렌더링 조건(sheetIndex > 0 / sheetIndex !== -1)에 그대로 반영한다.
+  const sheetRef = useRef<BottomSheet>(null);
+  const [sheetIndex, setSheetIndex] = useState(0);
+  const sheetSnapPoints = useMemo(() => ['6%', '50%', '90%'], []);
+
   return (
     <Modal visible animationType="slide" onRequestClose={onBack} statusBarTranslucent>
+      {/* RN Modal은 GestureHandlerRootView(app/_layout.tsx) 바깥의 별도 네이티브 뷰 계층에
+          렌더링돼서, 그 안의 BottomSheet 드래그 제스처가 먹통이 된다 — Modal 콘텐츠 자체를
+          다시 한번 감싸야 한다(잘 알려진 RNGH+Modal 함정). */}
+      <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF' }} edges={['top', 'bottom']}>
         <RouteCandidatesHeader onBack={onBack} destination={destination} />
         <View style={{ flex: 1 }}>
@@ -1428,8 +1468,98 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
               <Feather name="maximize" size={18} color="#1A1A1A" />
             </TouchableOpacity>
           </View>
+
+          {/* 실시간 도착정보 바텀시트(네이버지도 참고) — 승차+환승역마다 한 줄씩.
+              enablePanDownToClose는 일부러 안 쓴다 — 끝까지 내리면 index가 -1(완전히
+              unmount)이 되어 그 자리를 가로챌 게 없어져 안드로이드 시스템 제스처(홈/뒤로가기)로
+              새는 사고가 실제로 있었다. '6%'를 바닥으로 고정해 핸들은 항상 남아있고, 언제든
+              다시 끌어올릴 수 있다(네이버지도도 1단계에서 핸들 자체는 안 사라짐). */}
+          {subwayLegsForArrival.length > 0 && (
+            <BottomSheet
+              ref={sheetRef}
+              index={0}
+              snapPoints={sheetSnapPoints}
+              onChange={setSheetIndex}
+              enableDynamicSizing={false}
+              handleIndicatorStyle={styles.sheetIndicator}
+              backgroundStyle={styles.sheetBackground}
+            >
+              {/* 1단계(머리만)에서는 네이버지도처럼 텍스트가 아예 없다 — sheetIndex > 0일 때만 렌더. */}
+              {sheetIndex > 0 && (
+                <BottomSheetScrollView contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator={false}>
+                  {subwayLegsForArrival.map((leg, i) => {
+                    const arr = legArrivals[i];
+                    return (
+                      <View key={i} style={styles.sheetLegRow}>
+                        <View style={styles.sheetLegHeader}>
+                          <Text style={styles.sheetLegStation}>{leg.line_name} {leg.start_name} 승차</Text>
+                          {arr && arr.arrival_times.length > 0 && (
+                            <View style={[styles.sourceBadge, arr.source === 'REALTIME' ? styles.sourceBadgeLive : styles.sourceBadgeStatic]}>
+                              <Text style={styles.sourceBadgeText}>{arr.source === 'REALTIME' ? '실시간' : '시간표'}</Text>
+                            </View>
+                          )}
+                        </View>
+                        {arr && arr.arrival_times.length > 0 ? (
+                          // 네이버지도 참고 — 가로 가운뎃점 나열 대신 역마다 한 줄(절대 시각 + 상대
+                          // 분)씩 세로로 쌓는다. 카드 배경으로 묶어 "다음 몇 대"가 한눈에 들어오게.
+                          <View style={styles.sheetLegArrivalCard}>
+                            {arr.arrival_times.slice(0, 2).map((t, ti, arrSlice) => (
+                              <View
+                                key={ti}
+                                style={[styles.sheetLegArrivalCardRow, ti === arrSlice.length - 1 && styles.sheetLegArrivalCardRowLast]}
+                              >
+                                <Text style={styles.sheetLegArrivalClock}>{formatBoardingClock24(t)}</Text>
+                                <Text style={styles.sheetLegArrivalMinutes}>{formatMinutesUntil(t)}</Text>
+                              </View>
+                            ))}
+                          </View>
+                        ) : arrivalLoading ? (
+                          // 최초 응답이 오기 전엔 legArrivals가 빈 배열이라 arr가 전부 undefined다 —
+                          // 이 구분 없이는 응답 대기 중에도 "운행 종료"가 잘못 한 번 깜빡인다.
+                          <ActivityIndicator size="small" color="#C7C7CC" />
+                        ) : (
+                          // 이 화면(상세)은 subwayLegsForArrival로 SUBWAY leg만 걸러서 보내므로,
+                          // null/빈 응답이면 버스 등 다른 사유가 섞일 일 없이 "TOPIS+CSV+TAGO+ODsay
+                          // 네 소스가 전부 오늘자 미래 시각을 못 찾았다"는 뜻 — 운행 종료로 단정해도 안전하다.
+                          <Text style={styles.sheetLegEmpty}>운행 종료</Text>
+                        )}
+                      </View>
+                    );
+                  })}
+                </BottomSheetScrollView>
+              )}
+            </BottomSheet>
+          )}
+
+          {/* 새로고침 FAB — BottomSheet/BottomSheetFooter 내부 계산을 전부 걷어내고, 리스트
+              화면(arrivalFab)과 똑같이 화면 루트에 고정 좌표로 얹는다. 시트 높이에 맞춰
+              위치를 쫓아가게 하려던 이전 시도들(퍼센트 계산, BottomSheetFooter)이 전부
+              드래그 중 간헐적 재계산 때문에 버튼이 떨리는 원인이었다 — 아예 시트와 무관한
+              고정 좌표로 두면 그 결합 자체가 없어져 떨릴 이유가 없다. */}
+          {subwayLegsForArrival.length > 0 && sheetIndex > 0 && (
+            <TouchableOpacity
+              style={styles.arrivalFabFixed}
+              onPress={refreshArrivals}
+              disabled={arrivalRefreshing}
+              hitSlop={8}
+            >
+              {arrivalRefreshing ? (
+                <ActivityIndicator size="small" color="#5E5CE6" />
+              ) : (
+                <>
+                  <Ionicons name="reload-outline" size={28} color="#5E5CE6" />
+                  {arrivalCountdown != null && (
+                    <View style={styles.arrivalFabCountdownOverlay} pointerEvents="none">
+                      <Text style={styles.arrivalFabCountdownText}>{arrivalCountdown}</Text>
+                    </View>
+                  )}
+                </>
+              )}
+            </TouchableOpacity>
+          )}
         </View>
       </SafeAreaView>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -1559,6 +1689,36 @@ const styles = StyleSheet.create({
   routeSummaryDirection: { fontSize: 11, color: '#8E8E93', marginLeft: 14, marginTop: -1 },
   routeSummaryBoardingTime: { color: '#FF3B30', fontWeight: '700' },
   routeSummaryExitNo: { fontSize: 12, color: '#8E8E93', fontWeight: '500' },
+  // 실시간 도착정보 바텀시트(SingleRouteMapModal, 네이버지도 참고) — 전용 스타일.
+  sheetIndicator: { backgroundColor: '#C7C7CC', width: 36 },
+  sheetBackground: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  sheetContent: { paddingHorizontal: 20, paddingBottom: 24, gap: 14 },
+  sheetLegRow: { gap: 8 },
+  sheetLegHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sheetLegStation: { fontSize: 14, fontWeight: '700', color: '#1A1A1A' },
+  // 역마다 다음 열차들을 세로로 쌓는 카드 — 한 줄에 절대 시각(좌)과 상대 분(우)을 나눠 배치.
+  sheetLegArrivalCard: { backgroundColor: '#F7F7F9', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 4 },
+  sheetLegArrivalCardRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#E5E5EA',
+  },
+  sheetLegArrivalCardRowLast: { borderBottomWidth: 0 },
+  sheetLegArrivalClock: { fontSize: 15, fontWeight: '700', color: '#1A1A1A' },
+  sheetLegArrivalMinutes: { fontSize: 14, fontWeight: '700', color: '#FF3B30' },
+  sheetLegEmpty: { fontSize: 12, color: '#C7C7CC' },
+  arrivalFabCountdownOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  arrivalFabCountdownText: { fontSize: 11, fontWeight: '700', color: '#5E5CE6', textAlign: 'center' },
+  // 상세(동선 보기) 화면 전용 — 시트 높이와 무관하게 화면에 고정된 좌표.
+  arrivalFabFixed: {
+    position: 'absolute', right: 16, bottom: 34, zIndex: 9999, elevation: 10,
+    width: 50, height: 50, borderRadius: 25, backgroundColor: '#FFFFFF',
+    alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4,
+  },
+  sourceBadge: { borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2 },
+  sourceBadgeLive: { backgroundColor: '#FFE8E8' },
+  sourceBadgeStatic: { backgroundColor: '#EFEFF4' },
+  sourceBadgeText: { fontSize: 10, fontWeight: '700', color: '#1A1A1A' },
   divider: { height: 1, backgroundColor: '#E5E5E5', marginTop: 4, marginBottom: 10 },
   metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
   metaRowRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
