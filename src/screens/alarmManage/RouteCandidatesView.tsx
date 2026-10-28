@@ -1384,26 +1384,24 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rideLegs]);
 
-  // 실시간 도착정보 — 이 상세 화면은 탭해서 들어온 "그 카드 하나"의 SUBWAY leg
-  // 전부(승차+환승역마다)를 대상으로 한다. 목록 화면(첫 leg만)과 달리 여기선 환승
-  // 구간까지 전부 보여줘야 실제로 "지금 타러 가는 길" 안내가 된다.
-  const subwayLegsForArrival = useMemo(
-    () => (legs ?? []).filter((l) => (l.mode ?? 'SUBWAY') === 'SUBWAY') as ArrivalLeg[],
-    [legs],
-  );
+  // 실시간 도착정보 — 이 상세 화면은 탭해서 들어온 "그 카드 하나"의 SUBWAY/BUS leg
+  // 전부(승차+환승역마다)를 대상으로 한다(2026-10-27 BUS 추가). 목록 화면(첫 leg만)과
+  // 달리 여기선 환승 구간까지 전부 보여줘야 실제로 "지금 타러 가는 길" 안내가 된다.
+  const legsForArrival = useMemo(() => (legs ?? []) as ArrivalLeg[], [legs]);
   const {
     arrivals: legArrivals,
     loading: arrivalLoading,
     secondsUntilRefresh: arrivalCountdown,
     refreshing: arrivalRefreshing,
     refresh: refreshArrivals,
-  } = useRealtimeArrival(subwayLegsForArrival, '상세');
+  } = useRealtimeArrival(legsForArrival, '상세');
 
   // 네이버지도 참고 — 3단계 스냅포인트. 0(머리만, 텍스트/FAB 없음) → 1(50%, 텍스트+FAB) →
   // 2(80%, 텍스트+FAB). 끝까지 내리면(enablePanDownToClose) index가 -1이 되어 시트 자체가
   // 사라진다 — 콘텐츠/FAB 렌더링 조건(sheetIndex > 0 / sheetIndex !== -1)에 그대로 반영한다.
   const sheetRef = useRef<BottomSheet>(null);
-  const [sheetIndex, setSheetIndex] = useState(0);
+  // 기본 진입 높이는 1(50%) — 0(머리만)으로 열면 유저가 매번 직접 끌어올려야 해서 불편하다는 피드백.
+  const [sheetIndex, setSheetIndex] = useState(1);
   const sheetSnapPoints = useMemo(() => ['6%', '50%', '90%'], []);
 
   return (
@@ -1474,10 +1472,10 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
               unmount)이 되어 그 자리를 가로챌 게 없어져 안드로이드 시스템 제스처(홈/뒤로가기)로
               새는 사고가 실제로 있었다. '6%'를 바닥으로 고정해 핸들은 항상 남아있고, 언제든
               다시 끌어올릴 수 있다(네이버지도도 1단계에서 핸들 자체는 안 사라짐). */}
-          {subwayLegsForArrival.length > 0 && (
+          {legsForArrival.length > 0 && (
             <BottomSheet
               ref={sheetRef}
-              index={0}
+              index={1}
               snapPoints={sheetSnapPoints}
               onChange={setSheetIndex}
               enableDynamicSizing={false}
@@ -1487,7 +1485,7 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
               {/* 1단계(머리만)에서는 네이버지도처럼 텍스트가 아예 없다 — sheetIndex > 0일 때만 렌더. */}
               {sheetIndex > 0 && (
                 <BottomSheetScrollView contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator={false}>
-                  {subwayLegsForArrival.map((leg, i) => {
+                  {legsForArrival.map((leg, i) => {
                     const arr = legArrivals[i];
                     return (
                       <View key={i} style={styles.sheetLegRow}>
@@ -1515,13 +1513,23 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
                           </View>
                         ) : arrivalLoading ? (
                           // 최초 응답이 오기 전엔 legArrivals가 빈 배열이라 arr가 전부 undefined다 —
-                          // 이 구분 없이는 응답 대기 중에도 "운행 종료"가 잘못 한 번 깜빡인다.
+                          // 이 구분 없이는 응답 대기 중에도 아래 문구들이 잘못 한 번 깜빡인다.
                           <ActivityIndicator size="small" color="#C7C7CC" />
-                        ) : (
-                          // 이 화면(상세)은 subwayLegsForArrival로 SUBWAY leg만 걸러서 보내므로,
-                          // null/빈 응답이면 버스 등 다른 사유가 섞일 일 없이 "TOPIS+CSV+TAGO+ODsay
-                          // 네 소스가 전부 오늘자 미래 시각을 못 찾았다"는 뜻 — 운행 종료로 단정해도 안전하다.
+                        ) : arr?.source === 'ENDED' ? (
+                          // 소스가 명시적으로 확정한 "오늘 운행 종료"(서울 headerCd=8,
+                          // GBIS flag=="STOP")만 이 문구를 쓴다(2026-10-28).
                           <Text style={styles.sheetLegEmpty}>운행 종료</Text>
+                        ) : arr?.source === 'WAITING' ? (
+                          // 소스 호출은 성공했지만 도착 예정 시각이 아직 계산 안 됨(서울
+                          // "출발대기", GBIS RUN/PASS/WAIT+predictTimeSec 없음) — 운행 종료가
+                          // 아니라 아직 추적이 안 됐을 뿐이다.
+                          <Text style={styles.sheetLegEmpty}>출발대기</Text>
+                        ) : (
+                          // leg 자체가 null — 조회 자체가 실패한 경우(노선/정류장 매칭 불가,
+                          // 소스 API 장애 등). "운행 종료"로 단정하지 않는다 — 실제로 운행
+                          // 중인데 우리 쪽 조회 문제로 null이 온 사례가 있었다(2026-10-28,
+                          // 서울 버스 순환 노선 ord 캐시 버그).
+                          <Text style={styles.sheetLegEmpty}>실시간 정보 없음</Text>
                         )}
                       </View>
                     );
@@ -1536,7 +1544,7 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
               위치를 쫓아가게 하려던 이전 시도들(퍼센트 계산, BottomSheetFooter)이 전부
               드래그 중 간헐적 재계산 때문에 버튼이 떨리는 원인이었다 — 아예 시트와 무관한
               고정 좌표로 두면 그 결합 자체가 없어져 떨릴 이유가 없다. */}
-          {subwayLegsForArrival.length > 0 && sheetIndex > 0 && (
+          {legsForArrival.length > 0 && sheetIndex > 0 && (
             <TouchableOpacity
               style={styles.arrivalFabFixed}
               onPress={refreshArrivals}

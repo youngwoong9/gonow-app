@@ -16,9 +16,9 @@ function legsKey(legs: ArrivalLeg[]): string {
 }
 
 // ArrivalDashboardSheet.tsx의 폴링/카운트다운 패턴을 그대로 추출한 공용 훅 — 경로 후보
-// 목록 화면(카드별 첫 leg 배치)과 상세 타임라인 화면(선택된 카드의 SUBWAY leg 전부) 둘 다
-// 이 훅 하나로 커버한다. 호출측이 legs를 SUBWAY leg만 걸러서 넘겨야 한다(이 훅 자체는
-// 필터링하지 않음) — BUS 실시간 도착정보는 이번 범위 밖이라 백엔드가 null을 돌려준다.
+// 목록 화면(카드별 첫 leg 배치)과 상세 타임라인 화면(선택된 카드의 SUBWAY/BUS leg 전부) 둘
+// 다 이 훅 하나로 커버한다(2026-10-27 BUS 추가). 이 훅 자체는 mode로 필터링하지 않고
+// 받은 legs를 그대로 보낸다 — 어떤 leg를 담을지는 호출측(화면) 책임.
 //
 // context는 dlog 구분용 라벨("목록"/"상세")일 뿐 동작에는 영향 없음 — 실기기 테스트 시
 // 어느 화면에서 호출됐는지 로그만으로 구분하기 위함(RouteCandidatesView.tsx의 두 호출부 참고).
@@ -78,7 +78,7 @@ export function useRealtimeArrival(legs: ArrivalLeg[], context: string) {
     else if (mode === 'manual') setRefreshing(true);
     dlog('ARRIVAL', `[요청] ${ctx} mode=${mode} legs=${currentLegs.length}(${currentLegs.map((l) => `${l.line_name} ${l.start_name}`).join(', ')})`);
     try {
-      const res = await arrivalApi.fetchSubwayArrivals(currentLegs);
+      const res = await arrivalApi.fetchRealtimeArrivals(currentLegs);
       if (res.data) {
         setArrivals(res.data.legs);
         const live = res.data.legs.filter((a) => a?.source === 'REALTIME').length;

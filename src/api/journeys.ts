@@ -121,7 +121,7 @@ export type RouteCandidate = {
   // mode/bus_type만 색칠에 직접 쓴다. 응답 legs는 이 배열과 길이·순서가 항상 같다
   // (실패한 leg는 null) — 색은 응답이 아니라 같은 인덱스의 요청 쪽 mode/bus_type으로
   // 결정해야 한다.
-  // way_code는 SUBWAY leg 전용(BUS는 null) — 실시간 도착정보 조회(/api/arrival/subway)의
+  // way_code는 SUBWAY leg 전용(BUS는 null) — 실시간 도착정보 조회(/api/arrival/realtime)의
   // 방향 판정용 opaque 값(1=상행/2=하행), 그대로 되돌려 보내기만 하면 된다(arrival.ts 참고).
   ride_lane_legs?: {
     lane_id: number; start_id: number; end_id: number;
