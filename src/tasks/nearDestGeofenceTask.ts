@@ -14,6 +14,7 @@ import {
   setInFlight,
   markFailureStarted,
   markAsGeofenceRegistrationError,
+  formatGeofenceError,
 } from '@/src/tasks/backgroundLocationTask';
 
 // Doze 모드에서 위치 요청이 응답 없이 무한 대기할 수 있어(실측으로 확인됨 — 백그라운드/종료
@@ -87,7 +88,7 @@ async function saveRegionsAndSync(regions: Record<string, { latitude: number; lo
   try {
     await Location.startGeofencingAsync(NEARDEST_GEOFENCE_TASK, geofenceRegions);
   } catch (e) {
-    dlog('NEARDEST', `지오펜스 네이티브 등록 실패(배경 위치 권한 부족 등) — ${e}`);
+    dlog('NEARDEST', `지오펜스 네이티브 등록 실패 — ${formatGeofenceError(e)}`);
     throw markAsGeofenceRegistrationError(e);
   }
 }

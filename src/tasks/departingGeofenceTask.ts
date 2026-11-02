@@ -17,6 +17,7 @@ import {
   setInFlight,
   markFailureStarted,
   markAsGeofenceRegistrationError,
+  formatGeofenceError,
 } from '@/src/tasks/backgroundLocationTask';
 
 // nearDestGeofenceTask.ts와 동일한 이유(Doze 모드 무한 대기 방지) — 상세 주석은 그쪽 참고.
@@ -106,7 +107,7 @@ async function saveRegionsAndSync(regions: DepartingRegions): Promise<void> {
   try {
     await Location.startGeofencingAsync(DEPARTING_GEOFENCE_TASK, geofenceRegions);
   } catch (e) {
-    dlog('DEPARTING', `지오펜스 네이티브 등록 실패(배경 위치 권한 부족 등) — ${e}`);
+    dlog('DEPARTING', `지오펜스 네이티브 등록 실패 — ${formatGeofenceError(e)}`);
     throw markAsGeofenceRegistrationError(e);
   }
 }

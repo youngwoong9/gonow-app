@@ -15,6 +15,7 @@ import {
   setInFlight,
   markFailureStarted,
   markAsGeofenceRegistrationError,
+  formatGeofenceError,
 } from '@/src/tasks/backgroundLocationTask';
 import { enterNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { enterDepartingGeofenceMode, finishAsArrived } from '@/src/tasks/departingGeofenceTask';
@@ -104,7 +105,7 @@ async function saveRegionsAndSync(regions: ReadyRegions): Promise<void> {
   try {
     await Location.startGeofencingAsync(READY_GEOFENCE_TASK, geofenceRegions);
   } catch (e) {
-    dlog('READY', `지오펜스 네이티브 등록 실패(배경 위치 권한 부족 등) — ${e}`);
+    dlog('READY', `지오펜스 네이티브 등록 실패 — ${formatGeofenceError(e)}`);
     throw markAsGeofenceRegistrationError(e);
   }
 }

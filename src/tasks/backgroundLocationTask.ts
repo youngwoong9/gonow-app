@@ -382,6 +382,18 @@ export function markAsGeofenceRegistrationError(e: unknown): Error {
   return err;
 }
 
+// Location.startGeofencingAsync() 실패 원인 추적용 — expo 네이티브 에러는 CodedError(code/info
+// 필드)로 오는 경우가 많은데 `${e}` 템플릿 문자열은 message만 보여주고 code/info는 조용히
+// 버린다(실제로 "권한은 정상인데 등록만 거부"된 사례에서 원인 추정이 틀렸던 적이 있음 —
+// 추측성 코멘트 대신 실제 code/info를 그대로 남긴다).
+export function formatGeofenceError(e: unknown): string {
+  const err: any = e;
+  const parts = [`message:${err?.message ?? String(e)}`];
+  if (err?.code) parts.push(`code:${err.code}`);
+  if (err?.info != null) parts.push(`info:${JSON.stringify(err.info)}`);
+  return parts.join(' ');
+}
+
 // 2026-08-14(버그3/8): LAST_CALL_TIMES_KEY("마지막으로 실제 /location을 호출한 시각")를
 // alarmService.ts(포그라운드 AlarmRunner)도 같이 읽고 쓰게 됐다 — 원래는 이 파일의 헤드리스
 // 틱만 쓰는 값이라 _taskRunning 가드만으로 충분했지만, 이제 두 실행 컨텍스트가 동시에
