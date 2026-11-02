@@ -22,6 +22,8 @@ interface JourneyCandidates {
   candidates: RouteCandidate[];
   // candidates가 빈 배열인 확정된 이유 — "WALK_ONLY" | "ALL_ROUTES_LATE" | "NO_ROUTE_EXISTS" | null
   noCandidatesReason: string | null;
+  // 출발지 동 이름(역지오코딩) — candidates/noCandidatesReason과 무관하게 재계산마다 갱신됨
+  originName: string | null;
   // 유저가 카드를 직접 탭해서 골랐을 때 채워지는 pin(2026-09-09). 서버엔 override 개념이
   // 없어서(2026-09-10 폐기) 탭은 이번 회차 departureAlarmTime만 바꾸고, 다음 GPS 재계산
   // (callFlaskAndUpdate, 500m 이탈마다)은 항상 회원 전역 설정 기준으로 대표를 다시 뽑는다 —
@@ -43,7 +45,8 @@ interface RouteCandidatesState {
     // 이 폴링/액션이 실제로 확인한 현재 departure_alarm_time — manualDepartureAlarmTime이
     // 여전히 유효한지 판정하는 데 쓴다(위 필드 주석 참고).
     currentDepartureAlarmTime: string | null | undefined,
-    noCandidatesReason?: string | null,
+    noCandidatesReason: string | null | undefined,
+    originName: string | null,
   ) => Promise<void>;
   // 카드 수동 선택 pin(2026-09-09) — RouteCandidatesView의 handleSelect가 카드 탭 직후
   // 호출한다. setCandidates와 분리한 이유: 이건 폴링 결과 반영이 아니라 "방금 유저가 이
@@ -85,7 +88,7 @@ export const useRouteCandidatesStore = create<RouteCandidatesState>((set, get) =
 
   return {
     byKey: {},
-    setCandidates: (key, candidates, currentDepartureAlarmTime, noCandidatesReason) => {
+    setCandidates: (key, candidates, currentDepartureAlarmTime, noCandidatesReason, originName) => {
       return withWriteLock(async () => {
         const prev = get().byKey[key];
         // manualDepartureAlarmTime은 이번 폴링이 확인한 실제 시각과 여전히 일치할 때만 넘어간다
@@ -98,16 +101,23 @@ export const useRouteCandidatesStore = create<RouteCandidatesState>((set, get) =
         const manualRouteId = manualPinStillValid ? prev!.manualRouteId : null;
         let next: JourneyCandidates;
         if (candidates && candidates.length > 0) {
-          next = { candidates, noCandidatesReason: null, manualDepartureAlarmTime, manualRouteId };
+          next = { candidates, noCandidatesReason: null, originName, manualDepartureAlarmTime, manualRouteId };
         } else if (noCandidatesReason) {
           // 확정된 이유로 후보가 없음 — prev가 있어도 이번에 확정된 사실이 더 최신이므로 덮어쓴다.
-          next = { candidates: [], noCandidatesReason, manualDepartureAlarmTime, manualRouteId };
+          next = { candidates: [], noCandidatesReason, originName, manualDepartureAlarmTime, manualRouteId };
         } else if (prev) {
           // 이번 폴링엔 candidates가 없다 — 후보 목록은 유지하고 manualDepartureAlarmTime
-          // 유효성만 최신화한다.
-          next = { ...prev, manualDepartureAlarmTime, manualRouteId };
+          // 유효성과 originName만 최신화한다(재계산이 없어도 서버가 캐시 기준으로 항상 보내줌).
+          next = { ...prev, originName, manualDepartureAlarmTime, manualRouteId };
+        } else if (originName) {
+          // candidates/noCandidatesReason 둘 다 없어도 originName만 있으면 entry를 새로 만든다
+          // — prev가 아직 없는(이 세션에서 한 번도 안 채워진) 상태에서 originName만 오는 경우.
+          // 로그인 복원(restoreReadyAlarms, 서버 캐시에 candidates는 없고 origin만 남은 경우)이나
+          // 그룹 MOVING 연속 폴링(freezeCandidates로 candidates/reason이 매번 비지만 origin_name은
+          // DEPARTING에서 확정된 값이 계속 내려옴) 첫 호출에서 발생한다.
+          next = { candidates: [], noCandidatesReason: null, originName, manualDepartureAlarmTime: null, manualRouteId: null };
         } else {
-          return; // 보여줄 후보 자체가 없으면 할 것 없음
+          return; // 보여줄 게 아무것도 없으면 할 것 없음
         }
         const byKey = { ...get().byKey, [key]: next };
         set({ byKey });
@@ -135,10 +145,10 @@ export const useRouteCandidatesStore = create<RouteCandidatesState>((set, get) =
         set({ byKey: rest });
         await persist(rest);
       }),
-    // 로그아웃 시 호출(2026-09-10 추가) — journeyId/appointmentId는 회원과 무관한 전역
-    // 시퀀스라, 로그아웃 후 다른 계정으로 로그인하면 그 계정의 새 여정/약속이 이전 계정이
-    // 쓰던 journeyId/appointmentId와 우연히 같은 키(j_.../a_...)로 겹칠 수 있다 — 그대로
-    // 두면 다음 계정이 로그인 직후 잠깐 이전 계정의 후보 카드를 보게 된다.
+    // 로그아웃 시 호출(2026-09-10 추가) — journeyId/appointmentId는 AUTO_INCREMENT라
+    // 운영 DB에서는 한 번 부여된 값이 재사용되지 않아 다른 계정과 실제로 겹칠 일은 없다.
+    // 그래도 로그아웃하면 그 계정의 흔적을 기기에 남기지 않는 것이 일반적인 개인정보
+    // 위생 관행이라 전체를 비운다.
     clearAll: () =>
       withWriteLock(async () => {
         set({ byKey: {} });

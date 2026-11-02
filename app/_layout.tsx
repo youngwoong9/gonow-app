@@ -7,16 +7,11 @@ import type { AlarmCardType } from '@/src/utils/alarmTypeMeta';
 import { resetToMainTabs } from '@/src/navigation/useAppNavigation';
 import { createJourneysApi } from '@/src/api/journeys';
 import { createAppointmentsApi } from '@/src/api/appointments';
-import { createAlarmsApi } from '@/src/api/alarms';
-import { alarmService } from '@/src/services/alarmService';
+import { alarmService, restoreReadyAlarms } from '@/src/services/alarmService';
 import { emitSecondAlarmDelivered } from '@/src/services/alarmEvents';
 import * as Notifications from 'expo-notifications';
 import { BACKGROUND_ALARM_TASK } from '@/src/tasks/backgroundAlarmTask';
 import { SESSION_READY_KEY } from '@/src/tasks/backgroundLocationTask';
-import { reconcileNearDestGeofences } from '@/src/tasks/nearDestGeofenceTask';
-import { reconcileDepartingGeofences } from '@/src/tasks/departingGeofenceTask';
-import { reconcileMovingGeofences } from '@/src/tasks/movingGeofenceTask';
-import { reconcileReadyGeofences } from '@/src/tasks/readyGeofenceTask';
 import { dlog } from '@/src/utils/deviceLogger';
 import { getToken, useAuthStore, TOKEN_KEY, REFRESH_TOKEN_KEY, MEMBER_ID_KEY } from '@/src/store/authStore';
 import * as SecureStore from 'expo-secure-store';
@@ -137,64 +132,12 @@ export default function RootLayout() {
 
       const journeysApi = createJourneysApi();
       const appointmentsApi = createAppointmentsApi();
-      const alarmsApi = createAlarmsApi();
-
-      const today = new Date();
-      const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
       let lastStartReadyAlarmsAt = 0;
+      // 복원 로직 본체는 alarmService.ts의 restoreReadyAlarms()로 공용화돼 있다(LoginScreen.tsx와
+      // 공유) — 로컬 후보 캐시가 비어있으면 상세조회로 서버 캐시를 복원하는 것까지 포함한다.
       const doStartReadyAlarms = () => {
-        alarmsApi.getAlarms(todayStr).then((res) => {
-          const readyItems = (res.data ?? []).filter((a) => ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'].includes(a.my_status) && a.is_active);
-          dlog('FOREGROUND', `[startReadyAlarms] getAlarms 응답 — 전체:${res.data?.length ?? 0} 추적대상:${readyItems.length}`);
-          // 서버 기준 최신 활성 목록과 등록된 NEARDEST 지오펜스를 대조해 orphan 정리(저비용 안전망)
-          const activeKeys = readyItems.map((a) =>
-            a.alarm_type === 'GROUP' ? `a_${a.appointment_id}` : `j_${a.journey_id}`
-          );
-          reconcileNearDestGeofences(activeKeys).catch(() => {});
-          reconcileDepartingGeofences(activeKeys).catch(() => {});
-          reconcileMovingGeofences(activeKeys).catch(() => {});
-          reconcileReadyGeofences(activeKeys).catch(() => {});
-          readyItems.forEach((a) => {
-            if (a.alarm_type === 'GROUP' && a.appointment_id != null) {
-              if (alarmService.isRunning(undefined, a.appointment_id)) {
-                dlog('FOREGROUND', `[startReadyAlarms] appointmentId:${a.appointment_id} 이미 실행 중 — start() 스킵`);
-                return;
-              }
-              if (alarmService.wasRecentlyStopped(undefined, a.appointment_id)) {
-                dlog('FOREGROUND', `startReadyAlarms — appointmentId:${a.appointment_id} 방금 stop()됨(서버 반영 전 stale 응답으로 추정) — 재시작 스킵`);
-                return;
-              }
-              dlog('FOREGROUND', `[startReadyAlarms] appointmentId:${a.appointment_id} start() 호출`);
-              alarmService.start({ alarmType: 'group', destination: a.dest_name, appointmentId: a.appointment_id, isActive: a.is_active, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING') });
-            } else if (a.alarm_type === 'LAST_TRANSIT' && a.journey_id != null) {
-              if (alarmService.isRunning(a.journey_id)) {
-                dlog('FOREGROUND', `[startReadyAlarms] journeyId:${a.journey_id}(LAST_TRANSIT) 이미 실행 중 — start() 스킵`);
-                return;
-              }
-              if (alarmService.wasRecentlyStopped(a.journey_id)) {
-                dlog('FOREGROUND', `startReadyAlarms — journeyId:${a.journey_id}(LAST_TRANSIT) 방금 stop()됨(서버 반영 전 stale 응답으로 추정) — 재시작 스킵`);
-                return;
-              }
-              dlog('FOREGROUND', `[startReadyAlarms] journeyId:${a.journey_id}(LAST_TRANSIT) start() 호출`);
-              alarmService.start({ alarmType: 'lastTransit', destination: a.dest_name, journeyId: a.journey_id, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING'), isLastMode: true, repeatDays: a.repeat_days ?? undefined });
-            } else if (a.alarm_type === 'PERSONAL' && a.journey_id != null) {
-              if (alarmService.isRunning(a.journey_id)) {
-                dlog('FOREGROUND', `[startReadyAlarms] journeyId:${a.journey_id}(PERSONAL) 이미 실행 중 — start() 스킵`);
-                return;
-              }
-              if (alarmService.wasRecentlyStopped(a.journey_id)) {
-                dlog('FOREGROUND', `startReadyAlarms — journeyId:${a.journey_id}(PERSONAL) 방금 stop()됨(서버 반영 전 stale 응답으로 추정) — 재시작 스킵`);
-                return;
-              }
-              dlog('FOREGROUND', `[startReadyAlarms] journeyId:${a.journey_id}(PERSONAL) start() 호출`);
-              alarmService.start({ alarmType: 'personal', destination: a.dest_name, journeyId: a.journey_id, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING'), repeatDays: a.repeat_days ?? undefined });
-            }
-          });
-          // alarmService.start()는 runner를 map에 동기적으로 등록하므로(내부 await 이전), 위 forEach
-          // 직후 시점에 이미 새로 복원된 알람들이 반영돼있음 — 여기서 FGS 필요 여부 재점검
-          alarmService.syncForegroundService().catch(() => {});
-        }).catch((e) => { dlog('FOREGROUND', `[startReadyAlarms] getAlarms 실패: ${e?.message ?? e}`); });
+        restoreReadyAlarms().catch((e: any) => dlog('FOREGROUND', `[startReadyAlarms] 복원 실패: ${e?.message ?? e}`));
       };
       const startReadyAlarms = () => {
         if (!getToken()) {

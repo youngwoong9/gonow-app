@@ -2,7 +2,10 @@ import * as Location from 'expo-location';
 import { AppState, Platform } from 'react-native';
 import { useLocationPermissionStore } from '@/src/store/locationPermissionStore';
 import { getLocationAlwaysStatus } from '@/src/utils/permissions';
-import type { JourneyStatus } from '@/src/api/journeys';
+import type { JourneyStatus, RouteCandidate } from '@/src/api/journeys';
+import { createJourneysApi } from '@/src/api/journeys';
+import { createAppointmentsApi } from '@/src/api/appointments';
+import { createAlarmsApi, AlarmItem } from '@/src/api/alarms';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { getToken } from '@/src/store/authStore';
@@ -40,13 +43,14 @@ import {
   isKeyActivelyTracked,
   resolveRetryIntervalSec,
 } from '@/src/tasks/backgroundLocationTask';
-import { enterNearDestGeofenceMode, exitNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
-import { enterDepartingGeofenceMode, exitDepartingGeofenceMode } from '@/src/tasks/departingGeofenceTask';
-import { enterMovingGeofenceMode, exitMovingGeofenceMode } from '@/src/tasks/movingGeofenceTask';
-import { enterReadyGeofenceMode, exitReadyGeofenceMode } from '@/src/tasks/readyGeofenceTask';
+import { enterNearDestGeofenceMode, exitNearDestGeofenceMode, reconcileNearDestGeofences } from '@/src/tasks/nearDestGeofenceTask';
+import { enterDepartingGeofenceMode, exitDepartingGeofenceMode, reconcileDepartingGeofences } from '@/src/tasks/departingGeofenceTask';
+import { enterMovingGeofenceMode, exitMovingGeofenceMode, reconcileMovingGeofences } from '@/src/tasks/movingGeofenceTask';
+import { enterReadyGeofenceMode, exitReadyGeofenceMode, reconcileReadyGeofences } from '@/src/tasks/readyGeofenceTask';
 import { dlog } from '@/src/utils/deviceLogger';
 import { emitAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import type { KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
+import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 
 const DEFAULT_INTERVAL = 30;
 // 알람 생성 직후 짧은 AppState 블립 동안 포그라운드/백그라운드 두 드라이버가 동시에 첫 호출을
@@ -467,11 +471,11 @@ class AlarmRunner {
       const res = await patchLocation(`/api/journeys/${this.target.journeyId}/location`, token, lat, lng);
       this.failureStartedAt = null;
       if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 data 없음 — journeyId:${this.target.journeyId}`); return; }
-      const { journey_status, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason } = res.data;
+      const { journey_status, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason, origin_name } = res.data;
       // SUBWAY/BUS 성공 시에만 candidates가 옴 — store가 화면과 무관하게 최신값을 들고 있어서
       // 다른 화면을 다녀와도 최신 후보가 보인다.
-      useRouteCandidatesStore.getState().setCandidates(`j_${this.target.journeyId}`, candidates, departure_alarm_time, no_candidates_reason);
-      dlog('FOREGROUND', `[포그라운드] /location 응답 — journeyId:${this.target.journeyId} status:${journey_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time} no_candidates_reason:${no_candidates_reason}`);
+      useRouteCandidatesStore.getState().setCandidates(`j_${this.target.journeyId}`, candidates, departure_alarm_time, no_candidates_reason, origin_name ?? null);
+      dlog('FOREGROUND', `[포그라운드] /location 응답 — journeyId:${this.target.journeyId} status:${journey_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time} no_candidates_reason:${no_candidates_reason} origin_name:${origin_name}`);
       if (candidates && candidates.length > 0) {
         dlog('FOREGROUND', `[포그라운드] /location candidates — ${summarizeCandidatesForLog(candidates)}`);
       }
@@ -594,10 +598,10 @@ class AlarmRunner {
       const res = await patchLocation(`/api/appointments/${this.target.appointmentId}/participants/location`, token, lat, lng);
       this.failureStartedAt = null;
       if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 데이터 없음 — appointmentId:${this.target.appointmentId}`); return; }
-      const { participant_status, estimated_arrival, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason } = res.data;
+      const { participant_status, estimated_arrival, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason, origin_name } = res.data;
       // 개인/막차와 동일하게 그룹도 store에 갱신한다(pollPersonal 참고).
-      useRouteCandidatesStore.getState().setCandidates(`a_${this.target.appointmentId}`, candidates, departure_alarm_time, no_candidates_reason);
-      dlog('FOREGROUND', `[포그라운드] /location 응답 — appointmentId:${this.target.appointmentId} participantStatus:${participant_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time} no_candidates_reason:${no_candidates_reason}`);
+      useRouteCandidatesStore.getState().setCandidates(`a_${this.target.appointmentId}`, candidates, departure_alarm_time, no_candidates_reason, origin_name ?? null);
+      dlog('FOREGROUND', `[포그라운드] /location 응답 — appointmentId:${this.target.appointmentId} participantStatus:${participant_status} interval:${interval} which_station:${which_station} departure_alarm_time:${departure_alarm_time} no_candidates_reason:${no_candidates_reason} origin_name:${origin_name}`);
       if (candidates && candidates.length > 0) {
         dlog('FOREGROUND', `[포그라운드] /location candidates — ${summarizeCandidatesForLog(candidates)}`);
       }
@@ -1200,3 +1204,119 @@ class AlarmManager {
 const formatEstimatedArrival = formatAmPmClock;
 
 export const alarmService = new AlarmManager();
+
+// 로컬 캐시(routeCandidatesStore)가 이미 있으면 서버를 다시 안 부른다 — 상세조회 복원은
+// 로그아웃/재설치 등으로 로컬 캐시를 잃었을 때만 의미가 있다.
+async function hydrateCandidatesFromServer(
+  key: string,
+  fetchCache: () => Promise<{ candidates?: RouteCandidate[] | null; noCandidatesReason?: string | null; originName?: string | null } | null>,
+): Promise<void> {
+  if (useRouteCandidatesStore.getState().getCandidates(key)) return;
+  try {
+    const cache = await fetchCache();
+    if (!cache) return;
+    await useRouteCandidatesStore.getState().setCandidates(key, cache.candidates ?? null, null, cache.noCandidatesReason ?? null, cache.originName ?? null);
+  } catch (e: any) {
+    dlog('FOREGROUND', `[restoreReadyAlarms] 후보 캐시 복원 실패 — key:${key}, reason:${e?.message ?? e}`);
+  }
+}
+
+// 알람 복원 공용 함수 — 앱 콜드스타트/포그라운드 복귀(_layout.tsx)와 로그인 성공 직후
+// (LoginScreen.tsx) 두 지점이 거의 동일한 로직을 따로 구현하고 있던 걸 하나로 합쳤다
+// (중복 구현이 지오펜스 reconcile 호출 누락 같은 드리프트를 만들었던 전례가 있음).
+//
+// 알람 목록은 날짜(?date=) 대신 타입(?type=) 3종으로 가져온다 — 복원의 목적은 "오늘 날짜의
+// 알람"이 아니라 "지금 활성 추적 중인 알람"을 찾는 것인데, ?date=는 calendar_date로 매칭돼서
+// target_time이 자정 근처라 calendar_date와 plan_date(서비스데이)가 어긋나는 알람을 놓친다
+// (실기기에서 재현된 버그 — 약속이 이미 DEPARTING까지 진행됐는데도 날짜 조회에 안 걸려서
+// 복원 자체가 안 됨). my_status 필터로 이미 "활성 상태"만 거르고 있으므로 날짜 필터는
+// 애초에 불필요했다. 반환값은 LoginScreen.tsx의 파킹된 반복 여정 복원이 같은 목록을
+// 재사용하도록 전체 알람 목록을 그대로 돌려준다.
+export async function restoreReadyAlarms(): Promise<AlarmItem[]> {
+  const alarmsApi = createAlarmsApi();
+  const journeysApi = createJourneysApi();
+  const appointmentsApi = createAppointmentsApi();
+
+  let allAlarms: AlarmItem[];
+  try {
+    const [personalRes, groupRes, lastTransitRes] = await Promise.all([
+      alarmsApi.getAlarmsByType('PERSONAL'),
+      alarmsApi.getAlarmsByType('GROUP'),
+      alarmsApi.getAlarmsByType('LAST_TRANSIT'),
+    ]);
+    allAlarms = [...(personalRes.data ?? []), ...(groupRes.data ?? []), ...(lastTransitRes.data ?? [])];
+  } catch (e: any) {
+    dlog('FOREGROUND', `[restoreReadyAlarms] getAlarmsByType 실패: ${e?.message ?? e}`);
+    return [];
+  }
+
+  const readyItems = allAlarms.filter((a) => ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'].includes(a.my_status) && a.is_active);
+  dlog('FOREGROUND', `[restoreReadyAlarms] 전체:${allAlarms.length} 추적대상:${readyItems.length}`);
+
+  // 서버 기준 최신 활성 목록과 등록된 지오펜스를 대조해 orphan 정리(저비용 안전망)
+  const activeKeys = readyItems.map((a) =>
+    a.alarm_type === 'GROUP' ? `a_${a.appointment_id}` : `j_${a.journey_id}`
+  );
+  reconcileNearDestGeofences(activeKeys).catch(() => {});
+  reconcileDepartingGeofences(activeKeys).catch(() => {});
+  reconcileMovingGeofences(activeKeys).catch(() => {});
+  reconcileReadyGeofences(activeKeys).catch(() => {});
+
+  for (const a of readyItems) {
+    if (a.alarm_type === 'GROUP' && a.appointment_id != null) {
+      await hydrateCandidatesFromServer(`a_${a.appointment_id}`, async () => {
+        const detail = await appointmentsApi.getAppointment(a.appointment_id!);
+        if (!detail.data) return null;
+        return { candidates: detail.data.my_candidates, noCandidatesReason: detail.data.my_no_candidates_reason, originName: detail.data.my_origin_name };
+      });
+      if (alarmService.isRunning(undefined, a.appointment_id)) {
+        dlog('FOREGROUND', `[restoreReadyAlarms] appointmentId:${a.appointment_id} 이미 실행 중 — start() 스킵`);
+        continue;
+      }
+      if (alarmService.wasRecentlyStopped(undefined, a.appointment_id)) {
+        dlog('FOREGROUND', `restoreReadyAlarms — appointmentId:${a.appointment_id} 방금 stop()됨(서버 반영 전 stale 응답으로 추정) — 재시작 스킵`);
+        continue;
+      }
+      dlog('FOREGROUND', `[restoreReadyAlarms] appointmentId:${a.appointment_id} start() 호출`);
+      alarmService.start({ alarmType: 'group', destination: a.dest_name, appointmentId: a.appointment_id, isActive: a.is_active, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING') });
+    } else if (a.alarm_type === 'LAST_TRANSIT' && a.journey_id != null) {
+      await hydrateCandidatesFromServer(`j_${a.journey_id}`, async () => {
+        const detail = await journeysApi.getJourney(a.journey_id!);
+        if (!detail.data) return null;
+        return { candidates: detail.data.candidates, noCandidatesReason: detail.data.no_candidates_reason, originName: detail.data.origin_name };
+      });
+      if (alarmService.isRunning(a.journey_id)) {
+        dlog('FOREGROUND', `[restoreReadyAlarms] journeyId:${a.journey_id}(LAST_TRANSIT) 이미 실행 중 — start() 스킵`);
+        continue;
+      }
+      if (alarmService.wasRecentlyStopped(a.journey_id)) {
+        dlog('FOREGROUND', `restoreReadyAlarms — journeyId:${a.journey_id}(LAST_TRANSIT) 방금 stop()됨(서버 반영 전 stale 응답으로 추정) — 재시작 스킵`);
+        continue;
+      }
+      dlog('FOREGROUND', `[restoreReadyAlarms] journeyId:${a.journey_id}(LAST_TRANSIT) start() 호출`);
+      alarmService.start({ alarmType: 'lastTransit', destination: a.dest_name, journeyId: a.journey_id, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING'), isLastMode: true, repeatDays: a.repeat_days ?? undefined });
+    } else if (a.alarm_type === 'PERSONAL' && a.journey_id != null) {
+      await hydrateCandidatesFromServer(`j_${a.journey_id}`, async () => {
+        const detail = await journeysApi.getJourney(a.journey_id!);
+        if (!detail.data) return null;
+        return { candidates: detail.data.candidates, noCandidatesReason: detail.data.no_candidates_reason, originName: detail.data.origin_name };
+      });
+      if (alarmService.isRunning(a.journey_id)) {
+        dlog('FOREGROUND', `[restoreReadyAlarms] journeyId:${a.journey_id}(PERSONAL) 이미 실행 중 — start() 스킵`);
+        continue;
+      }
+      if (alarmService.wasRecentlyStopped(a.journey_id)) {
+        dlog('FOREGROUND', `restoreReadyAlarms — journeyId:${a.journey_id}(PERSONAL) 방금 stop()됨(서버 반영 전 stale 응답으로 추정) — 재시작 스킵`);
+        continue;
+      }
+      dlog('FOREGROUND', `[restoreReadyAlarms] journeyId:${a.journey_id}(PERSONAL) start() 호출`);
+      alarmService.start({ alarmType: 'personal', destination: a.dest_name, journeyId: a.journey_id, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING'), repeatDays: a.repeat_days ?? undefined });
+    }
+  }
+
+  // alarmService.start()는 runner를 map에 동기적으로 등록하므로, 위 루프 직후 시점에 이미
+  // 새로 복원된 알람들이 반영돼있음 — 여기서 FGS 필요 여부 재점검
+  alarmService.syncForegroundService().catch(() => {});
+
+  return allAlarms;
+}
