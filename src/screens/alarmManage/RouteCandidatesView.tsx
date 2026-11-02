@@ -856,6 +856,7 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
         <SingleRouteMapModal
           candidate={viewingRouteCandidate}
           destination={destination}
+          originName={data?.originName ?? null}
           onBack={() => setViewingRouteCandidate(null)}
         />
       )}
@@ -1234,7 +1235,7 @@ const WALK_ROUTE_PATH_COLOR = '#007AFF';
 // 그린다. TRANSIT_ROUTE_PATH_COLOR 단색 폴백은 ride_lane_legs
 // 자체가 없는 구버전 캐시 등 예외 상황에만 쓰인다.
 
-function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: RouteCandidate; destination: string; onBack: () => void }) {
+function SingleRouteMapModal({ candidate, destination, originName, onBack }: { candidate: RouteCandidate; destination: string; originName: string | null; onBack: () => void }) {
   const mapRef = useRef<NaverMapViewRef>(null);
   const { myPosition, locationOverlay } = useMyLocationOverlay();
 
@@ -1396,6 +1397,204 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
     refresh: refreshArrivals,
   } = useRealtimeArrival(legsForArrival, '상세');
 
+  // 목록 화면 카드 상단부(지속시간/도착시각/뱃지)와 동일 — 타임라인 맨 위에 그대로 재사용
+  const priorityLabels = (candidate.priority_types ?? []).map((t) => PRIORITY_LABELS[t]).filter(Boolean);
+
+  // 승차 전/환승/도착 도보까지 포함한 전체 타임라인 — candidate.segments(백엔드가 이미
+  // 보내주는 전체 순서, 추가 API 호출 없음)를 순회해서 WALK/TRANSFER_WALK는 소요시간만
+  // 보여주는 도보 행으로, SUBWAY/BUS는 기존 실시간 도착정보 행으로 렌더링한다. ride
+  // 세그먼트의 등장 순서는 legsForArrival(ride_lane_legs)과 항상 1:1로 같다 — 둘 다 같은
+  // 백엔드 추출 로직의 산출물이고, stationMarkers 등 기존 코드도 이미 이 순서 일치를 전제로 한다.
+  // 네이버지도 참고 — "구간"이 아니라 "지점(노드)" 단위로 줄을 세운다. 각 노드는
+  // 출발/승차/하차/도착 중 하나이고, 그 아래로 이어지는 선(edge)이 도보인지 승차인지에
+  // 따라 선 스타일과 그 노드의 아이콘이 함께 정해진다(이 edge는 다음 노드까지 이어지는
+  // 하나의 구간을 나타내므로, 그 구간 정보(도보 N분/실시간 도착 카드)도 이 노드의
+  // 콘텐츠 칸에 함께 표시된다 — 점선/실선 길이와 내용이 항상 정확히 겹친다).
+  type TimelineNode =
+    | { kind: 'origin' }
+    | { kind: 'destination' }
+    | { kind: 'board'; leg: ArrivalLeg; legIndex: number }
+    | { kind: 'alight'; leg: ArrivalLeg; legIndex: number };
+  // 지하철 승하차 출구 — candidate.board_exit_no/alight_exit_no는 역별이 아니라
+  // "맨 처음 타는 지하철"/"맨 마지막 내리는 지하철" 단 한 곳에만 붙는 값이다(RouteSummary와
+  // 동일 전제, 위 참고). 그래서 중간 환승 도보에는 출구 정보가 없다.
+  type TimelineExitLabel = { stationName: string; exitNo: string; preposition: '까지' | '에서' };
+  type TimelineEdge =
+    | { kind: 'walk'; durationMin: number; distanceMeter: number | null; exitLabel: TimelineExitLabel | null }
+    | { kind: 'ride'; leg: ArrivalLeg; legIndex: number; durationMin: number };
+  type TimelineRow = { node: TimelineNode; edge: TimelineEdge | null };
+
+  const timelineRows = useMemo(() => {
+    const segments = candidate.segments ?? [];
+    const rows: TimelineRow[] = [{ node: { kind: 'origin' }, edge: null }];
+    let rideIdx = 0;
+
+    let firstSubwayLegIndex = -1;
+    let lastSubwayLegIndex = -1;
+    legsForArrival.forEach((leg, idx) => {
+      if (leg.mode !== 'BUS') {
+        if (firstSubwayLegIndex === -1) firstSubwayLegIndex = idx;
+        lastSubwayLegIndex = idx;
+      }
+    });
+
+    // 직전 지하철 하차의 출구 정보 — 바로 다음에 만드는 도보 edge에 "~에서" 라벨로 얹힌다.
+    let pendingAlightExit: { stationName: string; exitNo: string } | null = null;
+    const makeWalkEdge = (durationMin: number, distanceMeter: number | null = null): TimelineEdge => {
+      const exitLabel: TimelineExitLabel | null = pendingAlightExit ? { ...pendingAlightExit, preposition: '에서' } : null;
+      pendingAlightExit = null;
+      return { kind: 'walk', durationMin, distanceMeter, exitLabel };
+    };
+
+    segments.forEach((seg) => {
+      if (seg.type === 'WALK' || seg.type === 'TRANSFER_WALK') {
+        rows[rows.length - 1].edge = makeWalkEdge(seg.duration_min, seg.distance_meter ?? null);
+      } else if (seg.type === 'SUBWAY' || seg.type === 'BUS') {
+        const leg = legsForArrival[rideIdx];
+        if (leg) {
+          // 도보 구간 없이 바로 승차로 이어지는 경우(환승 거리 0m 등) 직전 노드의
+          // edge가 아직 비어있을 수 있다 — 0분 도보로 채워 선이 끊기지 않게 한다.
+          if (!rows[rows.length - 1].edge) rows[rows.length - 1].edge = makeWalkEdge(0);
+          if (rideIdx === firstSubwayLegIndex && candidate.board_exit_no) {
+            const prevEdge = rows[rows.length - 1].edge;
+            if (prevEdge?.kind === 'walk') {
+              prevEdge.exitLabel = { stationName: leg.start_name, exitNo: candidate.board_exit_no, preposition: '까지' };
+            }
+          }
+          rows.push({ node: { kind: 'board', leg, legIndex: rideIdx }, edge: { kind: 'ride', leg, legIndex: rideIdx, durationMin: seg.duration_min } });
+          rows.push({ node: { kind: 'alight', leg, legIndex: rideIdx }, edge: null });
+          if (rideIdx === lastSubwayLegIndex && candidate.alight_exit_no) {
+            pendingAlightExit = { stationName: leg.end_name, exitNo: candidate.alight_exit_no };
+          }
+        }
+        rideIdx += 1;
+      }
+    });
+    if (!rows[rows.length - 1].edge) rows[rows.length - 1].edge = makeWalkEdge(0);
+    rows.push({ node: { kind: 'destination' }, edge: null });
+    return rows;
+  }, [candidate.segments, candidate.board_exit_no, candidate.alight_exit_no, legsForArrival]);
+
+  // edge 하나의 선 스타일 — 도보는 항상 회색 점선, 승차는 노선/버스유형색 실선.
+  // 노드 아이콘 배경색도 이 값을 그대로 써서 아이콘-선-다음 아이콘이 끊김없이 이어진다.
+  const timelineEdgeStyle = (edge: TimelineEdge | null): { dotted: boolean; color: string } =>
+    edge && edge.kind === 'ride'
+      ? { dotted: false, color: edge.leg.mode === 'BUS' ? getBusTypeColor(edge.leg.bus_type) : getSubwayLineColor(edge.leg.line_name) }
+      : { dotted: true, color: '#C7C7CC' };
+
+  // 아이콘 아래로 이어지는 선 — 이 노드 자신의 edge(나가는 구간) 하나가 다음 노드
+  // 아이콘 자리까지 전담해서 그린다(위쪽 절반을 따로 안 둔다 — 아이콘은 항상 행 맨
+  // 위에 고정이라 "들어오는 구간"은 이전 행의 이 선이 이미 끝까지 그려준다).
+  const timelineLineStyle = (style: { dotted: boolean; color: string }, hidden: boolean) => [
+    styles.timelineLine,
+    style.dotted ? [styles.timelineLineWalk, { borderLeftColor: style.color }] : { backgroundColor: style.color },
+    hidden && styles.timelineLineHidden,
+  ];
+
+  const timelineNodeIcon = (node: TimelineNode, edge: TimelineEdge | null): { name: React.ComponentProps<typeof MaterialIcons>['name']; color: string } => {
+    if (node.kind === 'origin') return { name: 'place', color: '#30D158' };
+    if (node.kind === 'destination') return { name: 'flag', color: '#FF3B30' };
+    const style = timelineEdgeStyle(edge);
+    const name = edge?.kind === 'ride' ? (edge.leg.mode === 'BUS' ? 'directions-bus' : 'directions-subway') : 'directions-walk';
+    return { name, color: style.color };
+  };
+
+  const timelineNodeLabel = (node: TimelineNode) => {
+    switch (node.kind) {
+      case 'origin': return originName ?? '출발';
+      case 'destination': return destination;
+      case 'board': return `${node.leg.line_name} ${node.leg.start_name} 승차`;
+      case 'alight': return `${node.leg.end_name} 하차`;
+    }
+  };
+
+  // edge(= 다음 노드까지 이어지는 구간) 내용 — 도보는 소요시간 한 줄, 승차는 기존
+  // 실시간 도착정보 카드를 그대로 재사용한다.
+  const renderTimelineEdgeContent = (edge: TimelineEdge | null) => {
+    if (!edge) return null;
+    if (edge.kind === 'walk') {
+      if (edge.durationMin <= 0 && !edge.exitLabel) return null;
+      const exit = edge.exitLabel;
+      // distance_meter는 maasRP 기반 도보에만 있다(시간표 기반 지하철 단독 후보는 거리
+      // 소스가 없어 null) — 없으면 네이버처럼 거리 없이 분만 보여준다.
+      const walkText = edge.durationMin > 0
+        ? edge.distanceMeter != null ? `도보 ${edge.distanceMeter}m · ${edge.durationMin}분` : `도보 ${edge.durationMin}분`
+        : null;
+      return (
+        <Text style={styles.sheetWalkText}>
+          {exit && (
+            <>
+              {exit.stationName} <Text style={styles.exitNoText}>{exit.exitNo}</Text>번 출구{exit.preposition}{'\n'}
+            </>
+          )}
+          {walkText}
+        </Text>
+      );
+    }
+    const arr = legArrivals[edge.legIndex];
+    return (
+      <>
+        {arr && arr.arrival_times.length > 0 && (
+          <View style={[styles.sourceBadge, arr.source === 'REALTIME' ? styles.sourceBadgeLive : styles.sourceBadgeStatic]}>
+            <Text style={styles.sourceBadgeText}>{arr.source === 'REALTIME' ? '실시간' : '시간표'}</Text>
+          </View>
+        )}
+        {arr && arr.arrival_times.length > 0 ? (
+          // 네이버지도 참고 — 가로 가운뎃점 나열 대신 역마다 한 줄(절대 시각 + 상대
+          // 분)씩 세로로 쌓는다. 카드 배경으로 묶어 "다음 몇 대"가 한눈에 들어오게.
+          <View style={styles.sheetLegArrivalCard}>
+            {arr.arrival_times.slice(0, 2).map((t, ti, arrSlice) => (
+              <View key={ti} style={[styles.sheetLegArrivalCardRow, ti === arrSlice.length - 1 && styles.sheetLegArrivalCardRowLast]}>
+                <Text style={styles.sheetLegArrivalClock}>{formatBoardingClock24(t)}</Text>
+                <Text style={styles.sheetLegArrivalMinutes}>{formatMinutesUntil(t)}</Text>
+              </View>
+            ))}
+          </View>
+        ) : arrivalLoading ? (
+          // 최초 응답이 오기 전엔 legArrivals가 빈 배열이라 arr가 전부 undefined다 —
+          // 이 구분 없이는 응답 대기 중에도 아래 문구들이 잘못 한 번 깜빡인다.
+          <ActivityIndicator size="small" color="#C7C7CC" />
+        ) : arr?.source === 'ENDED' ? (
+          // 소스가 명시적으로 확정한 "오늘 운행 종료"(서울 headerCd=8, GBIS flag=="STOP")만 이 문구를 쓴다(2026-10-28).
+          <Text style={styles.sheetLegEmpty}>운행 종료</Text>
+        ) : arr?.source === 'WAITING' ? (
+          // 소스 호출은 성공했지만 도착 예정 시각이 아직 계산 안 됨(서울 "출발대기",
+          // GBIS RUN/PASS/WAIT+predictTimeSec 없음) — 운행 종료가 아니라 아직 추적이 안 됐을 뿐이다.
+          <Text style={styles.sheetLegEmpty}>출발대기</Text>
+        ) : (
+          // leg 자체가 null — 조회 자체가 실패한 경우(노선/정류장 매칭 불가, 소스 API
+          // 장애 등). "운행 종료"로 단정하지 않는다 — 실제로 운행 중인데 우리 쪽 조회
+          // 문제로 null이 온 사례가 있었다(2026-10-28, 서울 버스 순환 노선 ord 캐시 버그).
+          <Text style={styles.sheetLegEmpty}>실시간 정보 없음</Text>
+        )}
+        {/* 네이버지도 참고 — "N개 정류장/역 이동 · M분". stops가 승차/하차 2개뿐이어도(바로
+            다음 정류장/역으로 직행) 라벨 자체는 보여준다(예: "1개 역 이동") — stops가
+            있다는 것 자체가 정차역 데이터가 있다는 뜻이고, 2개뿐인 건 "중간 정차역이 0개"라는
+            유효한 정보다. 펼치기(화살표)는 실제로 보여줄 중간역이 있을 때만(length > 2) 단다. */}
+        {edge.leg.stops && edge.leg.stops.length >= 2 && (
+          edge.leg.stops.length > 2 ? (
+            <TouchableOpacity
+              style={styles.stopsToggleRow}
+              onPress={() => toggleStopsExpanded(edge.legIndex)}
+              hitSlop={6}
+            >
+              <Text style={styles.stopsToggleText}>
+                {edge.leg.stops.length - 1}개 {edge.leg.mode === 'BUS' ? '정류장' : '역'} 이동 · {edge.durationMin}분
+              </Text>
+              <Feather name={expandedLegs.has(edge.legIndex) ? 'chevron-up' : 'chevron-down'} size={14} color="#8E8E93" />
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.stopsToggleRow}>
+              <Text style={styles.stopsToggleText}>
+                {edge.leg.stops.length - 1}개 {edge.leg.mode === 'BUS' ? '정류장' : '역'} 이동 · {edge.durationMin}분
+              </Text>
+            </View>
+          )
+        )}
+      </>
+    );
+  };
+
   // 네이버지도 참고 — 3단계 스냅포인트. 0(머리만, 텍스트/FAB 없음) → 1(50%, 텍스트+FAB) →
   // 2(80%, 텍스트+FAB). 끝까지 내리면(enablePanDownToClose) index가 -1이 되어 시트 자체가
   // 사라진다 — 콘텐츠/FAB 렌더링 조건(sheetIndex > 0 / sheetIndex !== -1)에 그대로 반영한다.
@@ -1403,6 +1602,17 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
   // 기본 진입 높이는 1(50%) — 0(머리만)으로 열면 유저가 매번 직접 끌어올려야 해서 불편하다는 피드백.
   const [sheetIndex, setSheetIndex] = useState(1);
   const sheetSnapPoints = useMemo(() => ['6%', '50%', '90%'], []);
+
+  // 네이버지도 참고 — "N개 정류장/역 이동" 펼치기 토글 상태. legIndex 단위(ride_lane_legs와
+  // 동일 인덱스)로 관리한다.
+  const [expandedLegs, setExpandedLegs] = useState<Set<number>>(new Set());
+  const toggleStopsExpanded = (legIndex: number) => {
+    setExpandedLegs((prev) => {
+      const next = new Set(prev);
+      if (next.has(legIndex)) next.delete(legIndex); else next.add(legIndex);
+      return next;
+    });
+  };
 
   return (
     <Modal visible animationType="slide" onRequestClose={onBack} statusBarTranslucent>
@@ -1485,54 +1695,79 @@ function SingleRouteMapModal({ candidate, destination, onBack }: { candidate: Ro
               {/* 1단계(머리만)에서는 네이버지도처럼 텍스트가 아예 없다 — sheetIndex > 0일 때만 렌더. */}
               {sheetIndex > 0 && (
                 <BottomSheetScrollView contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator={false}>
-                  {legsForArrival.map((leg, i) => {
-                    const arr = legArrivals[i];
-                    return (
-                      <View key={i} style={styles.sheetLegRow}>
-                        <View style={styles.sheetLegHeader}>
-                          <Text style={styles.sheetLegStation}>{leg.line_name} {leg.start_name} 승차</Text>
-                          {arr && arr.arrival_times.length > 0 && (
-                            <View style={[styles.sourceBadge, arr.source === 'REALTIME' ? styles.sourceBadgeLive : styles.sourceBadgeStatic]}>
-                              <Text style={styles.sourceBadgeText}>{arr.source === 'REALTIME' ? '실시간' : '시간표'}</Text>
-                            </View>
-                          )}
-                        </View>
-                        {arr && arr.arrival_times.length > 0 ? (
-                          // 네이버지도 참고 — 가로 가운뎃점 나열 대신 역마다 한 줄(절대 시각 + 상대
-                          // 분)씩 세로로 쌓는다. 카드 배경으로 묶어 "다음 몇 대"가 한눈에 들어오게.
-                          <View style={styles.sheetLegArrivalCard}>
-                            {arr.arrival_times.slice(0, 2).map((t, ti, arrSlice) => (
-                              <View
-                                key={ti}
-                                style={[styles.sheetLegArrivalCardRow, ti === arrSlice.length - 1 && styles.sheetLegArrivalCardRowLast]}
-                              >
-                                <Text style={styles.sheetLegArrivalClock}>{formatBoardingClock24(t)}</Text>
-                                <Text style={styles.sheetLegArrivalMinutes}>{formatMinutesUntil(t)}</Text>
-                              </View>
-                            ))}
+                  {/* 목록 화면 카드 상단부 그대로 재현 — 어느 경로를 보고 있는지 스크롤 중에도 기억하기 쉽게 */}
+                  <View style={styles.card}>
+                    <View style={styles.cardTop}>
+                      <View style={styles.cardTopLeft}>
+                        <Text style={styles.durationText}>{formatDurationMin(candidate.duration_sec)}</Text>
+                        <Text style={styles.separator}>|</Text>
+                        <Text style={styles.arrivalText}>{formatArrivalClock(candidate.arrival_time)}</Text>
+                      </View>
+                      <View style={styles.badgeRow}>
+                        {priorityLabels.map((label) => (
+                          <View key={label} style={styles.reasonBadge}>
+                            <Text style={styles.reasonBadgeText}>{label}</Text>
                           </View>
-                        ) : arrivalLoading ? (
-                          // 최초 응답이 오기 전엔 legArrivals가 빈 배열이라 arr가 전부 undefined다 —
-                          // 이 구분 없이는 응답 대기 중에도 아래 문구들이 잘못 한 번 깜빡인다.
-                          <ActivityIndicator size="small" color="#C7C7CC" />
-                        ) : arr?.source === 'ENDED' ? (
-                          // 소스가 명시적으로 확정한 "오늘 운행 종료"(서울 headerCd=8,
-                          // GBIS flag=="STOP")만 이 문구를 쓴다(2026-10-28).
-                          <Text style={styles.sheetLegEmpty}>운행 종료</Text>
-                        ) : arr?.source === 'WAITING' ? (
-                          // 소스 호출은 성공했지만 도착 예정 시각이 아직 계산 안 됨(서울
-                          // "출발대기", GBIS RUN/PASS/WAIT+predictTimeSec 없음) — 운행 종료가
-                          // 아니라 아직 추적이 안 됐을 뿐이다.
-                          <Text style={styles.sheetLegEmpty}>출발대기</Text>
-                        ) : (
-                          // leg 자체가 null — 조회 자체가 실패한 경우(노선/정류장 매칭 불가,
-                          // 소스 API 장애 등). "운행 종료"로 단정하지 않는다 — 실제로 운행
-                          // 중인데 우리 쪽 조회 문제로 null이 온 사례가 있었다(2026-10-28,
-                          // 서울 버스 순환 노선 ord 캐시 버그).
-                          <Text style={styles.sheetLegEmpty}>실시간 정보 없음</Text>
-                        )}
+                        ))}
+                      </View>
+                    </View>
+                    <View style={styles.prepRow}>
+                      <Text style={styles.prepText}>준비 시작 {formatColonClock(candidate.departure_alarm_time)}</Text>
+                      {candidate.departure_deadline && (
+                        <>
+                          <Feather name="arrow-right" size={10} color="#C7C7CC" />
+                          <Text style={[styles.prepText, styles.deadlineText]}>출발 마감 {formatColonClock(candidate.departure_deadline)}</Text>
+                        </>
+                      )}
+                    </View>
+                    <SegmentBar segments={candidate.segments ?? []} />
+                  </View>
+
+                  {timelineRows.flatMap((row, i) => {
+                    // 마지막 행(도착)만 아래로 이어질 선이 없다 — 카드 밖으로 선이 삐져나가지 않게 투명 처리.
+                    const isLast = i === timelineRows.length - 1;
+                    const line = timelineLineStyle(timelineEdgeStyle(row.edge), isLast);
+                    const icon = timelineNodeIcon(row.node, row.edge);
+                    const edgeContent = renderTimelineEdgeContent(row.edge);
+                    const mainRow = (
+                      <View key={i} style={styles.timelineRow}>
+                        <View style={styles.timelineNodeCol}>
+                          <View style={[styles.timelineIconCircle, { backgroundColor: icon.color }]}>
+                            <MaterialIcons name={icon.name} size={12} color="#FFFFFF" />
+                          </View>
+                          <View style={line} />
+                        </View>
+                        <View style={styles.timelineContent}>
+                          <Text style={styles.timelineNodeLabel}>{timelineNodeLabel(row.node)}</Text>
+                          {edgeContent && <View style={styles.timelineEdgeContent}>{edgeContent}</View>}
+                        </View>
                       </View>
                     );
+                    // 펼쳐진 ride edge면 board 행 바로 아래에 중간 정류장/역을 점으로 나열한다
+                    // (네이버지도 참고) — 승차/하차역은 이미 각자 행으로 표시 중이라 양끝 제외.
+                    // 선은 ride edge와 동일한 색으로 끊김없이 이어서 alight 행 아이콘까지 연결한다.
+                    if (row.edge?.kind === 'ride' && expandedLegs.has(row.edge.legIndex) && row.edge.leg.stops) {
+                      const rideStyle = timelineEdgeStyle(row.edge);
+                      const stopRows = row.edge.leg.stops.slice(1, -1).map((stop, si) => (
+                        <View key={`${i}-stop-${si}`} style={styles.timelineRow}>
+                          <View style={styles.timelineNodeCol}>
+                            {/* 선을 이 행의 전체 높이(0~bottom)에 걸쳐 절대좌표로 한 번에 그려서,
+                                점의 위치와 무관하게 항상 이어지게 한다 — 점을 텍스트 중앙에 맞추려고
+                                박스 안에서 가운데 정렬하면(점 앞뒤로 생기는 여백) 그 여백만큼 선이
+                                끊겨 보이던 문제를 없앤다(네이버지도 참고, 점이 선 안에 파묻힌 모양). */}
+                            <View style={[timelineLineStyle(rideStyle, false), styles.intermediateLineFull]} />
+                            <View style={styles.intermediateStopDotRow}>
+                              <View style={styles.intermediateStopDot} />
+                            </View>
+                          </View>
+                          <View style={styles.intermediateStopContent}>
+                            <Text style={styles.intermediateStopText}>{stop.name}</Text>
+                          </View>
+                        </View>
+                      ));
+                      return [mainRow, ...stopRows];
+                    }
+                    return [mainRow];
                   })}
                 </BottomSheetScrollView>
               )}
@@ -1700,10 +1935,43 @@ const styles = StyleSheet.create({
   // 실시간 도착정보 바텀시트(SingleRouteMapModal, 네이버지도 참고) — 전용 스타일.
   sheetIndicator: { backgroundColor: '#C7C7CC', width: 36 },
   sheetBackground: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 20, borderTopRightRadius: 20 },
-  sheetContent: { paddingHorizontal: 20, paddingBottom: 24, gap: 14 },
-  sheetLegRow: { gap: 8 },
-  sheetLegHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sheetLegStation: { fontSize: 14, fontWeight: '700', color: '#1A1A1A' },
+  sheetContent: { paddingHorizontal: 20, paddingBottom: 24 },
+  // 세로 타임라인(네이버지도 참고) — 행마다 [아이콘+연결선 노드][내용]을 가로로 배치.
+  // 아이콘은 항상 행의 맨 위(라벨 줄과 같은 높이)에 고정하고, 선은 아이콘 아래부터
+  // 다음 행 아이콘 자리까지(이 행의 내용+여백 전체) 한 번에 그린다 — 이렇게 하면
+  // 구간 하나를 정확히 한 선(한 행)이 전담해서, 경계가 두 선의 이음매로 어긋날 일이 없다.
+  timelineRow: { flexDirection: 'row' },
+  timelineNodeCol: { width: 24, alignItems: 'center' },
+  timelineLine: { width: 2, flexGrow: 1 },
+  // 도보 구간 = 회색 점선(테두리 트릭 — backgroundColor로는 점선을 못 그림), 승차 구간 = 노선색 실선.
+  timelineLineWalk: { width: 0, borderLeftWidth: 2, borderStyle: 'dotted', borderLeftColor: '#C7C7CC' },
+  timelineLineHidden: { opacity: 0 }, // 마지막 행(도착)은 아래로 이어질 선이 없음
+  timelineIconCircle: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  timelineContent: { flex: 1, paddingLeft: 10, marginBottom: 18 },
+  // 노드 라벨(출발/승차/하차/도착) — lineHeight를 아이콘 높이(22)와 맞춰 아이콘과 같은
+  // 줄에 있는 것처럼 보이게 한다. 그 아래 edge 내용(도보 N분/도착정보 카드)은 별도 여백으로 분리.
+  timelineNodeLabel: { fontSize: 14, lineHeight: 22, fontWeight: '700', color: '#1A1A1A' },
+  timelineEdgeContent: { marginTop: 6, gap: 4 },
+  sheetWalkText: { fontSize: 12, color: '#8E8E93', fontWeight: '600' },
+  // "N개 정류장/역 이동" 토글(네이버지도 참고) — 실시간 도착정보 카드 바로 아래, 승차
+  // edge 콘텐츠의 마지막 줄.
+  stopsToggleRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  stopsToggleText: { fontSize: 12, color: '#8E8E93', fontWeight: '600' },
+  // 펼쳤을 때 나열되는 중간 정류장/역 한 줄. 큰 아이콘(22) 대신 작은 점을 쓰므로 콘텐츠도
+  // 더 좁은 여백으로 촘촘하게 쌓는다. 점과 이름 텍스트가 같은 높이(18)를 공유해야
+  // 수평이 맞는다 — timelineNodeLabel이 아이콘(22) 높이에 lineHeight를 맞추는 것과 동일한
+  // 원리(그 기법 없이 점만 top-align, 텍스트만 자체 줄높이로 두면 서로 어긋난다). 흰 테두리
+  // 없이 점 색만으로 선 위에 바로 얹고(테두리가 있으면 그 폭만큼 선이 끊겨 보임),
+  // paddingBottom을 짧게 둬서 점 사이 선이 듬성듬성해 보이지 않게 촘촘히 쌓는다(네이버지도 참고).
+  // 행의 전체 세로 범위(0~bottom)를 절대좌표로 덮는 선 — 점의 위치나 패딩과 무관하게 항상
+  // 꽉 차있어서, 점을 올려둬도(아래 intermediateStopDotRow) 선이 끊기지 않는다.
+  intermediateLineFull: { position: 'absolute', top: 0, bottom: 0, alignSelf: 'center' },
+  intermediateStopDotRow: { height: 18, alignItems: 'center', justifyContent: 'center' },
+  intermediateStopDot: { width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#48484A' },
+  intermediateStopContent: { flex: 1, paddingLeft: 10, paddingBottom: 16 },
+  intermediateStopText: { fontSize: 13, lineHeight: 18, color: '#3A3A3C', fontWeight: '500' },
+  // 출구 번호 강조(네이버지도 참고) — 나머지 회색 텍스트 사이에서 바로 눈에 띄게 포인트 컬러+굵게.
+  exitNoText: { color: '#FF9500', fontWeight: '800' },
   // 역마다 다음 열차들을 세로로 쌓는 카드 — 한 줄에 절대 시각(좌)과 상대 분(우)을 나눠 배치.
   sheetLegArrivalCard: { backgroundColor: '#F7F7F9', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 4 },
   sheetLegArrivalCardRow: {

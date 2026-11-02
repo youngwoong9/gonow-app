@@ -27,6 +27,8 @@ export type ParticipantLocationResponse = {
     // journeys.ts의 LocationResponse.data와 동일한 의미, RouteCandidatesView 참고.
     candidates?: RouteCandidate[];
     no_candidates_reason?: string | null;
+    // 재계산이 일어난 GPS 좌표를 역지오코딩한 출발지 동 이름 — freeze와 무관하게 항상 채워진다.
+    origin_name?: string | null;
   };
 };
 
@@ -84,6 +86,11 @@ export type AppointmentDetail = {
   dest_lng: number;
   invite_code: string;
   participants: AppointmentParticipant[];
+  // 요청자(me) 전용 캐시 — 참가자 로스터(participants)와 달리 다른 참가자에게는 안 보인다.
+  // 서버 캐시(RouteCandidateStore)에서 복원, 없으면(ARRIVED 이후 등) 전부 null.
+  my_candidates?: RouteCandidate[];
+  my_no_candidates_reason?: string | null;
+  my_origin_name?: string | null;
 };
 
 export type GetAppointmentResponse = {

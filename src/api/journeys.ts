@@ -49,6 +49,8 @@ export type RouteSegment = {
   type: 'WALK' | 'SUBWAY' | 'BUS' | 'TRANSFER_WALK' | 'DRIVING';
   line_name: string | null;
   duration_min: number;
+  // 도보/환승도보 전용(maasRP 기반) — 시간표 기반 지하철 단독 후보는 거리 소스가 없어 null.
+  distance_meter?: number | null;
   // 승차/환승/하차 이름 요약 — SUBWAY/BUS 구간에서만 채워짐.
   start_name?: string | null;
   end_name?: string | null;
@@ -115,10 +117,10 @@ export type RouteCandidate = {
   coord_segments?: { kind: 'WALK' | 'RIDE'; count: number }[] | null;
   // "동선 보기" 탭 시 온디맨드 좌표 조회 API에 그대로 되돌려줘야 하는 구간 설명자
   // (SUBWAY/BUS 공통). 비어있으면(또는 null) 더 가져올 승차 구간 곡선이 없다는 뜻.
-  // line_name/start_name/end_name/start_local_station_id/stops(BUS 전용 — 백엔드
-  // ODsay loadLane 폴백용 전체 정차역 목록) 등 백엔드가 채워주는 필드는 프론트가 내용을
-  // 몰라도 그대로 되돌려 보내기만 하면 된다(opaque 값, 타입에 일부러 다 안 적는다) —
-  // mode/bus_type만 색칠에 직접 쓴다. 응답 legs는 이 배열과 길이·순서가 항상 같다
+  // line_name/start_name/end_name/start_local_station_id 등 백엔드가 채워주는 필드는
+  // 프론트가 내용을 몰라도 그대로 되돌려 보내기만 하면 된다(opaque 값, 타입에 일부러 다
+  // 안 적는다) — mode/bus_type만 색칠에 직접 쓴다. stops는 아래 별도 선언(화면에 직접
+  // 표시하는 용도로 쓰기 시작해서 opaque가 아님). 응답 legs는 이 배열과 길이·순서가 항상 같다
   // (실패한 leg는 null) — 색은 응답이 아니라 같은 인덱스의 요청 쪽 mode/bus_type으로
   // 결정해야 한다.
   // way_code는 SUBWAY leg 전용(BUS는 null) — 실시간 도착정보 조회(/api/arrival/realtime)의
@@ -128,6 +130,10 @@ export type RouteCandidate = {
     line_name: string; start_name: string; end_name: string;
     mode?: 'SUBWAY' | 'BUS'; bus_type?: number | null;
     way_code?: number | null;
+    // 승차~하차 전체 정차역(노선 진행 순서, 양끝 포함) 이름 목록 — 타임라인 "N개
+    // 정류장/역 이동" 펼치기 UI용(SUBWAY/BUS 공통). lat/lng/local_station_id는 여전히
+    // opaque로 둔다(지도 폴백용, 화면 표시엔 안 씀).
+    stops?: { name: string }[] | null;
   }[] | null;
   // 물리적 경로 고유 식별자 — 수동 선택(pin)한 카드 판별용. optional인 이유는 위와 동일.
   route_id?: string;
@@ -155,6 +161,9 @@ export type LocationResponse = {
     // candidates가 비어있는 이유 — "WALK_ONLY"(도보 확정) / "ALL_ROUTES_LATE"(경로는
     // 있지만 전부 지각) / "NO_ROUTE_EXISTS"(경로 자체가 없음) / null(아직 계산 전)
     no_candidates_reason?: string | null;
+    // 재계산이 일어난 GPS 좌표를 역지오코딩한 출발지 동 이름 — 재계산이 없는 폴링에서도
+    // 서버 캐시 기준으로 항상 채워져서 온다(없으면 null).
+    origin_name?: string | null;
   };
 };
 
@@ -171,6 +180,11 @@ export type JourneyDetail = {
   transport_type: TransportType;
   repeat_days: number;
   is_active: boolean;
+  // 서버 캐시(RouteCandidateStore)에서 복원한 값 — 로그아웃/재설치로 로컬 캐시(routeCandidatesStore)가
+  // 비어있을 때 복원 플로우가 이 상세조회로 다시 채운다. 캐시가 없으면(ARRIVED 이후 등) 전부 null.
+  candidates?: RouteCandidate[];
+  no_candidates_reason?: string | null;
+  origin_name?: string | null;
 };
 
 export type JourneyDetailResponse = {
