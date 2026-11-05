@@ -8,6 +8,9 @@ export type LegArrival = {
   station_name: string;
   line_name: string;
   arrival_times: string[];
+  // arrival_times와 동일 길이/순서(지하철 전용, 2026-11-03) — 각 열차의 실제 행선지,
+  // 모르면 그 자리는 null. 버스는 이 개념이 없어 항상 빈 배열.
+  arrival_destinations: (string | null)[];
   // REALTIME/STATIC(지하철)은 arrival_times에 실제 시각이 있음. WAITING/ENDED(버스
   // 전용, 2026-10-28)는 arrival_times가 항상 빈 배열 — WAITING="출발대기"(소스 호출은
   // 성공했지만 도착 예정 시각이 아직 계산 안 됨, 운행 종료 아님), ENDED="오늘 운행

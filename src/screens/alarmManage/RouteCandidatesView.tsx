@@ -316,9 +316,12 @@ function RouteSummary({
     if (rideSegments[i].type === 'SUBWAY') { lastSubwayIdx = i; break; }
   }
   // "OO행 | OO역 방면" — 승차 구간(SUBWAY)에만 있는 값이라 BUS가 첫 구간이면 표시 안 됨.
-  const directionLabel = first.bound_for
-    ? `${first.bound_for}행${first.next_stop_name ? ` | ${first.next_stop_name} 방면` : ''}`
-    : null;
+  // MIXED 후보는 bound_for(동적 행선지) 없이 next_stop_name(다음역 방면)만 있을 수 있어
+  // 있는 것만 조합한다(subway_schedule.py 전용 SUBWAY 후보는 보통 둘 다 채워짐).
+  const directionLabel = [
+    first.bound_for ? `${first.bound_for}행` : null,
+    first.next_stop_name ? `${first.next_stop_name} 방면` : null,
+  ].filter(Boolean).join(' | ') || null;
 
   return (
     <View style={styles.routeSummary}>
@@ -1508,6 +1511,21 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
     }
   };
 
+  // "OO역 방면" — 승차 노드에만(SUBWAY만). RouteSummary의 directionLabel과 달리 "~행"은
+  // 안 보여준다 — 실시간 도착 카드가 바로 아래 이어지는 타임라인 상세 화면이라, 같은
+  // 정보를 두 번 보여주는 대신 "~행"은 실시간 카드 쪽에만 맡긴다.
+  const timelineDirectionLabel = (node: TimelineNode): string | null =>
+    node.kind === 'board' && node.leg.mode === 'SUBWAY' && node.leg.next_stop_name
+      ? `${node.leg.next_stop_name} 방면`
+      : null;
+
+  // "빠른환승: N-M" — 승차 노드에만(SUBWAY만). 환승 관련 구간에만 실제로 채워지고
+  // 최종 하차 구간은 항상 없음(네이버지도 참고, "빠른하차"는 ODsay가 못 줘서 제외).
+  const timelineFastTransferLabel = (node: TimelineNode): string | null =>
+    node.kind === 'board' && node.leg.mode === 'SUBWAY' && node.leg.fast_transfer
+      ? `빠른환승: ${node.leg.fast_transfer}`
+      : null;
+
   // edge(= 다음 노드까지 이어지는 구간) 내용 — 도보는 소요시간 한 줄, 승차는 기존
   // 실시간 도착정보 카드를 그대로 재사용한다.
   const renderTimelineEdgeContent = (edge: TimelineEdge | null) => {
@@ -1543,12 +1561,18 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
           // 네이버지도 참고 — 가로 가운뎃점 나열 대신 역마다 한 줄(절대 시각 + 상대
           // 분)씩 세로로 쌓는다. 카드 배경으로 묶어 "다음 몇 대"가 한눈에 들어오게.
           <View style={styles.sheetLegArrivalCard}>
-            {arr.arrival_times.slice(0, 2).map((t, ti, arrSlice) => (
-              <View key={ti} style={[styles.sheetLegArrivalCardRow, ti === arrSlice.length - 1 && styles.sheetLegArrivalCardRowLast]}>
-                <Text style={styles.sheetLegArrivalClock}>{formatBoardingClock24(t)}</Text>
-                <Text style={styles.sheetLegArrivalMinutes}>{formatMinutesUntil(t)}</Text>
-              </View>
-            ))}
+            {arr.arrival_times.slice(0, 2).map((t, ti, arrSlice) => {
+              const dest = arr.arrival_destinations[ti];
+              return (
+                <View key={ti} style={[styles.sheetLegArrivalCardRow, ti === arrSlice.length - 1 && styles.sheetLegArrivalCardRowLast]}>
+                  <Text style={styles.sheetLegArrivalClock}>{formatBoardingClock24(t)}</Text>
+                  <Text>
+                    <Text style={styles.sheetLegArrivalMinutes}>{formatMinutesUntil(t)}</Text>
+                    {dest && <Text style={styles.sheetLegArrivalDestination}> {dest}행</Text>}
+                  </Text>
+                </View>
+              );
+            })}
           </View>
         ) : arrivalLoading ? (
           // 최초 응답이 오기 전엔 legArrivals가 빈 배열이라 arr가 전부 undefined다 —
@@ -1729,6 +1753,8 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
                     const line = timelineLineStyle(timelineEdgeStyle(row.edge), isLast);
                     const icon = timelineNodeIcon(row.node, row.edge);
                     const edgeContent = renderTimelineEdgeContent(row.edge);
+                    const directionLabel = timelineDirectionLabel(row.node);
+                    const fastTransferLabel = timelineFastTransferLabel(row.node);
                     const mainRow = (
                       <View key={i} style={styles.timelineRow}>
                         <View style={styles.timelineNodeCol}>
@@ -1739,6 +1765,8 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
                         </View>
                         <View style={styles.timelineContent}>
                           <Text style={styles.timelineNodeLabel}>{timelineNodeLabel(row.node)}</Text>
+                          {directionLabel && <Text style={styles.timelineDirectionLabel}>{directionLabel}</Text>}
+                          {fastTransferLabel && <Text style={styles.timelineDirectionLabel}>{fastTransferLabel}</Text>}
                           {edgeContent && <View style={styles.timelineEdgeContent}>{edgeContent}</View>}
                         </View>
                       </View>
@@ -1951,6 +1979,7 @@ const styles = StyleSheet.create({
   // 노드 라벨(출발/승차/하차/도착) — lineHeight를 아이콘 높이(22)와 맞춰 아이콘과 같은
   // 줄에 있는 것처럼 보이게 한다. 그 아래 edge 내용(도보 N분/도착정보 카드)은 별도 여백으로 분리.
   timelineNodeLabel: { fontSize: 14, lineHeight: 22, fontWeight: '700', color: '#1A1A1A' },
+  timelineDirectionLabel: { fontSize: 12, color: '#8E8E93', marginTop: 2 },
   timelineEdgeContent: { marginTop: 6, gap: 4 },
   sheetWalkText: { fontSize: 12, color: '#8E8E93', fontWeight: '600' },
   // "N개 정류장/역 이동" 토글(네이버지도 참고) — 실시간 도착정보 카드 바로 아래, 승차
@@ -1981,6 +2010,7 @@ const styles = StyleSheet.create({
   sheetLegArrivalCardRowLast: { borderBottomWidth: 0 },
   sheetLegArrivalClock: { fontSize: 15, fontWeight: '700', color: '#1A1A1A' },
   sheetLegArrivalMinutes: { fontSize: 14, fontWeight: '700', color: '#FF3B30' },
+  sheetLegArrivalDestination: { fontSize: 13, fontWeight: '500', color: '#3A3A3C' },
   sheetLegEmpty: { fontSize: 12, color: '#C7C7CC' },
   arrivalFabCountdownOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
   arrivalFabCountdownText: { fontSize: 11, fontWeight: '700', color: '#5E5CE6', textAlign: 'center' },

@@ -134,6 +134,13 @@ export type RouteCandidate = {
     // 정류장/역 이동" 펼치기 UI용(SUBWAY/BUS 공통). lat/lng/local_station_id는 여전히
     // opaque로 둔다(지도 폴백용, 화면 표시엔 안 씀).
     stops?: { name: string }[] | null;
+    // 타임라인 "OO행 | OO역 방면" 표시용(SUBWAY 전용, BUS는 null). bound_for는 그
+    // 열차의 실제 행선지, next_stop_name은 바로 다음역 — RouteSegment와 동일 개념.
+    bound_for?: string | null;
+    next_stop_name?: string | null;
+    // 빠른환승 "차량-문" 표시용(SUBWAY 전용, BUS는 null) — 환승 관련 구간에만 채워지고
+    // 최종 하차 구간은 항상 null.
+    fast_transfer?: string | null;
   }[] | null;
   // 물리적 경로 고유 식별자 — 수동 선택(pin)한 카드 판별용. optional인 이유는 위와 동일.
   route_id?: string;
