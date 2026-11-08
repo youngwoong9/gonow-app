@@ -43,8 +43,10 @@ export type JourneyResponse = {
 };
 
 // 구간별 진행 막대바 렌더링용 — 도보→역까지가 첫 구간,
-// 목적지까지 도보가 마지막 구간으로 이미 포함된 전체 여정 순서. line_name은 type이
-// SUBWAY/BUS일 때만 채워짐(BUS면 버스 번호).
+// 목적지까지 도보가 마지막 구간으로 이미 포함된 전체 여정 순서. line_name은 BUS
+// 구간에서만 채워짐(버스 번호, 그 자체가 식별자). SUBWAY는 대신 lane_id가 채워진다
+// (2026-11-08 — 서버가 더 이상 노선명을 계산하지 않고, "이름/색상" 전부 lane_id
+// 기반으로 프론트가 직접 매핑한다. subwayLineColors.ts 참고).
 export type RouteSegment = {
   type: 'WALK' | 'SUBWAY' | 'BUS' | 'TRANSFER_WALK' | 'DRIVING';
   line_name: string | null;
@@ -54,17 +56,30 @@ export type RouteSegment = {
   // 승차/환승/하차 이름 요약 — SUBWAY/BUS 구간에서만 채워짐.
   start_name?: string | null;
   end_name?: string | null;
-  // ODsay lane.type(버스 세부 종류 코드) — BUS 구간에서만 채워짐. 노선색이 없는 버스는 이
-  // 값으로 유형별(간선/지선/마을 등) 색을 매긴다.
+  // ODsay lane.type(버스 세부 종류 코드) — BUS 구간에서만 채워짐. 유형 라벨(간선/지선 등)
+  // 표시에만 쓰고, 색은 아래 bus_lane_color를 쓴다.
   bus_type?: number | null;
-  // 대안 노선이 2개 이상 합쳐진 BUS 세그먼트에서만 채워짐 — 막대바는 대표색
-  // 하나로 통일하되(segmentColor), 목록 텍스트에서는 노선별로 원래 유형색+배차간격을 보여줄 때 씀.
-  alt_lines?: { name: string; bus_type: number | null; interval_min: number | null }[] | null;
+  // ODsay maasRP lane.busLaneColor(BUS 구간에서만 채워짐, 2026-11-08) — 노선 뱃지 색을
+  // 서버가 그대로 흘려보내는 값. 지자체별 자체 매핑표는 유지보수 실익이 없다고 판단해
+  // 안 쓴다(subwayLineColors.ts BUS_SEGMENT_COLOR 주석 참고) — 값이 없으면
+  // BUS_SEGMENT_COLOR로 폴백.
+  bus_lane_color?: string | null;
+  // 대안 노선이 2개 이상 합쳐진 BUS 세그먼트에서만 채워짐 — 목록 텍스트에서 노선별로
+  // 원래 색+배차간격을 따로 보여줄 때 씀(막대바는 BUS 공통 고정색이라 안 씀).
+  alt_lines?: { name: string; bus_type: number | null; bus_lane_color: string | null; interval_min: number | null }[] | null;
+  // alt_lines가 채워진 경우에만 값 있음(2026-11-08) — 카드에 보여주는 상위 2개 외에
+  // 실제로 몇 대가 더 있는지. "외 N대" 표시용(네이버지도 참고) — 서버가 상위 2개를 어떤
+  // 기준(배차간격→유형우선순위)으로 고를지 이미 정렬 로직을 갖고 있어서, 프론트가 같은
+  // 판단을 다시 구현해 둘이 어긋날 위험 없이 서버 값을 그대로 쓴다.
+  alt_lines_extra_count?: number | null;
   // 배차간격(분, BUS 구간에서만) — 대표 노선의 값, 첫 승차 구간 UI 표시에 사용.
   interval_min?: number | null;
   // "OO행 | OO역 방면" 표기용(SUBWAY만) — bound_for는 종착지, next_stop_name은 다음 정차역.
   bound_for?: string | null;
   next_stop_name?: string | null;
+  // ODsay 공식 "지하철 노선 타입" 코드(SUBWAY 구간에서만 채워짐, 2026-11-08) — 이름/색상
+  // 매핑의 유일한 키. subwayLineColors.ts의 LANE_ID_TO_* 테이블 참고.
+  lane_id?: number | null;
 };
 
 // 후보 알림 카드 하나 — SUBWAY/BUS 모드 성공 시에만 옴,
@@ -117,23 +132,30 @@ export type RouteCandidate = {
   coord_segments?: { kind: 'WALK' | 'RIDE'; count: number }[] | null;
   // "동선 보기" 탭 시 온디맨드 좌표 조회 API에 그대로 되돌려줘야 하는 구간 설명자
   // (SUBWAY/BUS 공통). 비어있으면(또는 null) 더 가져올 승차 구간 곡선이 없다는 뜻.
-  // line_name/start_name/end_name/start_local_station_id 등 백엔드가 채워주는 필드는
-  // 프론트가 내용을 몰라도 그대로 되돌려 보내기만 하면 된다(opaque 값, 타입에 일부러 다
-  // 안 적는다) — mode/bus_type만 색칠에 직접 쓴다. stops는 아래 별도 선언(화면에 직접
-  // 표시하는 용도로 쓰기 시작해서 opaque가 아님). 응답 legs는 이 배열과 길이·순서가 항상 같다
-  // (실패한 leg는 null) — 색은 응답이 아니라 같은 인덱스의 요청 쪽 mode/bus_type으로
-  // 결정해야 한다.
+  // start_name/end_name/start_local_station_id 등 백엔드가 채워주는 필드는 프론트가
+  // 내용을 몰라도 그대로 되돌려 보내기만 하면 된다(opaque 값, 타입에 일부러 다 안
+  // 적는다) — mode/lane_id만 색칠에 직접 쓴다(SUBWAY는 lane_id, BUS는 고정색). line_name은
+  // BUS만 값이 있고(버스 번호, 식별자) SUBWAY는 null — 서버가 더 이상 노선명을 계산하지
+  // 않는다. stops는 아래 별도 선언(화면에 직접 표시하는 용도로 쓰기 시작해서 opaque가
+  // 아님). 응답 legs는 이 배열과 길이·순서가 항상 같다(실패한 leg는 null) — 색은
+  // 응답이 아니라 같은 인덱스의 요청 쪽 mode/lane_id로 결정해야 한다.
+  // 실시간 도착정보 배지의 유형 라벨/색은 leg 대표값이 아니라 /api/arrival/realtime
+  // 응답의 행 단위 arrival_bus_types/arrival_bus_lane_colors를 쓴다(2026-11-08) — 대안
+  // 노선이 병합되면 행마다 유형이 다를 수 있어서 leg 대표값으로는 틀릴 수 있기 때문
+  // (arrival.ts 참고).
   // way_code는 SUBWAY leg 전용(BUS는 null) — 실시간 도착정보 조회(/api/arrival/realtime)의
   // 방향 판정용 opaque 값(1=상행/2=하행), 그대로 되돌려 보내기만 하면 된다(arrival.ts 참고).
   ride_lane_legs?: {
     lane_id: number; start_id: number; end_id: number;
-    line_name: string; start_name: string; end_name: string;
-    mode?: 'SUBWAY' | 'BUS'; bus_type?: number | null;
+    line_name: string | null; start_name: string; end_name: string;
+    mode?: 'SUBWAY' | 'BUS';
     way_code?: number | null;
     // 승차~하차 전체 정차역(노선 진행 순서, 양끝 포함) 이름 목록 — 타임라인 "N개
     // 정류장/역 이동" 펼치기 UI용(SUBWAY/BUS 공통). lat/lng/local_station_id는 여전히
-    // opaque로 둔다(지도 폴백용, 화면 표시엔 안 씀).
-    stops?: { name: string }[] | null;
+    // opaque로 둔다(지도 폴백용, 화면 표시엔 안 씀). ars_id(ARS 번호, BUS 전용 — SUBWAY는
+    // 항상 null, 2026-11-08)는 승차/하차 줄 아래 작게 보여주는 보조 정보라 opaque가
+    // 아니다 — stops[0]이 승차 지점, stops[stops.length-1]이 하차 지점.
+    stops?: { name: string; ars_id?: string | null }[] | null;
     // 타임라인 "OO행 | OO역 방면" 표시용(SUBWAY 전용, BUS는 null). bound_for는 그
     // 열차의 실제 행선지, next_stop_name은 바로 다음역 — RouteSegment와 동일 개념.
     bound_for?: string | null;
@@ -363,12 +385,12 @@ export function createJourneysApi() {
     // "동선 보기" 탭 시점에만 호출되는 온디맨드 승차 구간 좌표 조회 — 후보 카드의
     // ride_lane_legs를 그대로 되돌려 보내면 실제 선로/도로 곡선을 받는다. journeyId와
     // 무관한 순수 조회라 개인/막차/그룹 공통으로 쓴다. 응답 legs는 요청과 길이·순서가
-    // 항상 같다(실패한 leg는 null) — 색은 응답이 아니라 같은 인덱스의 요청 leg(mode/
-    // bus_type)로 결정해야 한다(SUBWAY=getSubwayLineColor, BUS=getBusTypeColor).
+    // 항상 같다(실패한 leg는 null) — 지도 선 색은 mode 무관 고정색(BUS_SEGMENT_COLOR)과
+    // getSubwayLineColor(lane_id)로 결정하고, 이 요청 타입 자체는 색 결정에 안 쓴다.
     getSubwayRouteShape: (legs: {
       lane_id: number; start_id: number; end_id: number;
-      line_name: string; start_name: string; end_name: string;
-      mode?: 'SUBWAY' | 'BUS'; bus_type?: number | null;
+      line_name: string | null; start_name: string; end_name: string;
+      mode?: 'SUBWAY' | 'BUS';
     }[]) =>
       request<{
         status: boolean; message: string;

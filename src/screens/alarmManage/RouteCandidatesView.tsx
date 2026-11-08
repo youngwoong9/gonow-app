@@ -5,7 +5,7 @@ import { createAppointmentsApi } from '@/src/api/appointments';
 import { type TransitPriorityType } from '@/src/api/members';
 import { alarmService } from '@/src/services/alarmService';
 import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate, subscribeSecondAlarmDelivered } from '@/src/services/alarmEvents';
-import { getSubwayLineColor, getBusTypeColor, getBusTypeLabel, formatSubwayLineName } from '@/src/utils/subwayLineColors';
+import { getSubwayLineColor, getSubwayLineName, getBusTypeLabel, BUS_SEGMENT_COLOR } from '@/src/utils/subwayLineColors';
 import { useRealtimeArrival } from '@/src/hooks/useRealtimeArrival';
 import type { ArrivalLeg } from '@/src/api/arrival';
 import { dlog } from '@/src/utils/deviceLogger';
@@ -119,7 +119,7 @@ function formatMinutesUntil(isoString: string): string {
   const diffSec = Math.round((new Date(isoString).getTime() - Date.now()) / 1000);
   if (diffSec < 60) return '곧 도착';
   const min = Math.floor(diffSec / 60);
-  return `${min}분 후`;
+  return `${min}분`;
 }
 
 function formatWon(amount: number): string {
@@ -139,12 +139,15 @@ const PRIORITY_LABELS: Record<string, string> = {
   MIN_TOLL: '무료우선',
 };
 
-// 구간 하나의 막대 색 — SUBWAY는 노선 공식색, BUS는 유형별 색(간선/지선/마을 등 —
-// 노선번호엔 공식색이 없어서 ODsay lane.type으로 매김), DRIVING은 고정 색(자가용은
-// 노선 개념이 없어 항상 구간 1개뿐이라 매핑표가 필요 없음), 도보 계열(WALK/TRANSFER_WALK)은 중립 회색.
+// 구간 하나의 막대 색 — SUBWAY는 노선 공식색(한 leg엔 노선이 하나뿐이라 식별자로서 정확함),
+// BUS는 고정 중립색(카카오맵 방식, 2026-11-07 — 한 leg에 유형이 다른 대안 노선이 여러 개
+// 섞일 수 있어서(alt_lines), 그 중 하나를 "대표 유형색"으로 뽑아 칠하면 실제로는 안 그런데
+// 이 구간이 그 유형 하나뿐인 것처럼 잘못된 인상을 줄 위험이 있다 — 정확한 유형별 색은 막대
+// 아래 노선 목록(BusLineRows/LineNameSpan)에서 노선마다 따로 보여준다). DRIVING은 고정 색
+// (자가용은 노선 개념이 없어 항상 구간 1개뿐이라 매핑표가 필요 없음), 도보 계열은 중립 회색.
 function segmentColor(seg: RouteSegment): string {
-  if (seg.type === 'SUBWAY') return getSubwayLineColor(seg.line_name);
-  if (seg.type === 'BUS') return getBusTypeColor(seg.bus_type);
+  if (seg.type === 'SUBWAY') return getSubwayLineColor(seg.lane_id);
+  if (seg.type === 'BUS') return BUS_SEGMENT_COLOR;
   if (seg.type === 'DRIVING') return '#30D158';
   return '#D1D1D6';
 }
@@ -231,57 +234,110 @@ function SegmentBar({ segments }: { segments: RouteSegment[] }) {
 // 프론트는 빈 텍스트로 어색하게 보이지 않도록 이 문구로 대체한다.
 const NO_LINE_NAME_LABEL = '노선 미상';
 
-// "5511(지선)"처럼 버스 번호 뒤에 유형 라벨을 병기 — 매핑 없는 유형(일반/좌석 등)은 번호만.
-function withBusTypeLabel(name: string, busType: number | null | undefined): string {
-  const label = getBusTypeLabel(busType);
-  return label ? `${name}(${label})` : name;
+// 왼쪽 로고 아이콘(2026-11-08, 카카오맵 방식 색상 통일에 맞춰 "색깔 점" 대신 교체) —
+// SUBWAY/BUS 아이콘 하나로, 배경색은 segmentColor()와 동일(SUBWAY=노선색, BUS=고정색).
+function RouteNodeIcon({ segment }: { segment: RouteSegment }) {
+  const name = segment.type === 'BUS' ? 'directions-bus' : 'directions-subway';
+  return (
+    <View style={[styles.routeSummaryIconCircle, { backgroundColor: segmentColor(segment) }]}>
+      <MaterialIcons name={name} size={10} color="#FFFFFF" />
+    </View>
+  );
 }
 
-// 세그먼트의 노선명 부분 — SUBWAY는 노선 공식색, BUS는 대안 유무와 무관하게 항상 유형별
-// 색(간선/지선/마을 등)을 입힌다. 대안 노선이 여러 개면(alt_lines, 플라스크가
-// 배차간격→유형우선순위 순으로 이미 정렬해서 보냄) 노선별로 자기 유형색 뱃지로 갈라서
-// "동작08(초록), 150(파랑) 환승"처럼 보여주고, 대안이 없으면 노선 하나만 같은 방식으로 칠한다.
+// 세그먼트의 노선명 부분 — SUBWAY 전용이다(2026-11-08 — BUS는 로고 옆에 더 이상 노선명을
+// 안 붙이고, 아래 BusLineRows가 별도 줄에 배지+번호로 보여준다. 이 함수는 호출부가 이미
+// segment.type !== 'BUS'일 때만 불러서 BUS 분기는 예전부터 죽은 코드였다 — 정리 겸 제거).
+// 이름/색 둘 다 lane_id로 직접 매핑한다(subwayLineColors.ts) — 서버는 더 이상 노선명을
+// 계산해 보내지 않는다(서울/부산처럼 같은 "1호선"이라도 lane_id가 달라야 색이 구분됨).
 function LineNameSpan({ segment }: { segment: RouteSegment }) {
-  if (segment.type === 'SUBWAY') {
-    const name = segment.line_name ? formatSubwayLineName(segment.line_name) : NO_LINE_NAME_LABEL;
-    const color = segment.line_name ? getSubwayLineColor(segment.line_name) : '#8E8E93';
-    return <Text style={{ color, fontWeight: '700' }}>{name}</Text>;
-  }
-  if (segment.type === 'BUS') {
-    const alts = segment.alt_lines && segment.alt_lines.length > 0
-      ? segment.alt_lines
-      : [{ name: segment.line_name || NO_LINE_NAME_LABEL, bus_type: segment.bus_type ?? null }];
-    return (
-      <>
-        {alts.map((alt, i) => (
-          <Text key={alt.name}>
-            {i > 0 ? ', ' : ''}
-            <Text style={{ color: getBusTypeColor(alt.bus_type), fontWeight: '700' }}>{withBusTypeLabel(alt.name, alt.bus_type)}</Text>
-          </Text>
-        ))}
-      </>
-    );
-  }
-  return <>{segment.line_name}</>;
+  const name = getSubwayLineName(segment.lane_id) ?? NO_LINE_NAME_LABEL;
+  const color = getSubwayLineColor(segment.lane_id);
+  return <Text style={[styles.routeSummaryLabelText, { color }]} numberOfLines={1}>{name}</Text>;
 }
 
-// BUS 구간의 노선명 줄 — 정류장 이름 줄 바로 아래에 항상 별도 줄로 둔다(지하철처럼 정류장
-// 옆 괄호에 붙이지 않음, 대안 노선이면 노선별로 한 줄씩). 배차간격은 첫 승차 구간에서만
-// 병기한다(showInterval — 네이버지도처럼 환승 구간은 노선명만, 간격은 "상세보기" 영역이라
-// 생략). 요일(평일/토/공휴일) 라벨은 공휴일 판별 로직이 없어서 붙이지 않는다.
+// 버스 유형(간선/지선/마을 등) 배지(2026-11-08, 카카오맵 참고) — 유형은 색깔 배지로, 번호는
+// 검은 글씨로 분리해서 보여준다(RouteSummary/BusLineRows와 타임라인 승차 카드가 공유).
+// 매핑 없는 유형(일반/좌석 등)은 배지 자체를 생략 — 번호만 보여준다. 색은 ODsay
+// busLaneColor를 그대로 쓰고(자체 type→색 매핑표 없음), 없으면 BUS_SEGMENT_COLOR로 폴백.
+function BusTypeBadge({ busType, busLaneColor }: { busType: number | null | undefined; busLaneColor?: string | null }) {
+  const label = getBusTypeLabel(busType);
+  if (!label) return null;
+  return (
+    <View style={[styles.busTypeBadge, { backgroundColor: busLaneColor ?? BUS_SEGMENT_COLOR }]}>
+      <Text style={styles.busTypeBadgeText}>{label}</Text>
+    </View>
+  );
+}
+
+// 같은 유형(bus_type)끼리 번호를 묶는다(환승 이후 승차장 전용, 2026-11-08) — 유형이
+// 같으면 배지 하나에 번호만 쉼표로 나열("마을 동작09, 동작16"), 유형이 다르면 유형별로
+// 묶어서 보여준다("지선 5511, 마을 동작09"). 첫 등장 순서를 유지(안정적인 렌더링 key용).
+function groupBusLinesByType(
+  lines: { name: string; bus_type: number | null; bus_lane_color: string | null }[],
+): { bus_type: number | null; bus_lane_color: string | null; names: string[] }[] {
+  const groups: { bus_type: number | null; bus_lane_color: string | null; names: string[] }[] = [];
+  for (const l of lines) {
+    const existing = groups.find((g) => g.bus_type === l.bus_type);
+    if (existing) existing.names.push(l.name);
+    else groups.push({ bus_type: l.bus_type, bus_lane_color: l.bus_lane_color, names: [l.name] });
+  }
+  return groups;
+}
+
+// BUS 구간의 노선명 줄 — 정류장 이름 줄 바로 아래에 둔다(지하철처럼 정류장 옆 괄호에
+// 붙이지 않음). 배차간격은 첫 승차 구간에서만 병기한다(showInterval — 네이버지도처럼
+// 환승 구간은 노선명만, 간격은 "상세보기" 영역이라 생략) — 이때는 대안 노선마다 한
+// 줄씩(배차간격이 노선별로 다를 수 있어 묶을 수 없음). 환승 이후 승차장(showInterval=
+// false)은 한 줄로 몰아서 보여주고, 유형이 같은 노선은 배지 하나로 묶는다(2026-11-08,
+// 노선마다 줄을 따로 쓰면 환승 구간이 과하게 길어진다는 피드백). 요일(평일/토/공휴일)
+// 라벨은 공휴일 판별 로직이 없어서 붙이지 않는다.
 function BusLineRows({ segment, showInterval }: { segment: RouteSegment; showInterval: boolean }) {
   const lines = segment.alt_lines && segment.alt_lines.length > 0
     ? segment.alt_lines
-    : [{ name: segment.line_name || NO_LINE_NAME_LABEL, bus_type: segment.bus_type ?? null, interval_min: segment.interval_min ?? null }];
+    : [{
+        name: segment.line_name || NO_LINE_NAME_LABEL,
+        bus_type: segment.bus_type ?? null,
+        bus_lane_color: segment.bus_lane_color ?? null,
+        interval_min: segment.interval_min ?? null,
+      }];
   const rows = showInterval ? lines.filter((l) => l.interval_min != null) : lines;
   if (rows.length === 0) return null;
+  // 카드에 보여주는 상위 2개 외에 실제로 더 있는 대안 노선 개수(네이버지도 "외 N대"
+  // 참고, 2026-11-08) — 서버가 이미 "어느 2개를 보여줄지" 판단한 결과라 프론트는
+  // 받은 값을 그대로 붙이기만 한다.
+  const extraCount = segment.alt_lines_extra_count ?? 0;
+  if (!showInterval) {
+    const groups = groupBusLinesByType(rows);
+    return (
+      <View style={styles.busLineRow}>
+        {groups.map((g, i) => (
+          <React.Fragment key={i}>
+            <BusTypeBadge busType={g.bus_type} busLaneColor={g.bus_lane_color} />
+            <Text style={styles.busLineNumberText} numberOfLines={1}>
+              {g.names.join(', ')}{i < groups.length - 1 ? ',' : ''}
+            </Text>
+          </React.Fragment>
+        ))}
+        {extraCount > 0 && (
+          <Text style={styles.routeSummaryDirectionInline}>외 {extraCount}대</Text>
+        )}
+      </View>
+    );
+  }
   return (
     <>
-      {rows.map((l) => (
-        <Text key={l.name} style={styles.routeSummaryDirection} numberOfLines={1}>
-          <Text style={{ color: getBusTypeColor(l.bus_type), fontWeight: '700' }}>{withBusTypeLabel(l.name, l.bus_type)}</Text>
-          {showInterval ? ` | 배차간격 ${l.interval_min}분` : ''}
-        </Text>
+      {rows.map((l, i) => (
+        <View key={l.name} style={styles.busLineRow}>
+          <BusTypeBadge busType={l.bus_type} busLaneColor={l.bus_lane_color} />
+          <Text style={styles.busLineNumberText} numberOfLines={1}>
+            {l.name}
+            <Text style={styles.routeSummaryDirectionInline}> | 배차간격 {l.interval_min}분</Text>
+            {i === rows.length - 1 && extraCount > 0 && (
+              <Text style={styles.routeSummaryDirectionInline}> | 외 {extraCount}대</Text>
+            )}
+          </Text>
+        </View>
       ))}
     </>
   );
@@ -291,16 +347,10 @@ function BusLineRows({ segment, showInterval }: { segment: RouteSegment; showInt
 // 이어붙여서 만든다. 구버전 캐시라 이 필드가 없는 경우(하나라도 비어있으면) "undefined"를
 // 보여주는 대신 그냥 숨긴다.
 function RouteSummary({
-  segments, boardingTime, boardExitNo, alightExitNo,
+  segments, boardingTime,
 }: {
   segments: RouteSegment[];
   boardingTime: string | null;
-  // 승차/하차 출구 번호(MIXED/SUBWAY 공통) — 위치가 아니라
-  // "첫 번째/마지막 지하철 구간"에 붙여야 한다. BUS→지하철로 갈아타는 경로에서는 지하철이
-  // 맨 위 줄이 아니라 중간 환승 줄에 있을 수 있어서(ODsay가 그 지하철 leg의 startExitNo를
-  // 채워줌), 단순히 첫/끝 줄에 붙이면 엉뚱한 역 옆에 출구 번호가 붙는 사고가 난다.
-  boardExitNo?: string | null;
-  alightExitNo?: string | null;
 }) {
   const rideSegments = useMemo(() => segments.filter((s) => s.type === 'SUBWAY' || s.type === 'BUS'), [segments]);
   const hasFullInfo = rideSegments.length > 0 && rideSegments.every((s) => s.start_name && s.end_name);
@@ -310,11 +360,6 @@ function RouteSummary({
 
   const first = rideSegments[0];
   const last = rideSegments[rideSegments.length - 1];
-  const firstSubwayIdx = rideSegments.findIndex((s) => s.type === 'SUBWAY');
-  let lastSubwayIdx = -1;
-  for (let i = rideSegments.length - 1; i >= 0; i--) {
-    if (rideSegments[i].type === 'SUBWAY') { lastSubwayIdx = i; break; }
-  }
   // "OO행 | OO역 방면" — 승차 구간(SUBWAY)에만 있는 값이라 BUS가 첫 구간이면 표시 안 됨.
   // MIXED 후보는 bound_for(동적 행선지) 없이 next_stop_name(다음역 방면)만 있을 수 있어
   // 있는 것만 조합한다(subway_schedule.py 전용 SUBWAY 후보는 보통 둘 다 채워짐).
@@ -325,13 +370,16 @@ function RouteSummary({
 
   return (
     <View style={styles.routeSummary}>
+      {/* 승차 아이콘~하차 아이콘을 관통하는 세로선(네이버지도 참고, 2026-11-08) — 중간에
+          배차간격/방면 등 줄 수가 달라져도 항상 첫 아이콘 중심~마지막(하차) 아이콘 중심을
+          그대로 잇는다. */}
+      <View style={styles.routeSummarySpine} pointerEvents="none" />
       <View style={styles.routeSummaryLine}>
-        <View style={[styles.routeSummaryDot, { backgroundColor: segmentColor(first) }]} />
-        <Text style={styles.routeSummaryText} numberOfLines={1}>
-          {first.start_name}
-          {first.type !== 'BUS' && <> (<LineNameSpan segment={first} />)</>}
-          {firstSubwayIdx === 0 && boardExitNo && <ExitNoSpan exitNo={boardExitNo} />}
-        </Text>
+        <RouteNodeIcon segment={first} />
+        <View style={styles.routeSummaryLabelZone}>
+          {first.type !== 'BUS' && <LineNameSpan segment={first} />}
+        </View>
+        <Text style={styles.routeSummaryText} numberOfLines={1}>{first.start_name}</Text>
       </View>
       {directionLabel && (
         <Text style={styles.routeSummaryDirection} numberOfLines={1}>
@@ -345,31 +393,27 @@ function RouteSummary({
         return (
           <React.Fragment key={i}>
             <View style={styles.routeSummaryLine}>
-              <View style={[styles.routeSummaryDot, { backgroundColor: segmentColor(to) }]} />
-              <Text style={styles.routeSummaryText} numberOfLines={1}>
-                {from.end_name}
-                {to.type !== 'BUS' && <> (<LineNameSpan segment={to} />)</>}
-                {i === lastSubwayIdx && lastSubwayIdx !== rideSegments.length - 1 && alightExitNo && <ExitNoSpan exitNo={alightExitNo} />}
-                {i + 1 === firstSubwayIdx && firstSubwayIdx !== 0 && boardExitNo && <ExitNoSpan exitNo={boardExitNo} />}
-              </Text>
+              <RouteNodeIcon segment={to} />
+              <View style={styles.routeSummaryLabelZone}>
+                {to.type !== 'BUS' && <LineNameSpan segment={to} />}
+              </View>
+              <Text style={styles.routeSummaryText} numberOfLines={1}>{from.end_name}</Text>
             </View>
             {to.type === 'BUS' && <BusLineRows segment={to} showInterval={false} />}
           </React.Fragment>
         );
       })}
       <View style={styles.routeSummaryLine}>
-        <View style={styles.routeSummaryDotEnd} />
+        <View style={styles.routeSummaryAlightIcon} />
+        <View style={styles.routeSummaryLabelZone}>
+          <Text style={styles.routeSummaryAlightLabel}>하차</Text>
+        </View>
         <Text style={styles.routeSummaryText} numberOfLines={1}>
-          {last.end_name} (하차)
-          {lastSubwayIdx === rideSegments.length - 1 && alightExitNo && <ExitNoSpan exitNo={alightExitNo} />}
+          {last.end_name}
         </Text>
       </View>
     </View>
   );
-}
-
-function ExitNoSpan({ exitNo }: { exitNo: string }) {
-  return <Text style={styles.routeSummaryExitNo}> · {exitNo}번 출구</Text>;
 }
 
 // 카드 하나의 출발 마감(departure_deadline)이 지났는지 — 구버전 캐시라 필드 자체가 없으면
@@ -481,8 +525,6 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress, onV
           <RouteSummary
             segments={segments}
             boardingTime={candidate.boarding_time}
-            boardExitNo={candidate.board_exit_no}
-            alightExitNo={candidate.alight_exit_no}
           />
         </>
       )}
@@ -682,6 +724,20 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   useEffect(() => {
     dlog('ROUTE_SHAPE', `[경로없음 분기] isDrivingJourney:${isDrivingJourney} noCandidatesReason:${data?.noCandidatesReason} candidates:${data?.candidates.length ?? 'null'}`);
   }, [isDrivingJourney, data?.noCandidatesReason, data?.candidates.length]);
+  // 경로 카드 대안 노선(alt_lines, 2026-11-06) 실기기 검증용 — 플라스크가 leg.lanes
+  // 기반으로 채운 값이 실제로 응답에 실려 오는지, 몇 건이나 되는지 logcat으로 바로
+  // 확인하기 위함(화면으로만 보면 "대안이 원래 없어서 안 보이는 건지" "응답 자체가
+  // 안 왔는지" 구분이 안 됨). bus_type/bus_lane_color까지 같이 찍어서(2026-11-08) 같은
+  // 구간의 대안 노선이 서로 다른 유형/색으로 각각 정확히 오는지(lane0 통일 안 되는지)도
+  // 텍스트만으로 확인 가능하게 한다.
+  useEffect(() => {
+    if (!data) return;
+    const withAlt = data.candidates.flatMap((c) =>
+      (c.segments ?? []).filter((s) => s.type === 'BUS' && s.alt_lines && s.alt_lines.length > 1)
+        .map((s) => `${c.route_id}:${s.alt_lines!.map((a) => `${a.name}(${a.bus_type ?? '-'}/${a.bus_lane_color ?? '-'})`).join('/')}`),
+    );
+    dlog('ROUTE_SHAPE', `[대안노선] alt_lines 있는 BUS구간 ${withAlt.length}건${withAlt.length ? ' - ' + withAlt.join(', ') : ''}`);
+  }, [data]);
   // 원래 인덱스를 유지해야 selectingIndex 스피너/현재 알림 판정이 필터링·정렬 후에도
   // 어긋나지 않는다. 자가용은 탭 필터도, sortOption 정렬도 건너뛴다 — 플라스크가 이미
   // RECOMMEND/MIN_TIME/MIN_TOLL 고정 순서로 보내주는데, compareCandidates는 대중교통
@@ -840,7 +896,11 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
                   disabled={isReadOnly || isDeadlinePassed(candidate, nowTick)}
                   onPress={() => handleSelect(index, candidate)}
                   onViewRoute={() => {
-                    dlog('ROUTE_SHAPE', `[탭] "동선 보기" route_id=${candidate.route_id} transit_type=${candidate.transit_type}`);
+                    const altSummary = (candidate.segments ?? [])
+                      .filter((s) => s.type === 'BUS' && s.alt_lines && s.alt_lines.length > 1)
+                      .map((s) => s.alt_lines!.map((a) => a.name).join('/'))
+                      .join(', ');
+                    dlog('ROUTE_SHAPE', `[탭] "동선 보기" route_id=${candidate.route_id} transit_type=${candidate.transit_type} 대안노선=${altSummary || '없음'}`);
                     setViewingRouteCandidate(candidate);
                   }}
                 />
@@ -1303,7 +1363,9 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
         const requestLeg = legs[rideIdx];
         const fetched = rideLegs?.[rideIdx];
         rideIdx += 1;
-        const color = requestLeg?.mode === 'BUS' ? getBusTypeColor(requestLeg.bus_type) : getSubwayLineColor(requestLeg?.line_name);
+        // BUS는 고정색(2026-11-07, 막대바/타임라인과 동일 — requestLeg.bus_type은 여러
+        // 유형이 섞인 leg에서 어느 게 나올지 보장 없는 값이라 유형색을 그대로 쓰지 않는다).
+        const color = requestLeg?.mode === 'BUS' ? BUS_SEGMENT_COLOR : getSubwayLineColor(requestLeg?.lane_id);
         const rideCoords = fetched && fetched.coords.length >= 2 ? fetched.coords : chunk;
         if (rideCoords.length >= 2) segments.push({ coords: rideCoords, color, kind: 'ride' });
       }
@@ -1319,7 +1381,7 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
     legs.forEach((requestLeg, i) => {
       const fetched = rideLegs?.[i];
       if (!fetched || fetched.coords.length < 2) return;
-      const color = requestLeg.mode === 'BUS' ? getBusTypeColor(requestLeg.bus_type) : getSubwayLineColor(requestLeg.line_name);
+      const color = requestLeg.mode === 'BUS' ? BUS_SEGMENT_COLOR : getSubwayLineColor(requestLeg.lane_id);
       segments.push({ coords: fetched.coords, color, kind: 'ride' });
     });
     if (walkFromAlight.length >= 2) segments.push({ coords: walkFromAlight, color: WALK_ROUTE_PATH_COLOR, kind: 'walk' });
@@ -1350,7 +1412,7 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
       if (!fetched || fetched.coords.length < 2) return;
       if (i === 0 && leg.start_name) {
         const mode = leg.mode === 'BUS' ? 'BUS' : 'SUBWAY';
-        const color = mode === 'BUS' ? getBusTypeColor(leg.bus_type) : getSubwayLineColor(leg.line_name);
+        const color = mode === 'BUS' ? BUS_SEGMENT_COLOR : getSubwayLineColor(leg.lane_id);
         markers.push({ lat: fetched.coords[0].lat, lng: fetched.coords[0].lng, name: leg.start_name, color, mode });
       }
       if (i < legs.length - 1 && leg.end_name) {
@@ -1358,7 +1420,7 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
         // 표시한다 — 7호선으로 도착해도 4호선으로 갈아타면 4호선 색이어야 함.
         const nextLeg = legs[i + 1];
         const mode = nextLeg.mode === 'BUS' ? 'BUS' : 'SUBWAY';
-        const color = mode === 'BUS' ? getBusTypeColor(nextLeg.bus_type) : getSubwayLineColor(nextLeg.line_name);
+        const color = mode === 'BUS' ? BUS_SEGMENT_COLOR : getSubwayLineColor(nextLeg.lane_id);
         // 좌표도 색과 마찬가지로 "다음 leg"를 기준으로 삼는다 — leg i(방금 탄 구간)와
         // leg i+1(갈아탈 구간)은 각자 독립적인 ODsay loadLane 호출로 따로 받아온
         // 좌표라, leg i의 끝점이 leg i+1이 실제로 그려지는 시작점과 다를 수 있다(색은
@@ -1478,11 +1540,14 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
     return rows;
   }, [candidate.segments, candidate.board_exit_no, candidate.alight_exit_no, legsForArrival]);
 
-  // edge 하나의 선 스타일 — 도보는 항상 회색 점선, 승차는 노선/버스유형색 실선.
-  // 노드 아이콘 배경색도 이 값을 그대로 써서 아이콘-선-다음 아이콘이 끊김없이 이어진다.
+  // edge 하나의 선 스타일 — 도보는 항상 회색 점선, 승차는 노선색(SUBWAY, lane_id 기반)/
+  // 버스 고정색(BUS, 2026-11-07) 실선. 노드 아이콘 배경색도 이 값을 그대로 써서 아이콘-선-
+  // 다음 아이콘이 끊김없이 이어진다. BUS는 막대바(segmentColor)와 동일하게 고정색 —
+  // 노선 자체의 색은 아래 노선 번호 뱃지(busNumberBadge)가 그 행 단위 값으로 따로
+  // 보여준다(leg 단위가 아니라 arrival_bus_lane_colors 기반, arrival.ts 참고).
   const timelineEdgeStyle = (edge: TimelineEdge | null): { dotted: boolean; color: string } =>
     edge && edge.kind === 'ride'
-      ? { dotted: false, color: edge.leg.mode === 'BUS' ? getBusTypeColor(edge.leg.bus_type) : getSubwayLineColor(edge.leg.line_name) }
+      ? { dotted: false, color: edge.leg.mode === 'BUS' ? BUS_SEGMENT_COLOR : getSubwayLineColor(edge.leg.lane_id) }
       : { dotted: true, color: '#C7C7CC' };
 
   // 아이콘 아래로 이어지는 선 — 이 노드 자신의 edge(나가는 구간) 하나가 다음 노드
@@ -1506,7 +1571,14 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
     switch (node.kind) {
       case 'origin': return originName ?? '출발';
       case 'destination': return destination;
-      case 'board': return `${node.leg.line_name} ${node.leg.start_name} 승차`;
+      // SUBWAY만 호선명을 붙인다(2026-11-08) — 한 leg엔 노선이 하나뿐이라 lane_id가
+      // 항상 정확하다(BUS처럼 대안이 섞일 일이 없음). 이름은 lane_id로 직접 매핑한다
+      // (subwayLineColors.ts, 위 LineNameSpan 주석 참고). BUS는 그대로 역명만 — 유형은
+      // 실시간 도착 카드의 배지가 보여준다.
+      case 'board':
+        return node.leg.mode === 'SUBWAY'
+          ? `${getSubwayLineName(node.leg.lane_id) ?? NO_LINE_NAME_LABEL} ${node.leg.start_name} 승차`
+          : `${node.leg.start_name} 승차`;
       case 'alight': return `${node.leg.end_name} 하차`;
     }
   };
@@ -1518,6 +1590,17 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
     node.kind === 'board' && node.leg.mode === 'SUBWAY' && node.leg.next_stop_name
       ? `${node.leg.next_stop_name} 방면`
       : null;
+
+  // 정류장 ARS 번호(네이버지도 참고, 2026-11-08) — 동명 정류장이 여러 개일 때 구분하거나
+  // 현장 표지판과 대조하는 보조 정보. BUS 전용(SUBWAY는 ARS 개념 자체가 없어 항상
+  // null) — stops[0]이 승차 지점, stops 마지막이 하차 지점이라 kind별로 그대로 꺼낸다.
+  const timelineArsId = (node: TimelineNode): string | null => {
+    if (node.kind !== 'board' && node.kind !== 'alight') return null;
+    const stops = node.leg.stops;
+    if (!stops || stops.length === 0) return null;
+    const stop = node.kind === 'board' ? stops[0] : stops[stops.length - 1];
+    return stop.ars_id ?? null;
+  };
 
   // "빠른환승: N-M" — 승차 노드에만(SUBWAY만). 환승 관련 구간에만 실제로 채워지고
   // 최종 하차 구간은 항상 없음(네이버지도 참고, "빠른하차"는 ODsay가 못 줘서 제외).
@@ -1563,13 +1646,33 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
           <View style={styles.sheetLegArrivalCard}>
             {arr.arrival_times.slice(0, 2).map((t, ti, arrSlice) => {
               const dest = arr.arrival_destinations[ti];
+              const stops = arr.stops_remaining[ti];
+              // 행마다 노선이 다를 수 있다(742/752/040처럼 대체 가능한 노선을 도착시각순으로
+              // 병합해서 보여주므로, leg 대표값(line_name/bus_type/bus_lane_color)이 아니라
+              // 그 행 고유의 값을 써야 한다 — 대체 노선이 서로 다른 유형(간선/지선 등)이면
+              // leg 대표값으로는 라벨/색이 틀어진다(2026-11-08, 실제 지적받은 버그).
+              const rowBusNo = arr.arrival_line_names[ti];
+              const rowBusType = arr.arrival_bus_types[ti];
+              const rowBusLaneColor = arr.arrival_bus_lane_colors[ti];
               return (
                 <View key={ti} style={[styles.sheetLegArrivalCardRow, ti === arrSlice.length - 1 && styles.sheetLegArrivalCardRowLast]}>
-                  <Text style={styles.sheetLegArrivalClock}>{formatBoardingClock24(t)}</Text>
-                  <Text>
+                  {/* 네이버지도 참고(2026-11-06) — "급한 정도"를 나타내는 정보(노선번호/N분/
+                      정류장)는 왼쪽에 몰아서 한눈에 스캔되게 하고, 절대 시각/행선지처럼
+                      부가적인 정보만 오른쪽에 둔다. */}
+                  <View style={styles.sheetLegArrivalLeft}>
+                    {edge.leg.mode === 'BUS' && rowBusNo ? (
+                      <>
+                        <BusTypeBadge busType={rowBusType} busLaneColor={rowBusLaneColor} />
+                        <Text style={styles.busNumberBadgeText}>{rowBusNo}</Text>
+                      </>
+                    ) : null}
                     <Text style={styles.sheetLegArrivalMinutes}>{formatMinutesUntil(t)}</Text>
+                    {/* GBIS/TAGO/서울 도착정보 API에 이미 포함된 필드(locationNo/arrprevstationcnt/arrmsg)를
+                        그대로 가져온 값 — 버스 전용, 지하철은 항상 null(bus_realtime_arrival.py 참고). */}
+                    {stops != null && <Text style={styles.sheetLegArrivalStops}> {stops}정류장</Text>}
                     {dest && <Text style={styles.sheetLegArrivalDestination}> {dest}행</Text>}
-                  </Text>
+                  </View>
+                  <Text style={styles.sheetLegArrivalClock}>{formatBoardingClock24(t)}</Text>
                 </View>
               );
             })}
@@ -1755,6 +1858,7 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
                     const edgeContent = renderTimelineEdgeContent(row.edge);
                     const directionLabel = timelineDirectionLabel(row.node);
                     const fastTransferLabel = timelineFastTransferLabel(row.node);
+                    const arsId = timelineArsId(row.node);
                     const mainRow = (
                       <View key={i} style={styles.timelineRow}>
                         <View style={styles.timelineNodeCol}>
@@ -1765,6 +1869,7 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
                         </View>
                         <View style={styles.timelineContent}>
                           <Text style={styles.timelineNodeLabel}>{timelineNodeLabel(row.node)}</Text>
+                          {arsId && <Text style={styles.timelineArsIdText}>{arsId}</Text>}
                           {directionLabel && <Text style={styles.timelineDirectionLabel}>{directionLabel}</Text>}
                           {fastTransferLabel && <Text style={styles.timelineDirectionLabel}>{fastTransferLabel}</Text>}
                           {edgeContent && <View style={styles.timelineEdgeContent}>{edgeContent}</View>}
@@ -1951,15 +2056,38 @@ const styles = StyleSheet.create({
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
   },
   segmentDash: { width: 3, height: 1.5, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.4)' },
-  routeSummary: { marginTop: 10, marginBottom: 4, gap: 4 },
+  routeSummary: { marginTop: 10, marginBottom: 4, gap: 4, position: 'relative' },
+  // 승차~하차 아이콘을 잇는 세로선(네이버지도 참고, 2026-11-08) — 아이콘(16) 중심에
+  // 맞춰 left:7(선 두께 2 기준)·top/bottom:8(아이콘 높이의 절반)로 첫/마지막 아이콘
+  // 중심에서 시작·끝난다.
+  routeSummarySpine: { position: 'absolute', left: 7, top: 8, bottom: 8, width: 2, backgroundColor: '#E5E5EA' },
   routeSummaryLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  routeSummaryDot: { width: 8, height: 8, borderRadius: 4 },
-  routeSummaryDotEnd: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#C7C7CC' },
-  routeSummaryText: { fontSize: 12, color: '#3A3A3C', fontWeight: '500', flexShrink: 1 },
-  // 도트(8) + gap(6)만큼 들여써서 위 승차역 텍스트와 시작 위치를 맞춘다.
-  routeSummaryDirection: { fontSize: 11, color: '#8E8E93', marginLeft: 14, marginTop: -1 },
+  // 승차/환승 지점 로고 아이콘(2026-11-08, "색깔 점" 대체) — RouteNodeIcon에서 사용.
+  routeSummaryIconCircle: { width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  // 아이콘 바로 옆, 역/정류장 이름 앞의 고정폭 라벨 자리(네이버지도 참고, 2026-11-08) —
+  // SUBWAY는 LineNameSpan(노선명), 하차는 "하차" 라벨, BUS는 비워둬서(대표색을 안 쓰기로
+  // 한 결정과 동일한 이유) 셋 다 이름 시작 위치가 항상 맞는다.
+  routeSummaryLabelZone: { minWidth: 38 },
+  routeSummaryLabelText: { fontSize: 14, fontWeight: '700' },
+  // 최종 하차 지점 — 아이콘 자리에 승차/환승 로고와 같은 크기의 회색 도넛(테두리만)
+  // 아이콘을 두고, "하차" 글자는 옆 라벨존으로 옮겨 노선명과 동일한 자리에 놓는다.
+  routeSummaryAlightIcon: { width: 16, height: 16, borderRadius: 8, borderWidth: 2, borderColor: '#C7C7CC', backgroundColor: '#FFFFFF' },
+  routeSummaryAlightLabel: { fontSize: 14, fontWeight: '700', color: '#8E8E93' },
+  routeSummaryText: { fontSize: 14, color: '#3A3A3C', fontWeight: '500', flexShrink: 1 },
+  // 아이콘(16) + gap(6) + 라벨존(38) + gap(6)만큼 들여써서 위 역/정류장 이름 텍스트와
+  // 시작 위치를 맞춘다(라벨존 폭이 아니라 이름 시작 위치 기준 — 2026-11-08, 라벨존
+  // 신설 전엔 아이콘+gap만큼만 들여썼는데 그대로 두면 이름보다 왼쪽에서 시작해 지저분해
+  // 보였음).
+  routeSummaryDirection: { fontSize: 11, color: '#8E8E93', marginLeft: 66, marginTop: -1 },
   routeSummaryBoardingTime: { color: '#FF3B30', fontWeight: '700' },
-  routeSummaryExitNo: { fontSize: 12, color: '#8E8E93', fontWeight: '500' },
+  // 버스 노선 한 줄(유형 배지 + 번호) — 위 routeSummaryDirection과 동일한 들여쓰기.
+  busLineRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 66, marginTop: -1 },
+  // 버스 유형(간선/지선 등) 배지 — BusTypeBadge/타임라인 승차 카드 공용.
+  busTypeBadge: { paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 },
+  busTypeBadgeText: { fontSize: 11, color: '#FFFFFF', fontWeight: '700' },
+  // 버스 번호 — 유형은 배지가 보여주므로 검은 글씨로 통일(카카오맵 참고, 2026-11-08).
+  busLineNumberText: { fontSize: 11, color: '#1A1A1A', fontWeight: '700' },
+  routeSummaryDirectionInline: { fontSize: 11, color: '#8E8E93', fontWeight: '500' },
   // 실시간 도착정보 바텀시트(SingleRouteMapModal, 네이버지도 참고) — 전용 스타일.
   sheetIndicator: { backgroundColor: '#C7C7CC', width: 36 },
   sheetBackground: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 20, borderTopRightRadius: 20 },
@@ -1980,6 +2108,9 @@ const styles = StyleSheet.create({
   // 줄에 있는 것처럼 보이게 한다. 그 아래 edge 내용(도보 N분/도착정보 카드)은 별도 여백으로 분리.
   timelineNodeLabel: { fontSize: 14, lineHeight: 22, fontWeight: '700', color: '#1A1A1A' },
   timelineDirectionLabel: { fontSize: 12, color: '#8E8E93', marginTop: 2 },
+  // 정류장 ARS 번호(네이버지도 참고, 2026-11-08) — 승차/하차 이름 바로 아래, 다른 보조
+  // 라벨보다도 더 작게(부가정보 중에서도 가장 덜 중요).
+  timelineArsIdText: { fontSize: 11, color: '#AEAEB2', marginTop: 1 },
   timelineEdgeContent: { marginTop: 6, gap: 4 },
   sheetWalkText: { fontSize: 12, color: '#8E8E93', fontWeight: '600' },
   // "N개 정류장/역 이동" 토글(네이버지도 참고) — 실시간 도착정보 카드 바로 아래, 승차
@@ -2008,8 +2139,12 @@ const styles = StyleSheet.create({
     paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#E5E5EA',
   },
   sheetLegArrivalCardRowLast: { borderBottomWidth: 0 },
+  sheetLegArrivalLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // 버스 번호 — 유형은 BusTypeBadge가 보여주므로 검은 글씨로 통일(2026-11-08, 카카오맵 참고).
+  busNumberBadgeText: { fontSize: 13, fontWeight: '800', color: '#1A1A1A' },
   sheetLegArrivalClock: { fontSize: 15, fontWeight: '700', color: '#1A1A1A' },
   sheetLegArrivalMinutes: { fontSize: 14, fontWeight: '700', color: '#FF3B30' },
+  sheetLegArrivalStops: { fontSize: 13, fontWeight: '500', color: '#3A3A3C' },
   sheetLegArrivalDestination: { fontSize: 13, fontWeight: '500', color: '#3A3A3C' },
   sheetLegEmpty: { fontSize: 12, color: '#C7C7CC' },
   arrivalFabCountdownOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
