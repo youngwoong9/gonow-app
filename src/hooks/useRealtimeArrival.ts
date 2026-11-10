@@ -162,6 +162,11 @@ export function useRealtimeArrival(legs: ArrivalLeg[], context: string) {
     loading,
     refreshing,
     secondsUntilRefresh,
+    // 유저가 새로고침 버튼을 직접 눌렀을 때만 쓴다 — 백엔드 캐시를 짧은 TTL(7초)로
+    // 우회하므로(위 load() 주석 참고) 명시적 버튼 입력이 아닌 곳에서 함부로 쓰면 안 됨.
     refresh: () => load('manual'),
+    // 화면 복귀처럼 "유저가 버튼을 누른 게 아니라 다시 보여줘야 하는 시점"엔 이걸 쓴다 —
+    // AppState 포그라운드 복귀와 동일하게 15초 AUTO 캐시를 그대로 존중한다.
+    restart: () => load('silent'),
   };
 }

@@ -7,7 +7,7 @@ import { alarmService } from '@/src/services/alarmService';
 import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate, subscribeSecondAlarmDelivered } from '@/src/services/alarmEvents';
 import { getSubwayLineColor, getSubwayLineName, getBusTypeLabel, BUS_SEGMENT_COLOR } from '@/src/utils/subwayLineColors';
 import { useRealtimeArrival } from '@/src/hooks/useRealtimeArrival';
-import type { ArrivalLeg } from '@/src/api/arrival';
+import type { ArrivalLeg, LegArrival } from '@/src/api/arrival';
 import { dlog } from '@/src/utils/deviceLogger';
 import { handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
 import { Feather, Ionicons, MaterialIcons } from '@expo/vector-icons';
@@ -35,6 +35,10 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+
+// 목록 화면 실시간 도착정보 전환 기준(네이버지도 "1시간 이내 출발" 실측값과 동일,
+// docs/planning/realtime-departure-alarm-adjustment.md 참고).
+const REALTIME_WINDOW_MS = 60 * 60 * 1000;
 
 const journeysApi = createJourneysApi();
 const appointmentsApi = createAppointmentsApi();
@@ -346,11 +350,73 @@ function BusLineRows({ segment, showInterval }: { segment: RouteSegment; showInt
 // 승차/환승/하차 타임라인 — SUBWAY/BUS 구간의 start_name/end_name을
 // 이어붙여서 만든다. 구버전 캐시라 이 필드가 없는 경우(하나라도 비어있으면) "undefined"를
 // 보여주는 대신 그냥 숨긴다.
+// 목록 화면 첫 승차 노드(버스)의 실시간 도착정보 요약 — 상세 화면(sheetLegArrivalCard)의
+// 축약판. 카드 폭이 좁아 최대 2건만, 상세 화면처럼 배지+번호+N분+정류장을 한 줄
+// 텍스트로 압축한다. 대체 노선이 도착시각순으로 병합된 행이라 행마다 번호/유형/색이
+// 다를 수 있음(RouteSummary 윗부분의 BusLineRows와 동일 이유) — leg 대표 line_name이
+// 아니라 그 행 고유 값을 쓴다. (지하철은 SubwayRealtimeDirectionRows가 따로 담당 —
+// 레이아웃이 달라서 분리함.)
+function FirstLegRealtimeSummary({ arrival, lineName }: { arrival: LegArrival; lineName: string | null }) {
+  if (arrival.arrival_times.length === 0) {
+    // WAITING/ENDED만 문구로 보여준다 — leg 자체가 null(조회 실패)인 경우는 애초에
+    // 이 컴포넌트가 안 불리고 기존 정적 표시(BusLineRows)로 폴백된다.
+    const label = arrival.source === 'ENDED' ? '운행 종료' : arrival.source === 'WAITING' ? '출발대기' : null;
+    return label ? <Text style={styles.routeSummaryDirectionInline}>{label}</Text> : null;
+  }
+  return (
+    <>
+      {arrival.arrival_times.slice(0, 2).map((t, i) => {
+        const stops = arrival.stops_remaining[i];
+        const rowBusNo = arrival.arrival_line_names[i];
+        const rowBusType = arrival.arrival_bus_types[i];
+        const rowBusLaneColor = arrival.arrival_bus_lane_colors[i];
+        return (
+          <View key={i} style={styles.busLineRow}>
+            {rowBusNo && <BusTypeBadge busType={rowBusType} busLaneColor={rowBusLaneColor} />}
+            <Text style={styles.busLineNumberText} numberOfLines={1}>
+              {rowBusNo ?? lineName ?? ''}{' '}
+              <Text style={styles.routeSummaryBoardingTime}>{formatMinutesUntil(t)}</Text>
+              {stops != null && <Text style={styles.routeSummaryDirectionInline}>{` ${stops}정류장`}</Text>}
+            </Text>
+          </View>
+        );
+      })}
+    </>
+  );
+}
+
+// 목록 화면 첫 승차 노드(지하철)의 실시간 도착정보 — "N분 행선지행 | 방면" 형태로,
+// 기존 정적 directionLabel 줄을 실시간일 때 통째로 대체한다(요약/중복제거 없이
+// 행마다 정직하게 다 보여준다, 2026-11-10). 행선지는 그 열차의 실제 실시간
+// 값(arrival_destinations)을 우선 쓰고, 모르면(null) 정적 bound_for로 폴백 —
+// "방면"(다음역)은 열차마다 안 바뀌는 플랫폼 고정 정보라 leg 대표값을 그대로 쓴다.
+function SubwayRealtimeDirectionRows({ arrival, fallbackDest, nextStop }: { arrival: LegArrival; fallbackDest: string | null | undefined; nextStop: string | null | undefined }) {
+  return (
+    <>
+      {arrival.arrival_times.slice(0, 2).map((t, i) => {
+        const dest = arrival.arrival_destinations[i] ?? fallbackDest;
+        const label = [
+          dest ? `${dest}행` : null,
+          nextStop ? `${nextStop} 방면` : null,
+        ].filter(Boolean).join(' | ');
+        if (!label) return null;
+        return (
+          <Text key={i} style={styles.routeSummaryDirection} numberOfLines={1}>
+            <Text style={styles.routeSummaryBoardingTime}>{formatMinutesUntil(t)} </Text>
+            {label}
+          </Text>
+        );
+      })}
+    </>
+  );
+}
+
 function RouteSummary({
-  segments, boardingTime,
+  segments, boardingTime, firstLegArrival,
 }: {
   segments: RouteSegment[];
   boardingTime: string | null;
+  firstLegArrival?: LegArrival | null;
 }) {
   const rideSegments = useMemo(() => segments.filter((s) => s.type === 'SUBWAY' || s.type === 'BUS'), [segments]);
   const hasFullInfo = rideSegments.length > 0 && rideSegments.every((s) => s.start_name && s.end_name);
@@ -381,13 +447,29 @@ function RouteSummary({
         </View>
         <Text style={styles.routeSummaryText} numberOfLines={1}>{first.start_name}</Text>
       </View>
-      {directionLabel && (
-        <Text style={styles.routeSummaryDirection} numberOfLines={1}>
-          <Text style={styles.routeSummaryBoardingTime}>{formatBoardingClock24(boardingTime!)} </Text>
-          {directionLabel}
-        </Text>
+      {first.type === 'BUS' ? (
+        <>
+          {/* BUS는 directionLabel이 애초에 항상 null(bound_for/next_stop_name이
+              SUBWAY 전용)이라 이 줄은 안 뜬다 — 배차간격/실시간 표시만 아래에 온다. */}
+          {firstLegArrival ? (
+            <FirstLegRealtimeSummary arrival={firstLegArrival} lineName={first.line_name} />
+          ) : (
+            <BusLineRows segment={first} showInterval />
+          )}
+        </>
+      ) : firstLegArrival && firstLegArrival.arrival_times.length > 0 ? (
+        // 실시간 도착정보가 있으면 정적 directionLabel 한 줄 대신, 열차마다 "N분
+        // 행선지행 | 방면"을 요약 없이 그대로 보여준다(2026-11-10, 중복 제거 대신
+        // 정직하게 전부 표시하는 쪽으로 변경).
+        <SubwayRealtimeDirectionRows arrival={firstLegArrival} fallbackDest={first.bound_for} nextStop={first.next_stop_name} />
+      ) : (
+        directionLabel && (
+          <Text style={styles.routeSummaryDirection} numberOfLines={1}>
+            <Text style={styles.routeSummaryBoardingTime}>{formatBoardingClock24(boardingTime!)} </Text>
+            {directionLabel}
+          </Text>
+        )
       )}
-      {first.type === 'BUS' && <BusLineRows segment={first} showInterval />}
       {rideSegments.slice(0, -1).map((from, i) => {
         const to = rideSegments[i + 1];
         return (
@@ -454,7 +536,7 @@ function RouteCandidatesHeader({ onBack, destination }: { onBack: () => void; de
   );
 }
 
-function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress, onViewRoute }: { candidate: RouteCandidate; isCurrent: boolean; selecting: boolean; disabled: boolean; onPress: () => void; onViewRoute?: () => void }) {
+function CandidateCard({ candidate, firstLegArrival, isCurrent, selecting, disabled, onPress, onViewRoute }: { candidate: RouteCandidate; firstLegArrival?: LegArrival | null; isCurrent: boolean; selecting: boolean; disabled: boolean; onPress: () => void; onViewRoute?: () => void }) {
   const segments = candidate.segments;
   const priorityLabels = (candidate.priority_types ?? []).map((t) => PRIORITY_LABELS[t]).filter(Boolean);
   // 현재 알림(대표) 카드는 READY가 아니게 돼도 흐리지 않는다 — 유저가 "내가 탈 경로"로 계속
@@ -525,6 +607,7 @@ function CandidateCard({ candidate, isCurrent, selecting, disabled, onPress, onV
           <RouteSummary
             segments={segments}
             boardingTime={candidate.boarding_time}
+            firstLegArrival={firstLegArrival}
           />
         </>
       )}
@@ -633,8 +716,10 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   }, [storeKey]);
   // 개별 카드의 출발 마감(departure_deadline)은 대표 카드가 아닌 이상 발동 이벤트가 없어서
   // (2차 알람은 대표 카드 기준으로만 울림) 이벤트로 재평가를 트리거할 수 없다 — 1분마다
-  // nowTick을 갱신해서, 마감이 지난 미채택 카드를 다음 tick에 흐림 처리한다(위 nowTick을
-  // 그대로 공유하므로 전체 잠금 재평가도 부수적으로 함께 된다).
+  // nowTick을 갱신해서, 마감이 지난 미채택 카드를 다음 tick에 흐림 처리한다. 이건 순수
+  // UI 장식(흐림 표시)이라 몇십 초 늦어도 체감 차이가 없어 정밀 타이머 대신 단순 폴링을
+  // 그대로 쓴다 — 화면 일괄전환(아래 minDeadline 쪽)은 API 폴링 시작 여부를 좌우하는 비중
+  // 있는 트리거라 거기만 별도로 정밀한 1회성 setTimeout을 쓴다(성격이 달라 의도적으로 분리).
   useEffect(() => {
     const timer = setInterval(() => setNowTick(Date.now()), 60 * 1000);
     return () => clearInterval(timer);
@@ -738,6 +823,102 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
     );
     dlog('ROUTE_SHAPE', `[대안노선] alt_lines 있는 BUS구간 ${withAlt.length}건${withAlt.length ? ' - ' + withAlt.join(', ') : ''}`);
   }, [data]);
+  // 목록 화면 실시간 도착정보 — 네이버지도의 "1시간 이내 출발이면 실시간" 패턴을
+  // 역산 구조(GoNow)에 맞춰 적용한다. 카드별로 각자의 출발 마감 기준으로 독립 판정하면
+  // 카드마다 실시간/정적이 섞여 지저분해 보이고 새로고침 버튼의 대상 범위도 계속 바뀌어
+  // 불안정해지므로, 후보 전체(탭 필터 무관) 중 가장 이른 출발 마감(departure_deadline)이
+  // 1시간 이내로 들어오면 화면 전체를 일괄로 실시간 모드로 전환한다
+  // (docs/planning/realtime-departure-alarm-adjustment.md 참고). DRIVING은
+  // departure_deadline이 항상 null이라 자연히 제외된다.
+  const minDeadline = useMemo(() => {
+    const deadlines = (data?.candidates ?? [])
+      .map((c) => c.departure_deadline)
+      .filter((d): d is string => !!d)
+      .map((d) => new Date(d).getTime());
+    return deadlines.length > 0 ? Math.min(...deadlines) : null;
+  }, [data?.candidates]);
+  // minDeadline 하나만 보는 값이라(위 카드별 흐림 처리와 달리 "N개 각각" 문제가 없음) 폴링이
+  // 아니라 정확히 "minDeadline - 1시간" 시점 1회만 깨어나는 타이머를 쓴다 — API 폴링 시작
+  // 여부를 좌우하는 비중 있는 트리거라 정밀도가 값어치가 있는 경우.
+  const [isScreenRealtimeMode, setIsScreenRealtimeMode] = useState(false);
+  useEffect(() => {
+    if (minDeadline == null) {
+      setIsScreenRealtimeMode(false);
+      return;
+    }
+    const delay = minDeadline - REALTIME_WINDOW_MS - Date.now();
+    if (delay <= 0) {
+      setIsScreenRealtimeMode(true);
+      return;
+    }
+    setIsScreenRealtimeMode(false);
+    const timer = setTimeout(() => setIsScreenRealtimeMode(true), delay);
+    return () => clearTimeout(timer);
+  }, [minDeadline]);
+  const wasScreenRealtimeModeRef = useRef(isScreenRealtimeMode);
+  useEffect(() => {
+    if (wasScreenRealtimeModeRef.current !== isScreenRealtimeMode) {
+      dlog('ARRIVAL', `[목록 일괄전환] ${isScreenRealtimeMode ? 'ON' : 'OFF'} minDeadline=${minDeadline ? new Date(minDeadline).toLocaleTimeString() : 'null'}`);
+      wasScreenRealtimeModeRef.current = isScreenRealtimeMode;
+    }
+  }, [isScreenRealtimeMode, minDeadline]);
+
+  // 실시간 모드일 때 전체 후보(탭 필터 무관)의 첫 leg(= 승차 노드)만 모아 한 번에
+  // 배치 조회한다 — 상세 화면(선택된 카드의 전체 leg)과 달리 "모든 카드의 첫 leg
+  // 하나씩"이다(arrival.ts의 기존 설계 의도 그대로). 탭을 전환해도 이미 전체를
+  // 조회해뒀으므로 재요청이 없다. useMemo로 감싸 isScreenRealtimeMode/data가 안 바뀌면
+  // 매 렌더 새 배열을 안 만든다 — useRealtimeArrival 자체는 내용 기반 키(legsKey)로
+  // 재구독을 판단해 새 배열이어도 불필요한 재조회는 안 하지만, 그와 별개로 Map/forEach
+  // 재계산 자체를 아끼기 위함.
+  const { firstLegs, firstLegCandidateIndices } = useMemo(() => {
+    const indices: number[] = [];
+    const legs: ArrivalLeg[] = [];
+    if (isScreenRealtimeMode) {
+      (data?.candidates ?? []).forEach((candidate, index) => {
+        const leg = candidate.ride_lane_legs?.[0];
+        if (leg) {
+          indices.push(index);
+          legs.push(leg);
+        }
+      });
+    }
+    return { firstLegs: legs, firstLegCandidateIndices: indices };
+  }, [isScreenRealtimeMode, data?.candidates]);
+  // firstLegArrivals는 firstLegs와 길이·순서가 항상 1:1이다(useRealtimeArrival 계약) —
+  // 같은 순서로 쌓은 firstLegCandidateIndices로 candidate 원래 인덱스에 되돌려 매핑한다.
+  const {
+    arrivals: firstLegArrivals,
+    secondsUntilRefresh: firstLegCountdown,
+    refreshing: firstLegRefreshing,
+    refresh: refreshFirstLegArrivals,
+    restart: restartFirstLegArrivals,
+  } = useRealtimeArrival(firstLegs, '목록');
+  // "동선 보기"(상세) 화면은 SingleRouteMapModal이 독립적으로 마운트/언마운트되면서 자기
+  // useRealtimeArrival을 새로 구독해 15초가 알아서 리셋되지만, 목록 화면 자신은 그 모달을
+  // 열고 닫아도(viewingRouteCandidate 상태만 바뀔 뿐) RouteCandidatesView 자체가 계속
+  // 마운트돼 있어 훅이 재구독되지 않는다 — 네비게이션 화면 전환이 아니라 같은 컴포넌트
+  // 안의 상태 토글이라서다. 상세에서 돌아오는 순간을 직접 감지해서 리셋한다 — 유저가
+  // 누른 게 아니라 화면 복귀라서 refresh(manual, 캐시 우회)가 아니라 restart(silent,
+  // 기존 15초 캐시 존중)를 쓴다(AppState 포그라운드 복귀와 동일한 이유).
+  const wasViewingRouteRef = useRef(false);
+  // restartFirstLegArrivals는 useRealtimeArrival이 매 렌더 새로 만드는 클로저라, 의존성
+  // 배열에 직접 넣으면 이 effect가 viewingRouteCandidate와 무관하게 매 렌더 재실행된다 —
+  // ref로 최신 함수만 들고 effect 자체는 viewingRouteCandidate 변화에만 반응하게 한다.
+  const restartFirstLegArrivalsRef = useRef(restartFirstLegArrivals);
+  restartFirstLegArrivalsRef.current = restartFirstLegArrivals;
+  useEffect(() => {
+    const isViewing = viewingRouteCandidate != null;
+    if (wasViewingRouteRef.current && !isViewing) restartFirstLegArrivalsRef.current();
+    wasViewingRouteRef.current = isViewing;
+  }, [viewingRouteCandidate]);
+  const firstLegArrivalByIndex = useMemo(() => {
+    const map = new Map<number, LegArrival | null>();
+    firstLegCandidateIndices.forEach((candidateIndex, i) => {
+      map.set(candidateIndex, firstLegArrivals[i] ?? null);
+    });
+    return map;
+  }, [firstLegCandidateIndices, firstLegArrivals]);
+
   // 원래 인덱스를 유지해야 selectingIndex 스피너/현재 알림 판정이 필터링·정렬 후에도
   // 어긋나지 않는다. 자가용은 탭 필터도, sortOption 정렬도 건너뛴다 — 플라스크가 이미
   // RECOMMEND/MIN_TIME/MIN_TOLL 고정 순서로 보내주는데, compareCandidates는 대중교통
@@ -887,6 +1068,7 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
                 <CandidateCard
                   key={index}
                   candidate={candidate}
+                  firstLegArrival={firstLegArrivalByIndex.get(index) ?? null}
                   isCurrent={isCandidateCurrent(candidate)}
                   selecting={selectingIndex === index}
                   // 전체 잠금(isReadOnly)과 별개로, 이 카드 자신의 출발 마감이 이미 지났다면
@@ -922,6 +1104,30 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
           originName={data?.originName ?? null}
           onBack={() => setViewingRouteCandidate(null)}
         />
+      )}
+
+      {/* 새로고침 FAB — 상세 화면(arrivalFabFixed)과 동일하게 화면 루트에 고정 좌표로
+          얹는다. 실시간 모드로 전환된 뒤에만(firstLegs가 채워진 뒤) 노출한다. */}
+      {isScreenRealtimeMode && firstLegs.length > 0 && (
+        <TouchableOpacity
+          style={styles.arrivalFabFixed}
+          onPress={refreshFirstLegArrivals}
+          disabled={firstLegRefreshing}
+          hitSlop={8}
+        >
+          {firstLegRefreshing ? (
+            <ActivityIndicator size="small" color="#5E5CE6" />
+          ) : (
+            <>
+              <Ionicons name="reload-outline" size={28} color="#5E5CE6" />
+              {firstLegCountdown != null && (
+                <View style={styles.arrivalFabCountdownOverlay} pointerEvents="none">
+                  <Text style={styles.arrivalFabCountdownText}>{firstLegCountdown}</Text>
+                </View>
+              )}
+            </>
+          )}
+        </TouchableOpacity>
       )}
     </View>
   );
