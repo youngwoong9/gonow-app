@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { AddressResult, PlaceResult, searchAll } from '@/src/api/kakao';
 import { Feather } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -104,7 +105,7 @@ function SwipeableResultItem({
           },
         ]}>
           <TouchableOpacity style={styles.deleteBtn} onPress={handleDelete} activeOpacity={0.8}>
-            <Feather name="trash" size={18} color="#FFFFFF" />
+            <Feather name="trash" size={18} color={colors.inverseText} />
           </TouchableOpacity>
         </Animated.View>
       )}
@@ -121,7 +122,7 @@ function SwipeableResultItem({
               <Feather
                 name={isSelected && selectedIsHome ? 'home' : (item.isHome ? 'home' : 'map-pin')}
                 size={16}
-                color={isSelected ? '#FFFFFF' : '#AAAAAA'}
+                color={isSelected ? colors.inverseText : colors.mutedForeground}
               />
             </View>
             <View style={styles.info}>
@@ -144,7 +145,7 @@ function SwipeableResultItem({
               </View>
               <Text style={styles.address} numberOfLines={1}>{item.address}</Text>
             </View>
-            {isSelected && <Feather name="check" size={18} color="#1A1A1A" />}
+            {isSelected && <Feather name="check" size={18} color={colors.foreground} />}
           </TouchableOpacity>
         </Animated.View>
       </PanGestureHandler>
@@ -249,19 +250,19 @@ export default function AddressSearchView({
   return (
     <View style={styles.container}>
       <View style={styles.searchContainer}>
-        <Feather name="search" size={15} color="#AAAAAA" style={{ marginRight: 8 }} />
+        <Feather name="search" size={15} color={colors.mutedForeground} style={{ marginRight: 8 }} />
         <TextInput
           style={styles.searchInput}
           placeholder={placeholder}
-          placeholderTextColor="#BBBBBB"
+          placeholderTextColor={colors.mutedForeground}
           value={query}
           onChangeText={handleSearch}
           autoCorrect={false}
         />
-        {loading && <ActivityIndicator size="small" color="#AAAAAA" style={{ marginRight: 4 }} />}
+        {loading && <ActivityIndicator size="small" color={colors.mutedForeground} style={{ marginRight: 4 }} />}
         {query.length > 0 && !loading && (
           <TouchableOpacity onPress={clearSearch}>
-            <Feather name="x-circle" size={15} color="#AAAAAA" />
+            <Feather name="x-circle" size={15} color={colors.mutedForeground} />
           </TouchableOpacity>
         )}
       </View>
@@ -300,36 +301,36 @@ const styles = StyleSheet.create({
   searchContainer: {
     flexDirection: 'row', alignItems: 'center',
     marginHorizontal: 16, marginBottom: 12,
-    backgroundColor: '#F5F5F5', borderRadius: 10,
+    backgroundColor: colors.input, borderRadius: 10,
     paddingHorizontal: 12, height: 42,
   },
-  searchInput: { flex: 1, fontSize: 14, color: '#1A1A1A' },
+  searchInput: { flex: 1, fontSize: 14, color: colors.foreground },
   emptyContainer: { paddingTop: 32, alignItems: 'center' },
-  emptyText: { fontSize: 14, color: '#AAAAAA' },
-  separator: { height: StyleSheet.hairlineWidth, backgroundColor: '#E0E0E0', marginHorizontal: 16 },
+  emptyText: { fontSize: 14, color: colors.mutedForeground },
+  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginHorizontal: 16 },
   resultItem: {
     flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 16, paddingVertical: 14,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
   },
   // 등록된 귀가지 행 전용 톤 — 즐겨찾기/검색 결과와 한눈에 구분되도록 아이콘/배지뿐 아니라
   // 행 배경도 옅게 다르게 준다(2026-09-16, "일반 주소랑 비슷해 보인다"는 피드백으로 추가).
-  resultItemHome: { backgroundColor: '#FAFAFA' },
+  resultItemHome: { backgroundColor: colors.input },
   iconWrap: {
     width: 32, height: 32, borderRadius: 16,
-    backgroundColor: '#EEEEEE',
+    backgroundColor: colors.border,
     alignItems: 'center', justifyContent: 'center', marginRight: 12,
   },
-  iconWrapSelected: { backgroundColor: '#1A1A1A' },
+  iconWrapSelected: { backgroundColor: colors.inverseSurface },
   info: { flex: 1 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 },
-  name: { fontSize: 15, fontWeight: '600', color: '#1A1A1A', flexShrink: 1 },
-  address: { fontSize: 12, color: '#888888' },
-  badge: { backgroundColor: '#E8F5E9', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
-  badgeText: { fontSize: 10, color: '#30D158', fontWeight: '500' },
+  name: { fontSize: 15, fontWeight: '600', color: colors.foreground, flexShrink: 1 },
+  address: { fontSize: 12, color: colors.mutedForeground },
+  badge: { backgroundColor: colors.homeTint, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
+  badgeText: { fontSize: 10, color: colors.success, fontWeight: '500' },
   // "현재 설정된 주소" 배지(초록)와 헷갈리지 않도록 반대 톤(검정)으로 구분.
-  badgeHome: { backgroundColor: '#1A1A1A' },
-  badgeTextHome: { color: '#FFFFFF' },
+  badgeHome: { backgroundColor: colors.inverseSurface },
+  badgeTextHome: { color: colors.inverseText },
   deleteBackground: {
     position: 'absolute', right: 12,
     top: '50%', marginTop: -24,
@@ -338,7 +339,7 @@ const styles = StyleSheet.create({
   },
   deleteBtn: {
     width: 48, height: 48, borderRadius: 24,
-    backgroundColor: '#FF453A',
+    backgroundColor: colors.destructive,
     justifyContent: 'center', alignItems: 'center',
   },
 });

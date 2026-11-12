@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { AlarmCardType, ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
 import { AlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import { Feather, FontAwesome6 } from '@expo/vector-icons';
@@ -47,7 +48,7 @@ export default function AlarmListCard({
       </View>
       <View style={styles.cardRight}>
         <TouchableOpacity style={styles.editBtn} onPress={onEditPress}>
-          <Feather name="edit-2" size={13} color="#5A5A5E" />
+          <Feather name="edit-2" size={13} color={colors.mutedForeground} />
         </TouchableOpacity>
         {onArrivalPress && (
           <TouchableOpacity
@@ -55,7 +56,7 @@ export default function AlarmListCard({
             onPress={onArrivalPress}
             disabled={!arrivalActive}
           >
-            <FontAwesome6 name="person-walking" size={14} color={arrivalActive ? '#FFFFFF' : '#D1D1D6'} />
+            <FontAwesome6 name="person-walking" size={14} color={arrivalActive ? colors.inverseText : colors.muted} />
           </TouchableOpacity>
         )}
         <TouchableOpacity
@@ -64,14 +65,14 @@ export default function AlarmListCard({
           disabled={navigating}
         >
           {navigating
-            ? <ActivityIndicator size="small" color="#FFFFFF" />
+            ? <ActivityIndicator size="small" color={colors.inverseText} />
             : <Image source={require('../../../assets/images/kakaomap_basic.png')} style={styles.navigateIcon} />}
         </TouchableOpacity>
         <Switch
           value={enabled}
           onValueChange={onToggle}
-          trackColor={{ false: '#E0E0E0', true: meta.color }}
-          thumbColor="#FFFFFF"
+          trackColor={{ false: colors.border, true: meta.color }}
+          thumbColor={colors.inverseText}
         />
       </View>
     </TouchableOpacity>
@@ -85,10 +86,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 14,
     paddingHorizontal: 14,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
     borderRadius: 18,
     marginBottom: 10,
-    shadowColor: '#141413',
+    shadowColor: colors.foreground,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.08,
     shadowRadius: 6,
@@ -96,12 +97,12 @@ const styles = StyleSheet.create({
   },
   typeChip: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   alarmInfo: { flex: 1, marginRight: 8, justifyContent: 'center' },
-  alarmDate: { fontSize: 11, fontWeight: '500', color: '#FF453A', marginBottom: 3 },
-  alarmPlace: { fontSize: 16, fontWeight: '600', color: '#1A1A1A', marginBottom: 5 },
+  alarmDate: { fontSize: 11, fontWeight: '500', color: colors.destructive, marginBottom: 3 },
+  alarmPlace: { fontSize: 16, fontWeight: '600', color: colors.foreground, marginBottom: 5 },
   cardRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  editBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#F0F0F2', alignItems: 'center', justifyContent: 'center' },
-  navigateBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#1A1A1A', alignItems: 'center', justifyContent: 'center' },
+  editBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.input, alignItems: 'center', justifyContent: 'center' },
+  navigateBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.inverseSurface, alignItems: 'center', justifyContent: 'center' },
   navigateIcon: { width: 18, height: 18, borderRadius: 4 },
-  arrivalBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#E0E0E0', alignItems: 'center', justifyContent: 'center' },
-  arrivalBtnActive: { backgroundColor: '#5A5A5E' },
+  arrivalBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  arrivalBtnActive: { backgroundColor: colors.mutedForeground },
 });

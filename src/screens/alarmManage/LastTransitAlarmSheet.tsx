@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
 import { createJourneysApi, ensureFutureDateTime, LastTransitJourneyPayload, JourneyDetail, maskToRepeatDays, repeatDaysToMask } from '@/src/api/journeys';
 import { alarmService } from '@/src/services/alarmService';
@@ -282,13 +283,13 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
         <>
           <View style={styles.header}>
             <TouchableOpacity style={styles.headerBtn} onPress={onClose}>
-              <Feather name="x" size={22} color="#1A1A1A" />
+              <Feather name="x" size={22} color={colors.foreground} />
             </TouchableOpacity>
             <Text style={styles.title}>{isEditMode ? '막차 알람 수정' : '막차 알람 추가'}</Text>
             <TouchableOpacity style={styles.saveBtn} onPress={handleSave} disabled={saving}>
               {saving
-                ? <ActivityIndicator size="small" color="#FFFFFF" />
-                : <Feather name="check" size={20} color="#FFFFFF" />
+                ? <ActivityIndicator size="small" color={colors.inverseText} />
+                : <Feather name="check" size={20} color={colors.inverseText} />
               }
             </TouchableOpacity>
           </View>
@@ -304,7 +305,7 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
               <TouchableOpacity style={styles.fieldRow} onPress={openHomePlace} activeOpacity={0.7}>
                 <Feather name="map-pin" size={17} color={ALARM_TYPE_META.lastTransit.color} />
                 <Text style={styles.fieldValue}>{editAlarm.home_name || '귀가지 선택'}</Text>
-                <Feather name="chevron-right" size={16} color="#B0B0B4" />
+                <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
               </TouchableOpacity>
             </View>
 
@@ -342,11 +343,11 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
         <>
           <View style={styles.header}>
             <TouchableOpacity style={styles.headerBtn} onPress={() => setView('edit')}>
-              <Feather name="chevron-left" size={22} color="#1A1A1A" />
+              <Feather name="chevron-left" size={22} color={colors.foreground} />
             </TouchableOpacity>
             <Text style={styles.title}>귀가지</Text>
             <TouchableOpacity style={styles.saveBtn} onPress={handleHomePlaceConfirm}>
-              <Feather name="check" size={20} color="#FFFFFF" />
+              <Feather name="check" size={20} color={colors.inverseText} />
             </TouchableOpacity>
           </View>
           <AddressSearchView
@@ -364,8 +365,8 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
 }
 
 const styles = StyleSheet.create({
-  indicator: { backgroundColor: '#DDDDDD', width: 40 },
-  background: { backgroundColor: '#FFFFFF', borderRadius: 20 },
+  indicator: { backgroundColor: colors.border, width: 40 },
+  background: { backgroundColor: colors.card, borderRadius: 20 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -375,35 +376,35 @@ const styles = StyleSheet.create({
   },
   headerBtn: {
     width: 36, height: 36, borderRadius: 18,
-    backgroundColor: '#E0E0E0',
+    backgroundColor: colors.border,
     alignItems: 'center', justifyContent: 'center',
   },
-  title: { fontSize: 16, fontWeight: '600', color: '#1A1A1A' },
+  title: { fontSize: 16, fontWeight: '600', color: colors.foreground },
   saveBtn: {
     width: 36, height: 36, borderRadius: 18,
     backgroundColor: ALARM_TYPE_META.lastTransit.color,
     alignItems: 'center', justifyContent: 'center',
   },
   content: { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
-  lastTransitInfo: { alignItems: 'center', paddingVertical: 24, backgroundColor: '#F7F7F8', borderRadius: 16, marginBottom: 16 },
-  lastTransitBig: { fontSize: 36, fontWeight: '700', color: '#1A1A1A', marginBottom: 10 },
-  lastTransitDesc: { fontSize: 13, color: '#888888', textAlign: 'center', lineHeight: 20, paddingHorizontal: 24 },
+  lastTransitInfo: { alignItems: 'center', paddingVertical: 24, backgroundColor: colors.input, borderRadius: 16, marginBottom: 16 },
+  lastTransitBig: { fontSize: 36, fontWeight: '700', color: colors.foreground, marginBottom: 10 },
+  lastTransitDesc: { fontSize: 13, color: colors.mutedForeground, textAlign: 'center', lineHeight: 20, paddingHorizontal: 24 },
   fieldGroup: { marginBottom: 16 },
-  fieldGroupLabel: { fontSize: 12, fontWeight: '600', color: '#8A8A8E', marginBottom: 8 },
+  fieldGroupLabel: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground, marginBottom: 8 },
   fieldRow: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
-    backgroundColor: '#F7F7F8', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 14,
+    backgroundColor: colors.input, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 14,
   },
-  fieldValue: { flex: 1, fontSize: 15, fontWeight: '600', color: '#1A1A1A' },
+  fieldValue: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.foreground },
   dayPillRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  dayPill: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#F0F0F1', alignItems: 'center', justifyContent: 'center' },
-  dayPillSelected: { backgroundColor: '#FFCE0C' },
-  dayPillText: { fontSize: 13, fontWeight: '700', color: '#8A8A8E' },
-  dayPillTextSelected: { color: '#1A1A1A' },
+  dayPill: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.input, alignItems: 'center', justifyContent: 'center' },
+  dayPillSelected: { backgroundColor: colors.primary },
+  dayPillText: { fontSize: 13, fontWeight: '700', color: colors.mutedForeground },
+  dayPillTextSelected: { color: colors.foreground },
   deleteContainer: { alignItems: 'center', marginTop: 8 },
   deleteButton: {
-    backgroundColor: '#FF453A', borderRadius: 24,
+    backgroundColor: colors.destructive, borderRadius: 24,
     paddingVertical: 14, paddingHorizontal: 48,
   },
-  deleteButtonText: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
+  deleteButtonText: { fontSize: 16, fontWeight: '600', color: colors.inverseText },
 });

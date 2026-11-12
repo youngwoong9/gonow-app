@@ -1,3 +1,5 @@
+import { staticColors } from '@/src/config/theme';
+
 // laneID(ODsay 공식 "지하철 노선 타입" 코드) → 노선명/색상 매핑. 서버는 더 이상 노선명을
 // 계산해 내려주지 않고(2026-11-08) lane_id만 보낸다 — 서울/부산처럼 laneID는 다른데
 // "1호선"이라는 같은 이름을 쓰는 노선이 있어서, 문자열로 정규화해 보내면 그 시점에 도시
@@ -29,44 +31,10 @@ export const LANE_ID_TO_DISPLAY_NAME: Record<number, string> = {
   117: '신림선',
 };
 
-// 색상 출처: 서울/수도권/광역철도(laneID 1~9, 21-22, 91, 101~117)는 "서울 도시철도"/
-// "수도권 도시철도(중전철/경전철)"/"광역철도" 공식 색상 고시 자료(Munsell/NCS/PANTONE/
-// CMYK까지 명시된 정식 문서)에서 가져온 값. 나머지(31,41-43,48,51,71-74,78,79)는
-// 각 도시철도 노선색을 따로 조사해서 채운 값.
-export const LANE_ID_TO_COLOR: Record<number, string> = {
-  1: '#004A85', 2: '#00A23F', 3: '#ED6C00', 4: '#009BCE', 5: '#794698',
-  6: '#7C4932', 7: '#6E7E31', 8: '#D11D70', 9: '#A49D87',
-  21: '#B4C7E7', 22: '#F4A462',
-  31: '#007448', // 대전
-  41: '#D93F5C', 42: '#00AA80', 43: '#FFB100', 48: '#0054A6', // 대구
-  51: '#009088', // 광주
-  71: '#F06A00', 72: '#81BF48', 73: '#BB8C00', 74: '#217DCB', // 부산
-  78: '#0054A6', 79: '#875CAC', // 부산 동해선/부산-김해경전철
-  91: '#9A6292',
-  101: '#0079AC',
-  104: '#6AC2B3',
-  107: '#44A436',
-  108: '#007A62',
-  109: '#B81B30',
-  110: '#F0831E',
-  112: '#0B318F',
-  113: '#BACC50',
-  114: '#5EAC41',
-  115: '#957326',
-  116: '#ECA300',
-  117: '#5E7DBB',
-};
-
-const DEFAULT_LINE_COLOR = '#8E8E93';
-
-// 버스 막대바/타임라인 세로선/지도 폴리라인·마커의 고정색("카카오맵 방식", 유형 무관,
-// 2026-11-07). 노선 뱃지 색은 더 이상 이 상수나 자체 type→색 매핑표를 쓰지 않고, 서버가
-// 그대로 흘려보내는 ODsay maasRP lane.busLaneColor를 쓴다(2026-11-08) — 지자체마다 버스
-// 색상 체계가 실제로 다르고 공식 자료도 부실해서(서울/인천/제주는 간선=파랑·지선=초록이
-// 겹치지만 대구는 유형별 색상을 한 색으로 통합, 부산은 유형별 색상 체계 자체가 없음) 자체
-// 테이블을 지자체별로 유지보수하는 게 실익이 없다고 판단함. 이 상수는 busLaneColor가 혹시
-// 없을 때(값이 비어있는 극히 드문 경우를 위한 최후 안전망)의 뱃지 폴백으로도 재사용한다.
-export const BUS_SEGMENT_COLOR = '#0EA5A4';
+// 색상값 자체는 src/config/theme.ts의 staticColors로 옮겨졌다(2026-11-12, 다크모드
+// 토큰화 작업 — 노선명/라벨 조회 로직만 이 파일에 남기고, "어떤 값인지"는 테마 파일
+// 하나로 모았다). 아래 함수들은 그 값을 가져와 laneId/busType으로 조회만 담당한다.
+export const BUS_SEGMENT_COLOR = staticColors.bus.common;
 
 // 네이버/카카오맵처럼 "5511(지선)"으로 유형을 병기하기 위한 라벨 — ODsay 버스노선 타입 전체를
 // 담는다(색상 매핑은 공식 색이 없는 일반/좌석/외곽까지 굳이 안 정하지만, 라벨은 값이 있는 한
@@ -97,8 +65,8 @@ export function getBusTypeLabel(busType: number | null | undefined): string | nu
 }
 
 export function getSubwayLineColor(laneId: number | null | undefined): string {
-  if (laneId == null) return DEFAULT_LINE_COLOR;
-  return LANE_ID_TO_COLOR[laneId] ?? DEFAULT_LINE_COLOR;
+  if (laneId == null) return staticColors.subway.default;
+  return staticColors.subway.byLaneId[laneId] ?? staticColors.subway.default;
 }
 
 // 호출부가 null일 때 보여줄 문구(예: "노선 미상")를 스스로 고르도록 null을 반환한다 —

@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { AlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
@@ -16,7 +17,7 @@ export default function AlarmTimeBlock({ display, trailing }: Props) {
     <View>
       <View style={styles.heroRow}>
         <Text style={styles.hero} numberOfLines={1}>{display.heroText}</Text>
-        {isPendingGps && <ActivityIndicator size="small" color="#8A8A8E" style={styles.heroSpinner} />}
+        {isPendingGps && <ActivityIndicator size="small" color={colors.mutedForeground} style={styles.heroSpinner} />}
       </View>
       <View style={styles.subRow}>
         <Text style={styles.sub} numberOfLines={1}>{display.subText}</Text>
@@ -28,8 +29,8 @@ export default function AlarmTimeBlock({ display, trailing }: Props) {
 
 const styles = StyleSheet.create({
   heroRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 3 },
-  hero: { fontSize: 14, fontWeight: '700', color: '#1A1A1A', flexShrink: 1 },
+  hero: { fontSize: 14, fontWeight: '700', color: colors.foreground, flexShrink: 1 },
   heroSpinner: { marginLeft: 6 },
   subRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  sub: { fontSize: 12, fontWeight: '500', color: '#8A8A8E' },
+  sub: { fontSize: 12, fontWeight: '500', color: colors.mutedForeground },
 });

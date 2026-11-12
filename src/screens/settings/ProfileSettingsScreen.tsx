@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { createMembersApi } from '@/src/api/members';
 import { createAuthApi } from '@/src/api/auth';
 import { alarmService } from '@/src/services/alarmService';
@@ -78,7 +79,7 @@ export default function ProfileSettingsScreen() {
     <SafeAreaView style={styles.container}>
       {/* 닫기 버튼 */}
       <TouchableOpacity style={styles.closeButton} onPress={() => router.back()}>
-        <Feather name="x" size={24} color="#1A1A1A" />
+        <Feather name="x" size={24} color={colors.foreground} />
       </TouchableOpacity>
 
       {/* 닉네임 */}
@@ -93,9 +94,9 @@ export default function ProfileSettingsScreen() {
           onPress={() => router.push('/change-nickname')}
           activeOpacity={0.7}
         >
-          <Feather name="user" size={17} color="#0A84FF" />
+          <Feather name="user" size={17} color={colors.personal} />
           <Text style={styles.menuButtonText}>닉네임 변경</Text>
-          <Feather name="chevron-right" size={16} color="#B0B0B4" />
+          <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -103,9 +104,9 @@ export default function ProfileSettingsScreen() {
           onPress={() => router.push('/change-password')}
           activeOpacity={0.7}
         >
-          <Feather name="lock" size={17} color="#0A84FF" />
+          <Feather name="lock" size={17} color={colors.personal} />
           <Text style={styles.menuButtonText}>비밀번호 변경</Text>
-          <Feather name="chevron-right" size={16} color="#B0B0B4" />
+          <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -113,9 +114,9 @@ export default function ProfileSettingsScreen() {
           onPress={() => router.push('/permission-setup')}
           activeOpacity={0.7}
         >
-          <Feather name="shield" size={17} color="#0A84FF" />
+          <Feather name="shield" size={17} color={colors.personal} />
           <Text style={styles.menuButtonText}>필수 권한 설정 확인</Text>
-          <Feather name="chevron-right" size={16} color="#B0B0B4" />
+          <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -123,9 +124,9 @@ export default function ProfileSettingsScreen() {
           onPress={() => router.push('/alarm-sound-setup')}
           activeOpacity={0.7}
         >
-          <Feather name="volume-2" size={17} color="#0A84FF" />
+          <Feather name="volume-2" size={17} color={colors.personal} />
           <Text style={styles.menuButtonText}>알람 소리 설정</Text>
-          <Feather name="chevron-right" size={16} color="#B0B0B4" />
+          <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
         </TouchableOpacity>
       </View>
 
@@ -153,7 +154,7 @@ export default function ProfileSettingsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
   },
   closeButton: {
     alignSelf: 'flex-start',
@@ -167,7 +168,7 @@ const styles = StyleSheet.create({
   nickname: {
     fontSize: 24,
     fontWeight: '700',
-    color: '#1A1A1A',
+    color: colors.foreground,
   },
   buttonGroup: {
     paddingHorizontal: 24,
@@ -178,7 +179,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#F7F7F8',
+    backgroundColor: colors.input,
     borderRadius: 16,
     paddingVertical: 16,
     paddingHorizontal: 16,
@@ -187,10 +188,10 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     fontWeight: '600',
-    color: '#1A1A1A',
+    color: colors.foreground,
   },
   logoutButton: { justifyContent: 'center' },
-  logoutButtonText: { flex: 0, textAlign: 'center', color: '#8A8A8E', fontWeight: '500' },
+  logoutButtonText: { flex: 0, textAlign: 'center', color: colors.mutedForeground, fontWeight: '500' },
   deleteContainer: {
     position: 'absolute',
     bottom: 48,
@@ -199,7 +200,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   deleteButton: {
-    backgroundColor: '#FF453A',
+    backgroundColor: colors.destructive,
     borderRadius: 24,
     paddingVertical: 14,
     paddingHorizontal: 48,
@@ -208,6 +209,6 @@ const styles = StyleSheet.create({
   deleteButtonText: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: colors.inverseText,
   },
 });

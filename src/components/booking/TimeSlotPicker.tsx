@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { StyleSheet, Text, View } from 'react-native';
 
 /** 시간 슬롯 선택 UI — 디자인 확정 후 슬롯 그리드·리스트로 확장 */
@@ -14,9 +15,9 @@ const styles = StyleSheet.create({
     minHeight: 48,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#eee',
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  hint: { fontSize: 13, color: '#888' },
+  hint: { fontSize: 13, color: colors.mutedForeground },
 });

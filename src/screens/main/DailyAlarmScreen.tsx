@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { getErrorMessage } from '@/src/api/client';
 import { createAppointmentsApi } from '@/src/api/appointments';
@@ -283,7 +284,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
           onClose();
           InteractionManager.runAfterInteractions(() => setSelectedDate(todayStr));
         }}>
-          <Feather name="chevron-left" size={20} color="#1A1A1A" />
+          <Feather name="chevron-left" size={20} color={colors.foreground} />
           <Text style={styles.backMonth}>{selectedMonth}월</Text>
         </TouchableOpacity>
       </View>
@@ -521,8 +522,8 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
 }
 
 const styles = StyleSheet.create({
-  indicator: { backgroundColor: '#DDDDDD', width: 40 },
-  background: { backgroundColor: '#FFFFFF', borderRadius: 20 },
+  indicator: { backgroundColor: colors.border, width: 40 },
+  background: { backgroundColor: colors.card, borderRadius: 20 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -533,7 +534,7 @@ const styles = StyleSheet.create({
   backButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F0F0F0',
+    backgroundColor: colors.input,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 20,
@@ -542,12 +543,12 @@ const styles = StyleSheet.create({
   backMonth: {
     fontSize: 15,
     fontWeight: '500',
-    color: '#1A1A1A',
+    color: colors.foreground,
   },
   dateTitle: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#FF453A',
+    color: colors.destructive,
     paddingHorizontal: 20,
     marginBottom: 20,
   },
@@ -565,12 +566,12 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#1A1A1A',
+    color: colors.foreground,
   },
   sectionAddBtn: {
     width: 32, height: 32, borderRadius: 16,
     alignItems: 'center', justifyContent: 'center',
   },
 
-  repeatLabel: { fontSize: 12, color: '#888888' },
+  repeatLabel: { fontSize: 12, color: colors.mutedForeground },
 });

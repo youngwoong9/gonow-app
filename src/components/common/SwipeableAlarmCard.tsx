@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { Feather } from '@expo/vector-icons';
 import React, { useRef } from 'react';
 import { Animated, StyleSheet, TouchableOpacity, View } from 'react-native';
@@ -13,7 +14,7 @@ interface Props {
   btnColor?: string;
 }
 
-export default function SwipeableAlarmCard({ children, onDelete, icon = 'trash', btnColor = '#FF453A' }: Props) {
+export default function SwipeableAlarmCard({ children, onDelete, icon = 'trash', btnColor = colors.destructive }: Props) {
   const translateX = useRef(new Animated.Value(0)).current;
   const isOpen = useRef(false);
   const dragX = useRef(0);
@@ -85,7 +86,7 @@ export default function SwipeableAlarmCard({ children, onDelete, icon = 'trash',
         ]}
       >
         <TouchableOpacity style={[styles.deleteBtn, { backgroundColor: btnColor, shadowColor: btnColor }]} onPress={handleDelete} activeOpacity={0.8}>
-          <Feather name={icon as any} size={22} color="#FFFFFF" />
+          <Feather name={icon as any} size={22} color={colors.inverseText} />
         </TouchableOpacity>
       </Animated.View>
 
@@ -124,10 +125,10 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: '#FF453A',
+    backgroundColor: colors.destructive,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#FF453A',
+    shadowColor: colors.destructive,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.3,
     shadowRadius: 4,

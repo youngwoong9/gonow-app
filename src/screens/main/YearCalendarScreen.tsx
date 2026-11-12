@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -63,7 +64,7 @@ const MiniMonth = memo(function MiniMonth({
       <View style={styles.miniWeekdayRow}>
         {DAYS.map((d, i) => (
           <Text key={d} style={[
-            { width: daySize, textAlign: 'center', fontSize: 8, color: '#AAAAAA', fontWeight: '500' },
+            { width: daySize, textAlign: 'center', fontSize: 8, color: colors.mutedForeground, fontWeight: '500' },
             i === 0 && styles.sundayText,
             i === 6 && styles.saturdayText,
           ]}>
@@ -212,11 +213,11 @@ export default function YearCalendarScreen() {
         <View style={{ flex: 1 }} />
         <View style={styles.headerIconPill}>
           <TouchableOpacity style={styles.headerIconBtn} onPress={() => router.push('/home-address')}>
-            <Feather name="home" size={20} color="#1A1A1A" />
+            <Feather name="home" size={20} color={colors.foreground} />
           </TouchableOpacity>
           <View style={styles.headerIconDivider} />
           <TouchableOpacity style={styles.headerIconBtn} onPress={() => router.push('/profile-settings')}>
-            <Feather name="user" size={20} color="#1A1A1A" />
+            <Feather name="user" size={20} color={colors.foreground} />
           </TouchableOpacity>
         </View>
       </View>
@@ -256,36 +257,36 @@ export default function YearCalendarScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: colors.card },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 20,
     paddingVertical: 10,
   },
-  headerIconPill: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F0F0F0', borderRadius: 20, overflow: 'hidden' },
+  headerIconPill: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.input, borderRadius: 20, overflow: 'hidden' },
   headerIconBtn: { paddingHorizontal: 12, paddingVertical: 8 },
-  headerIconDivider: { width: StyleSheet.hairlineWidth, height: 20, backgroundColor: '#CCCCCC' },
+  headerIconDivider: { width: StyleSheet.hairlineWidth, height: 20, backgroundColor: colors.muted },
   calendarArea: { flex: 1 },
-  yearTitle: { fontSize: 36, fontWeight: '800', color: '#FF453A' },
+  yearTitle: { fontSize: 36, fontWeight: '800', color: colors.destructive },
   miniMonth: { flex: 1 },
-  miniMonthTitle: { fontSize: 12, fontWeight: '700', color: '#1A1A1A', marginBottom: 3 },
-  currentMonthTitle: { color: '#FF453A' },
+  miniMonthTitle: { fontSize: 12, fontWeight: '700', color: colors.foreground, marginBottom: 3 },
+  currentMonthTitle: { color: colors.destructive },
   miniWeekdayRow: { flexDirection: 'row', justifyContent: 'center', marginBottom: 1 },
-  sundayText: { color: '#FF453A' },
-  saturdayText: { color: '#0A84FF' },
-  todayCircle: { backgroundColor: '#FFCE0C' },
-  miniDayNum: { fontSize: 9, color: '#1A1A1A', fontWeight: '400' },
-  todayText: { color: '#1A1A1A', fontWeight: '700' },
+  sundayText: { color: colors.destructive },
+  saturdayText: { color: colors.personal },
+  todayCircle: { backgroundColor: colors.primary },
+  miniDayNum: { fontSize: 9, color: colors.foreground, fontWeight: '400' },
+  todayText: { color: colors.foreground, fontWeight: '700' },
   bottomBar: {
     paddingHorizontal: 24,
     paddingTop: 12,
     paddingBottom: Platform.OS === 'ios' ? 28 : 12,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E8E8E8',
-    backgroundColor: '#FFFFFF',
+    borderTopColor: colors.border,
+    backgroundColor: colors.card,
   },
   todayBtn: { alignItems: 'center', justifyContent: 'center', minWidth: 44, alignSelf: 'flex-start' },
-  todayBtnNum: { fontSize: 20, fontWeight: '300', color: '#FF453A', lineHeight: 24 },
-  todayBtnLabel: { fontSize: 11, color: '#FF453A', fontWeight: '500' },
+  todayBtnNum: { fontSize: 20, fontWeight: '300', color: colors.destructive, lineHeight: 24 },
+  todayBtnLabel: { fontSize: 11, color: colors.destructive, fontWeight: '500' },
 });

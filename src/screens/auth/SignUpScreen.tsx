@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -127,7 +128,7 @@ export default function SignUpScreen() {
                 emailStatus === 'error' && styles.inputError,
               ]}
               placeholder="email@email.com"
-              placeholderTextColor="#BBBBBB"
+              placeholderTextColor={colors.mutedForeground}
               value={email}
               onChangeText={(t) => setEmail(t)}
               keyboardType="email-address"
@@ -146,7 +147,7 @@ export default function SignUpScreen() {
             <TextInput
               style={[styles.input, isPasswordInvalid && styles.inputError]}
               placeholder="비밀번호"
-              placeholderTextColor="#BBBBBB"
+              placeholderTextColor={colors.mutedForeground}
               value={password}
               onChangeText={setPassword}
               secureTextEntry
@@ -167,7 +168,7 @@ export default function SignUpScreen() {
                   : null,
               ]}
               placeholder="비밀번호 확인"
-              placeholderTextColor="#BBBBBB"
+              placeholderTextColor={colors.mutedForeground}
               value={passwordConfirm}
               onChangeText={setPasswordConfirm}
               secureTextEntry
@@ -184,7 +185,7 @@ export default function SignUpScreen() {
                 nicknameStatus === 'error' && styles.inputError,
               ]}
               placeholder="12글자 이내로 입력하세요."
-              placeholderTextColor="#BBBBBB"
+              placeholderTextColor={colors.mutedForeground}
               value={nickname}
               onChangeText={(t) => { if (t.length <= 12) setNickname(t); }}
               maxLength={12}
@@ -216,7 +217,7 @@ export default function SignUpScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
   },
   scrollContent: {
     paddingHorizontal: 32,
@@ -228,13 +229,13 @@ const styles = StyleSheet.create({
   },
   backArrow: {
     fontSize: 32,
-    color: '#1A1A1A',
+    color: colors.foreground,
     lineHeight: 36,
   },
   title: {
     fontSize: 26,
     fontWeight: '700',
-    color: '#1A1A1A',
+    color: colors.foreground,
     textAlign: 'center',
     marginBottom: 32,
   },
@@ -244,7 +245,7 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 14,
     fontWeight: '500',
-    color: '#333333',
+    color: colors.foreground,
     marginBottom: 6,
     marginTop: 16,
   },
@@ -252,49 +253,49 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 48,
     borderWidth: 1.5,
-    borderColor: '#DDDDDD',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 16,
     fontSize: 14,
-    color: '#1A1A1A',
-    backgroundColor: '#FFFFFF',
+    color: colors.foreground,
+    backgroundColor: colors.card,
   },
   inputOk: {
-    borderColor: '#30D158',
+    borderColor: colors.success,
   },
   inputError: {
-    borderColor: '#FF4444',
+    borderColor: colors.destructive,
   },
   okText: {
     fontSize: 12,
-    color: '#30D158',
+    color: colors.success,
     marginTop: 4,
   },
   errorText: {
     fontSize: 12,
-    color: '#FF4444',
+    color: colors.destructive,
     marginTop: 4,
   },
   checkingText: {
     fontSize: 12,
-    color: '#AAAAAA',
+    color: colors.mutedForeground,
     marginTop: 4,
   },
   signUpButton: {
     width: '100%',
     height: 52,
-    backgroundColor: '#FFCE0C',
+    backgroundColor: colors.primary,
     borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 36,
   },
   signUpButtonDisabled: {
-    backgroundColor: '#CCCCCC',
+    backgroundColor: colors.muted,
   },
   signUpButtonText: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#1A1A1A',
+    color: colors.foreground,
   },
 });

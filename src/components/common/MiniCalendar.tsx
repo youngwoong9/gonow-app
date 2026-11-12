@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { Feather } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -61,11 +62,11 @@ export default function MiniCalendar({ selectedDate, onSelectDate }: Props) {
     <View style={styles.container}>
       <View style={styles.monthHeader}>
         <TouchableOpacity onPress={prevMonth} style={styles.navBtn}>
-          <Feather name="chevron-left" size={22} color="#1A1A1A" />
+          <Feather name="chevron-left" size={22} color={colors.foreground} />
         </TouchableOpacity>
         <Text style={styles.monthTitle}>{year}년 {month}월</Text>
         <TouchableOpacity onPress={nextMonth} style={styles.navBtn}>
-          <Feather name="chevron-right" size={22} color="#1A1A1A" />
+          <Feather name="chevron-right" size={22} color={colors.foreground} />
         </TouchableOpacity>
       </View>
 
@@ -122,18 +123,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between', marginBottom: 12,
   },
   navBtn: { padding: 8 },
-  monthTitle: { fontSize: 16, fontWeight: '700', color: '#1A1A1A' },
+  monthTitle: { fontSize: 16, fontWeight: '700', color: colors.foreground },
   weekdayRow: { flexDirection: 'row', marginBottom: 4 },
-  weekdayText: { flex: 1, textAlign: 'center', fontSize: 12, fontWeight: '500', color: '#AAAAAA' },
-  sundayText: { color: '#FF453A' },
-  saturdayText: { color: '#0A84FF' },
+  weekdayText: { flex: 1, textAlign: 'center', fontSize: 12, fontWeight: '500', color: colors.mutedForeground },
+  sundayText: { color: colors.destructive },
+  saturdayText: { color: colors.personal },
   weekRow: { flexDirection: 'row' },
   dayCell: { flex: 1, alignItems: 'center', paddingVertical: 3 },
   dayNumWrap: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  todayCircle: { backgroundColor: '#FFCE0C' },
-  selectedCircle: { backgroundColor: '#1A1A1A' },
-  dayNum: { fontSize: 15, fontWeight: '400', color: '#1A1A1A' },
-  todayDayText: { color: '#1A1A1A', fontWeight: '700' },
-  selectedDayText: { color: '#FFFFFF', fontWeight: '700' },
-  otherMonthDay: { color: '#C8C8C8' },
+  todayCircle: { backgroundColor: colors.primary },
+  selectedCircle: { backgroundColor: colors.inverseSurface },
+  dayNum: { fontSize: 15, fontWeight: '400', color: colors.foreground },
+  todayDayText: { color: colors.foreground, fontWeight: '700' },
+  selectedDayText: { color: colors.inverseText, fontWeight: '700' },
+  otherMonthDay: { color: colors.muted },
 });

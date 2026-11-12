@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -183,7 +184,7 @@ export default function EmailVerifyScreen() {
           <TextInput
             style={styles.codeInput}
             placeholder="6자리 코드 입력"
-            placeholderTextColor="#BBBBBB"
+            placeholderTextColor={colors.mutedForeground}
             value={code}
             onChangeText={(t) => setCode(t.replace(/[^0-9]/g, '').slice(0, 6))}
             keyboardType="number-pad"
@@ -199,7 +200,7 @@ export default function EmailVerifyScreen() {
             disabled={cooldown > 0 || resending}
           >
             {resending ? (
-              <ActivityIndicator size="small" color="#888888" />
+              <ActivityIndicator size="small" color={colors.mutedForeground} />
             ) : (
               <Text style={[styles.resendText, cooldown > 0 && styles.resendTextDisabled]}>
                 {cooldown > 0 ? `${cooldown}초 후 재전송 가능` : '인증코드 재전송'}
@@ -216,7 +217,7 @@ export default function EmailVerifyScreen() {
             disabled={!canConfirm}
           >
             {confirming ? (
-              <ActivityIndicator color="#FFFFFF" />
+              <ActivityIndicator color={colors.inverseText} />
             ) : (
               <Text style={styles.confirmButtonText}>확인</Text>
             )}
@@ -230,7 +231,7 @@ export default function EmailVerifyScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
   },
   content: {
     flex: 1,
@@ -242,26 +243,26 @@ const styles = StyleSheet.create({
   },
   backArrow: {
     fontSize: 32,
-    color: '#1A1A1A',
+    color: colors.foreground,
     lineHeight: 36,
   },
   title: {
     fontSize: 26,
     fontWeight: '700',
-    color: '#1A1A1A',
+    color: colors.foreground,
     textAlign: 'center',
     marginTop: 24,
     marginBottom: 12,
   },
   desc: {
     fontSize: 14,
-    color: '#888888',
+    color: colors.mutedForeground,
     textAlign: 'center',
     lineHeight: 22,
     marginBottom: 32,
   },
   emailLink: {
-    color: '#1A1A1A',
+    color: colors.foreground,
     fontWeight: '600',
     textDecorationLine: 'underline',
   },
@@ -269,18 +270,18 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 52,
     borderWidth: 1.5,
-    borderColor: '#DDDDDD',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 16,
     fontSize: 20,
     letterSpacing: 8,
     textAlign: 'center',
-    color: '#1A1A1A',
-    backgroundColor: '#FFFFFF',
+    color: colors.foreground,
+    backgroundColor: colors.card,
   },
   errorText: {
     fontSize: 12,
-    color: '#FF4444',
+    color: colors.destructive,
     marginTop: 8,
     textAlign: 'center',
   },
@@ -291,11 +292,11 @@ const styles = StyleSheet.create({
   },
   resendText: {
     fontSize: 14,
-    color: '#1A1A1A',
+    color: colors.foreground,
     fontWeight: '500',
   },
   resendTextDisabled: {
-    color: '#AAAAAA',
+    color: colors.mutedForeground,
   },
   footer: {
     paddingHorizontal: 32,
@@ -304,17 +305,17 @@ const styles = StyleSheet.create({
   confirmButton: {
     width: '100%',
     height: 52,
-    backgroundColor: '#1A1A1A',
+    backgroundColor: colors.inverseSurface,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   confirmButtonDisabled: {
-    backgroundColor: '#CCCCCC',
+    backgroundColor: colors.muted,
   },
   confirmButtonText: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: colors.inverseText,
   },
 });

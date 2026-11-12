@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
 import { dedupeCurrentAgainstPlaces } from '@/src/utils/addressSearchHelpers';
 import MiniCalendar from '@/src/components/common/MiniCalendar';
@@ -594,11 +595,11 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
         <View style={{ flex: 1 }}>
           <View style={styles.header}>
             <TouchableOpacity style={styles.headerBtn} onPress={onClose}>
-              <Feather name="x" size={22} color="#1A1A1A" />
+              <Feather name="x" size={22} color={colors.foreground} />
             </TouchableOpacity>
             <Text style={styles.title}>그룹</Text>
             <TouchableOpacity style={styles.inviteBtn} onPress={openJoin}>
-              <Feather name="user-plus" size={18} color="#FFFFFF" />
+              <Feather name="user-plus" size={18} color={colors.inverseText} />
             </TouchableOpacity>
           </View>
 
@@ -679,7 +680,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
             ))}
           </BottomSheetScrollView>
           <TouchableOpacity style={[styles.fab, { bottom: 24 + insets.bottom }]} onPress={openNewGroup} activeOpacity={0.85}>
-            <Feather name="plus" size={24} color="#1A1A1A" />
+            <Feather name="plus" size={24} color={colors.foreground} />
           </TouchableOpacity>
         </View>
       )}
@@ -689,7 +690,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
         <>
           <View style={styles.header}>
             <TouchableOpacity style={styles.headerBtn} onPress={() => setView('list')}>
-              <Feather name="x" size={22} color="#1A1A1A" />
+              <Feather name="x" size={22} color={colors.foreground} />
             </TouchableOpacity>
             <Text style={styles.title}>
               {isEditMode
@@ -697,7 +698,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                 : '그룹 알람 추가'}
             </Text>
             <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-              <Feather name="check" size={20} color="#FFFFFF" />
+              <Feather name="check" size={20} color={colors.inverseText} />
             </TouchableOpacity>
           </View>
 
@@ -709,7 +710,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
             >
               <Feather name="calendar" size={17} color={ALARM_TYPE_META.group.color} />
               <Text style={styles.fieldValue}>{editAlarm.date ? formatDateLabel(editAlarm.date) : '날짜 선택'}</Text>
-              {editAlarm.isCurrentUserHost !== false && <Feather name="chevron-right" size={16} color="#B0B0B4" />}
+              {editAlarm.isCurrentUserHost !== false && <Feather name="chevron-right" size={16} color={colors.mutedForeground} />}
             </TouchableOpacity>
 
             <View
@@ -724,8 +725,8 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                   style={styles.picker}
                   itemStyle={styles.pickerItem}
                 >
-                  <Picker.Item label="오전" value="오전" color="#1A1A1A" />
-                  <Picker.Item label="오후" value="오후" color="#1A1A1A" />
+                  <Picker.Item label="오전" value="오전" color={colors.foreground} />
+                  <Picker.Item label="오후" value="오후" color={colors.foreground} />
                 </Picker>
                 <Picker
                   selectedValue={editAlarm.hour}
@@ -733,7 +734,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                   style={styles.picker}
                   itemStyle={styles.pickerItem}
                 >
-                  {HOURS.map((h) => <Picker.Item key={h} label={h} value={h} color="#1A1A1A" />)}
+                  {HOURS.map((h) => <Picker.Item key={h} label={h} value={h} color={colors.foreground} />)}
                 </Picker>
                 <Picker
                   selectedValue={editAlarm.minute}
@@ -741,7 +742,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                   style={styles.picker}
                   itemStyle={styles.pickerItem}
                 >
-                  {MINUTES.map((m) => <Picker.Item key={m} label={m} value={m} color="#1A1A1A" />)}
+                  {MINUTES.map((m) => <Picker.Item key={m} label={m} value={m} color={colors.foreground} />)}
                 </Picker>
               </View>
             </View>
@@ -774,7 +775,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                         )}
                         {editAlarm.isCurrentUserHost && !member.isHost && (
                           <TouchableOpacity onPress={() => handleKickMember(member)} style={{ marginLeft: 16 }}>
-                            <Entypo name="block" size={22} color="#FF453A" />
+                            <Entypo name="block" size={22} color={colors.destructive} />
                           </TouchableOpacity>
                         )}
                       </View>
@@ -797,7 +798,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
               >
                 <Feather name="map-pin" size={17} color={ALARM_TYPE_META.group.color} />
                 <Text style={styles.fieldValue} numberOfLines={1}>{editAlarm.place || '목적지 선택'}</Text>
-                {editAlarm.isCurrentUserHost !== false && <Feather name="chevron-right" size={16} color="#B0B0B4" />}
+                {editAlarm.isCurrentUserHost !== false && <Feather name="chevron-right" size={16} color={colors.mutedForeground} />}
               </TouchableOpacity>
             </View>
 
@@ -808,8 +809,8 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                 value={editAlarm.transport}
                 onChange={(v) => setEditAlarm((prev) => ({ ...prev, transport: v }))}
                 options={[
-                  { value: 'public', label: '대중교통', icon: (sel) => <MaterialCommunityIcons name="bus-side" size={16} color={sel ? '#1A1A1A' : '#8A8A8E'} /> },
-                  { value: 'car', label: '자가용', icon: (sel) => <FontAwesome5 name="car-side" size={14} color={sel ? '#1A1A1A' : '#8A8A8E'} /> },
+                  { value: 'public', label: '대중교통', icon: (sel) => <MaterialCommunityIcons name="bus-side" size={16} color={sel ? colors.foreground : colors.mutedForeground} /> },
+                  { value: 'car', label: '자가용', icon: (sel) => <FontAwesome5 name="car-side" size={14} color={sel ? colors.foreground : colors.mutedForeground} /> },
                 ]}
               />
             </View>
@@ -826,7 +827,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                     <>
                       <Text style={styles.fieldValue}>{editAlarm.inviteCode}</Text>
                       <TouchableOpacity onPress={shareInviteCode}>
-                        <Feather name="share" size={17} color="#B0B0B4" />
+                        <Feather name="share" size={17} color={colors.mutedForeground} />
                       </TouchableOpacity>
                     </>
                   )}
@@ -858,11 +859,11 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
         <>
           <View style={styles.header}>
             <TouchableOpacity style={styles.headerBtn} onPress={() => setView('list')}>
-              <Feather name="chevron-left" size={22} color="#1A1A1A" />
+              <Feather name="chevron-left" size={22} color={colors.foreground} />
             </TouchableOpacity>
             <Text style={styles.title}>초대코드로 참여</Text>
             <TouchableOpacity style={styles.saveBtn} onPress={handleJoin}>
-              <Feather name="check" size={20} color="#FFFFFF" />
+              <Feather name="check" size={20} color={colors.inverseText} />
             </TouchableOpacity>
           </View>
           <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -871,7 +872,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
               <TextInput
                 style={styles.inviteInput}
                 placeholder="초대코드를 입력하세요"
-                placeholderTextColor="#BBBBBB"
+                placeholderTextColor={colors.mutedForeground}
                 value={inviteCode}
                 onChangeText={(t) => { setInviteCode(t); setInviteError(''); }}
                 autoCapitalize="none"
@@ -904,7 +905,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
         <>
           <View style={styles.header}>
             <TouchableOpacity style={styles.headerBtn} onPress={() => setView('edit')}>
-              <Feather name="chevron-left" size={22} color="#1A1A1A" />
+              <Feather name="chevron-left" size={22} color={colors.foreground} />
             </TouchableOpacity>
             <Text style={styles.title}>날짜 선택</Text>
             <View style={{ width: 36 }} />
@@ -926,11 +927,11 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
         <>
           <View style={styles.header}>
             <TouchableOpacity style={styles.headerBtn} onPress={() => setView('edit')}>
-              <Feather name="chevron-left" size={22} color="#1A1A1A" />
+              <Feather name="chevron-left" size={22} color={colors.foreground} />
             </TouchableOpacity>
             <Text style={styles.title}>목적지</Text>
             <TouchableOpacity style={styles.saveBtn} onPress={handlePlaceConfirm}>
-              <Feather name="check" size={20} color="#FFFFFF" />
+              <Feather name="check" size={20} color={colors.inverseText} />
             </TouchableOpacity>
           </View>
           <AddressSearchView
@@ -960,8 +961,8 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
 }
 
 const styles = StyleSheet.create({
-  indicator: { backgroundColor: '#DDDDDD', width: 40 },
-  background: { backgroundColor: '#FFFFFF', borderRadius: 20 },
+  indicator: { backgroundColor: colors.border, width: 40 },
+  background: { backgroundColor: colors.card, borderRadius: 20 },
   header: {
     flexDirection: 'row', alignItems: 'center',
     justifyContent: 'space-between',
@@ -969,9 +970,9 @@ const styles = StyleSheet.create({
   },
   headerBtn: {
     width: 36, height: 36, borderRadius: 18,
-    backgroundColor: '#E0E0E0', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.border, alignItems: 'center', justifyContent: 'center',
   },
-  title: { fontSize: 16, fontWeight: '600', color: '#1A1A1A' },
+  title: { fontSize: 16, fontWeight: '600', color: colors.foreground },
   saveBtn: {
     width: 36, height: 36, borderRadius: 18,
     backgroundColor: ALARM_TYPE_META.group.color, alignItems: 'center', justifyContent: 'center',
@@ -982,60 +983,60 @@ const styles = StyleSheet.create({
   },
   fab: {
     position: 'absolute', right: 20, bottom: 24, width: 56, height: 56, borderRadius: 20,
-    backgroundColor: '#FFCE0C', alignItems: 'center', justifyContent: 'center',
-    shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.2, shadowRadius: 6, elevation: 4,
+    backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center',
+    shadowColor: colors.shadow, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.2, shadowRadius: 6, elevation: 4,
   },
   datePillContainer: { alignItems: 'center', marginBottom: 16 },
   datePill: {
-    backgroundColor: '#E8E8E8', borderRadius: 20,
+    backgroundColor: colors.border, borderRadius: 20,
     paddingHorizontal: 24, paddingVertical: 6,
   },
-  datePillText: { fontSize: 13, fontWeight: '500', color: '#FF453A' },
+  datePillText: { fontSize: 13, fontWeight: '500', color: colors.destructive },
   content: { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
   pickerContainer: {
     flexDirection: 'row',
-    backgroundColor: '#F7F7F8', borderRadius: 14,
+    backgroundColor: colors.input, borderRadius: 14,
     overflow: 'hidden', height: Platform.OS === 'ios' ? 200 : 56,
     marginTop: 8,
   },
   pickerDisabled: { opacity: 0.4 },
   picker: { flex: 1 },
-  pickerItem: { fontSize: 20, color: '#1A1A1A', height: 200 },
+  pickerItem: { fontSize: 20, color: colors.foreground, height: 200 },
   fieldGroup: { marginBottom: 16 },
-  fieldGroupLabel: { fontSize: 12, fontWeight: '600', color: '#8A8A8E', marginBottom: 8 },
+  fieldGroupLabel: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground, marginBottom: 8 },
   fieldRow: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
-    backgroundColor: '#F7F7F8', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 14,
+    backgroundColor: colors.input, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 14,
   },
   fieldRowDisabled: { opacity: 0.5 },
-  fieldValue: { flex: 1, fontSize: 15, fontWeight: '600', color: '#1A1A1A' },
-  timeCard: { backgroundColor: '#F7F7F8', borderRadius: 18, padding: 12, marginBottom: 16 },
-  timeCardLabel: { fontSize: 12, fontWeight: '600', color: '#8A8A8E', textAlign: 'center' },
+  fieldValue: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.foreground },
+  timeCard: { backgroundColor: colors.input, borderRadius: 18, padding: 12, marginBottom: 16 },
+  timeCardLabel: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground, textAlign: 'center' },
   section: { marginBottom: 16 },
-  sectionTitle: { fontSize: 15, fontWeight: '600', color: '#1A1A1A', marginBottom: 8 },
-  optionBox: { backgroundColor: '#F5F5F5', borderRadius: 12, paddingHorizontal: 16 },
+  sectionTitle: { fontSize: 15, fontWeight: '600', color: colors.foreground, marginBottom: 8 },
+  optionBox: { backgroundColor: colors.input, borderRadius: 12, paddingHorizontal: 16 },
   memberLoadingBox: { paddingVertical: 16, alignItems: 'center', justifyContent: 'center' },
   optionRow: {
     flexDirection: 'row', alignItems: 'center',
     justifyContent: 'space-between', height: 50,
   },
-  optionLabel: { fontSize: 15, color: '#1A1A1A' },
+  optionLabel: { fontSize: 15, color: colors.foreground },
   memberRow: { height: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   memberLeft: { flexDirection: 'row', alignItems: 'center' },
   memberRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  memberName: { fontSize: 15, color: '#1A1A1A' },
-  separator: { height: StyleSheet.hairlineWidth, backgroundColor: '#DDDDDD' },
+  memberName: { fontSize: 15, color: colors.foreground },
+  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
   deleteContainer: { alignItems: 'center', marginTop: 8 },
   deleteButton: {
-    backgroundColor: '#FF453A', borderRadius: 24,
+    backgroundColor: colors.destructive, borderRadius: 24,
     paddingVertical: 14, paddingHorizontal: 48,
   },
-  deleteButtonText: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
+  deleteButtonText: { fontSize: 16, fontWeight: '600', color: colors.inverseText },
 
-  joinLabel: { fontSize: 13, fontWeight: '600', color: '#888888', marginBottom: 8 },
-  inviteInputBox: { backgroundColor: '#F5F5F5', borderRadius: 12, paddingHorizontal: 16, height: 52, justifyContent: 'center', borderWidth: 1.5, borderColor: 'transparent' },
-  inviteInputBoxError: { borderColor: '#FF453A' },
-  inviteInput: { fontSize: 16, color: '#1A1A1A', letterSpacing: 2 },
-  inviteError: { fontSize: 12, color: '#FF453A', marginTop: 6 },
-  joinDesc: { fontSize: 13, color: '#AAAAAA', marginTop: 12, textAlign: 'center' },
+  joinLabel: { fontSize: 13, fontWeight: '600', color: colors.mutedForeground, marginBottom: 8 },
+  inviteInputBox: { backgroundColor: colors.input, borderRadius: 12, paddingHorizontal: 16, height: 52, justifyContent: 'center', borderWidth: 1.5, borderColor: 'transparent' },
+  inviteInputBoxError: { borderColor: colors.destructive },
+  inviteInput: { fontSize: 16, color: colors.foreground, letterSpacing: 2 },
+  inviteError: { fontSize: 12, color: colors.destructive, marginTop: 6 },
+  joinDesc: { fontSize: 13, color: colors.mutedForeground, marginTop: 12, textAlign: 'center' },
 });

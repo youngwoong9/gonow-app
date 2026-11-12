@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import React, { useEffect, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -228,7 +229,7 @@ export default function AlarmSoundSettingsScreen() {
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()} hitSlop={12}>
-          <Feather name="chevron-left" size={26} color="#1A1A1A" />
+          <Feather name="chevron-left" size={26} color={colors.foreground} />
         </TouchableOpacity>
         <Text style={styles.title}>알람 소리 설정</Text>
         <View style={{ width: 26 }} />
@@ -252,7 +253,7 @@ export default function AlarmSoundSettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: colors.card },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -261,10 +262,10 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 8,
   },
-  title: { fontSize: 17, fontWeight: '700', color: '#1A1A1A' },
+  title: { fontSize: 17, fontWeight: '700', color: colors.foreground },
   subtitle: {
     fontSize: 13,
-    color: '#888888',
+    color: colors.mutedForeground,
     lineHeight: 19,
     paddingHorizontal: 24,
     paddingBottom: 12,
@@ -273,26 +274,26 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#AAAAAA',
+    color: colors.mutedForeground,
     marginTop: 8,
     marginBottom: 2,
   },
   card: {
-    backgroundColor: '#F7F7F8',
+    backgroundColor: colors.input,
     borderRadius: 16,
     padding: 16,
   },
-  cardTitle: { flex: 1, fontSize: 15, fontWeight: '700', color: '#1A1A1A' },
-  cardDesc: { fontSize: 13, color: '#666666', lineHeight: 19, marginTop: 6 },
-  unsupportedText: { marginTop: 10, fontSize: 12, color: '#AAAAAA' },
-  toggleRow: { flexDirection: 'row', marginTop: 10, gap: 4, backgroundColor: '#F0F0F1', borderRadius: 14, padding: 4 },
+  cardTitle: { flex: 1, fontSize: 15, fontWeight: '700', color: colors.foreground },
+  cardDesc: { fontSize: 13, color: colors.mutedForeground, lineHeight: 19, marginTop: 6 },
+  unsupportedText: { marginTop: 10, fontSize: 12, color: colors.mutedForeground },
+  toggleRow: { flexDirection: 'row', marginTop: 10, gap: 4, backgroundColor: colors.input, borderRadius: 14, padding: 4 },
   toggleButton: {
     flex: 1,
     alignItems: 'center',
     borderRadius: 11,
     paddingVertical: 8,
   },
-  toggleButtonActive: { backgroundColor: '#FFCE0C' },
-  toggleButtonText: { color: '#8A8A8E', fontSize: 13, fontWeight: '600' },
-  toggleButtonTextActive: { color: '#1A1A1A', fontWeight: '700' },
+  toggleButtonActive: { backgroundColor: colors.primary },
+  toggleButtonText: { color: colors.mutedForeground, fontSize: 13, fontWeight: '600' },
+  toggleButtonTextActive: { color: colors.foreground, fontWeight: '700' },
 });

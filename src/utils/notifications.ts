@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import notifee, {
   AndroidCategory,
   AndroidImportance,
@@ -410,7 +411,7 @@ const DEPARTURE_SOUND_RAW_NAMES: Record<AlarmStage, string> = { 1: 'alarm_first'
 // (1차는 원래 무진동이라 패턴이 없어서, 진동 모드 전용으로 부드러운 패턴을 하나 지정)
 const DEPARTURE_STAGE_CONFIG: Record<AlarmStage, { vibrationPattern?: number[]; lightColor?: string }> = {
   1: {},
-  4: { vibrationPattern: [100, 500, 200, 500, 200, 500], lightColor: '#E74C3C' },
+  4: { vibrationPattern: [100, 500, 200, 500, 200, 500], lightColor: colors.destructive },
 };
 const DEPARTURE_STAGE1_VIBRATE_PATTERN = [100, 250, 250, 250];
 

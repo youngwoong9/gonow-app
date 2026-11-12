@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -204,7 +205,7 @@ export default function PasswordResetScreen() {
               <TextInput
                 style={styles.input}
                 placeholder="email@email.com"
-                placeholderTextColor="#BBBBBB"
+                placeholderTextColor={colors.mutedForeground}
                 value={email}
                 onChangeText={setEmail}
                 keyboardType="email-address"
@@ -236,7 +237,7 @@ export default function PasswordResetScreen() {
               <TextInput
                 style={styles.codeInput}
                 placeholder="6자리 코드 입력"
-                placeholderTextColor="#BBBBBB"
+                placeholderTextColor={colors.mutedForeground}
                 value={code}
                 onChangeText={(t) => setCode(t.replace(/[^0-9]/g, '').slice(0, 6))}
                 keyboardType="number-pad"
@@ -253,7 +254,7 @@ export default function PasswordResetScreen() {
                 disabled={cooldown > 0 || resending}
               >
                 {resending ? (
-                  <ActivityIndicator size="small" color="#888888" />
+                  <ActivityIndicator size="small" color={colors.mutedForeground} />
                 ) : (
                   <Text style={[styles.resendText, cooldown > 0 && styles.resendTextDisabled]}>
                     {cooldown > 0 ? `${cooldown}초 후 재전송 가능` : '인증코드 재전송'}
@@ -270,7 +271,7 @@ export default function PasswordResetScreen() {
               <TextInput
                 style={[styles.input, isPasswordInvalid && styles.inputError]}
                 placeholder="비밀번호"
-                placeholderTextColor="#BBBBBB"
+                placeholderTextColor={colors.mutedForeground}
                 value={newPassword}
                 onChangeText={setNewPassword}
                 secureTextEntry
@@ -288,7 +289,7 @@ export default function PasswordResetScreen() {
                     : null,
                 ]}
                 placeholder="비밀번호 확인"
-                placeholderTextColor="#BBBBBB"
+                placeholderTextColor={colors.mutedForeground}
                 value={newPasswordConfirm}
                 onChangeText={setNewPasswordConfirm}
                 secureTextEntry
@@ -314,7 +315,7 @@ export default function PasswordResetScreen() {
               disabled={!EMAIL_REGEX.test(email) || sending}
             >
               {sending ? (
-                <ActivityIndicator color="#FFFFFF" />
+                <ActivityIndicator color={colors.inverseText} />
               ) : (
                 <Text style={styles.confirmButtonText}>인증코드 받기</Text>
               )}
@@ -334,7 +335,7 @@ export default function PasswordResetScreen() {
               disabled={code.length !== 6 || confirming}
             >
               {confirming ? (
-                <ActivityIndicator color="#FFFFFF" />
+                <ActivityIndicator color={colors.inverseText} />
               ) : (
                 <Text style={styles.confirmButtonText}>확인</Text>
               )}
@@ -348,7 +349,7 @@ export default function PasswordResetScreen() {
               disabled={!canReset}
             >
               {resetting ? (
-                <ActivityIndicator color="#FFFFFF" />
+                <ActivityIndicator color={colors.inverseText} />
               ) : (
                 <Text style={styles.confirmButtonText}>비밀번호 재설정</Text>
               )}
@@ -369,7 +370,7 @@ export default function PasswordResetScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
   },
   content: {
     flex: 1,
@@ -381,65 +382,65 @@ const styles = StyleSheet.create({
   },
   backArrow: {
     fontSize: 32,
-    color: '#1A1A1A',
+    color: colors.foreground,
     lineHeight: 36,
   },
   title: {
     fontSize: 26,
     fontWeight: '700',
-    color: '#1A1A1A',
+    color: colors.foreground,
     textAlign: 'center',
     marginTop: 24,
     marginBottom: 12,
   },
   desc: {
     fontSize: 14,
-    color: '#888888',
+    color: colors.mutedForeground,
     textAlign: 'center',
     lineHeight: 22,
     marginBottom: 32,
   },
   emailLink: {
-    color: '#1A1A1A',
+    color: colors.foreground,
     fontWeight: '600',
     textDecorationLine: 'underline',
   },
   label: {
     fontSize: 14,
     fontWeight: '500',
-    color: '#333333',
+    color: colors.foreground,
     marginBottom: 6,
   },
   input: {
     width: '100%',
     height: 48,
     borderWidth: 1.5,
-    borderColor: '#DDDDDD',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 16,
     fontSize: 14,
-    color: '#1A1A1A',
-    backgroundColor: '#FFFFFF',
+    color: colors.foreground,
+    backgroundColor: colors.card,
   },
   inputError: {
-    borderColor: '#FF4444',
+    borderColor: colors.destructive,
   },
   codeInput: {
     width: '100%',
     height: 52,
     borderWidth: 1.5,
-    borderColor: '#DDDDDD',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 16,
     fontSize: 20,
     letterSpacing: 8,
     textAlign: 'center',
-    color: '#1A1A1A',
-    backgroundColor: '#FFFFFF',
+    color: colors.foreground,
+    backgroundColor: colors.card,
   },
   errorText: {
     fontSize: 12,
-    color: '#FF4444',
+    color: colors.destructive,
     marginTop: 8,
   },
   errorTextCenter: {
@@ -452,11 +453,11 @@ const styles = StyleSheet.create({
   },
   resendText: {
     fontSize: 14,
-    color: '#1A1A1A',
+    color: colors.foreground,
     fontWeight: '500',
   },
   resendTextDisabled: {
-    color: '#AAAAAA',
+    color: colors.mutedForeground,
   },
   footer: {
     paddingHorizontal: 32,
@@ -465,17 +466,17 @@ const styles = StyleSheet.create({
   confirmButton: {
     width: '100%',
     height: 52,
-    backgroundColor: '#1A1A1A',
+    backgroundColor: colors.inverseSurface,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   confirmButtonDisabled: {
-    backgroundColor: '#CCCCCC',
+    backgroundColor: colors.muted,
   },
   confirmButtonText: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: colors.inverseText,
   },
 });

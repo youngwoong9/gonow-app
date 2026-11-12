@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import React, { useState } from 'react';
 import { Linking, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocationPermissionStore } from '@/src/store/locationPermissionStore';
@@ -46,11 +47,11 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#B91C1C',
+    backgroundColor: colors.destructive,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeIcon: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  badgeIcon: { color: colors.inverseText, fontSize: 15, fontWeight: '700' },
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.4)',
@@ -58,12 +59,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 32,
   },
-  card: { backgroundColor: '#fff', borderRadius: 16, padding: 20, width: '100%' },
-  title: { fontSize: 16, fontWeight: '700', color: '#1A1A1A', marginBottom: 8 },
-  desc: { fontSize: 13, color: '#555', lineHeight: 19, marginBottom: 18 },
+  card: { backgroundColor: colors.card, borderRadius: 16, padding: 20, width: '100%' },
+  title: { fontSize: 16, fontWeight: '700', color: colors.foreground, marginBottom: 8 },
+  desc: { fontSize: 13, color: colors.mutedForeground, lineHeight: 19, marginBottom: 18 },
   buttonRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 12 },
   closeButton: { paddingVertical: 8, paddingHorizontal: 12 },
-  closeButtonText: { fontSize: 14, color: '#888', fontWeight: '600' },
-  settingsButton: { backgroundColor: '#FFCE0C', borderRadius: 20, paddingVertical: 8, paddingHorizontal: 16 },
-  settingsButtonText: { fontSize: 14, color: '#1A1A1A', fontWeight: '700' },
+  closeButtonText: { fontSize: 14, color: colors.mutedForeground, fontWeight: '600' },
+  settingsButton: { backgroundColor: colors.primary, borderRadius: 20, paddingVertical: 8, paddingHorizontal: 16 },
+  settingsButtonText: { fontSize: 14, color: colors.foreground, fontWeight: '700' },
 });

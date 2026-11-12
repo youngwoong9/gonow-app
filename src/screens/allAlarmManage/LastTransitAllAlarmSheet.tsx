@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
 import MiniCalendar from '@/src/components/common/MiniCalendar';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
@@ -385,7 +386,7 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
       {view === 'list' && (
         <View style={{ flex: 1 }}>
           <View style={styles.header}>
-            <TouchableOpacity style={styles.headerBtn} onPress={onClose}><Feather name="x" size={22} color="#1A1A1A" /></TouchableOpacity>
+            <TouchableOpacity style={styles.headerBtn} onPress={onClose}><Feather name="x" size={22} color={colors.foreground} /></TouchableOpacity>
             <Text style={styles.title}>막차</Text>
             <View style={{ width: 36 }} />
           </View>
@@ -465,7 +466,7 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
             })}
           </BottomSheetScrollView>
           <TouchableOpacity style={[styles.fab, { bottom: 24 + insets.bottom }]} onPress={openAdd} activeOpacity={0.85}>
-            <Feather name="plus" size={24} color="#1A1A1A" />
+            <Feather name="plus" size={24} color={colors.foreground} />
           </TouchableOpacity>
         </View>
       )}
@@ -474,10 +475,10 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
       {view === 'edit' && (
         <>
           <View style={styles.header}>
-            <TouchableOpacity style={styles.headerBtn} onPress={() => setView('list')}><Feather name="x" size={22} color="#1A1A1A" /></TouchableOpacity>
+            <TouchableOpacity style={styles.headerBtn} onPress={() => setView('list')}><Feather name="x" size={22} color={colors.foreground} /></TouchableOpacity>
             <Text style={styles.title}>{isEditMode ? '막차 알람 수정' : '막차 알람 추가'}</Text>
             <TouchableOpacity style={styles.saveBtn} onPress={handleSave} disabled={saving}>
-              {saving ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Feather name="check" size={20} color="#FFFFFF" />}
+              {saving ? <ActivityIndicator size="small" color={colors.inverseText} /> : <Feather name="check" size={20} color={colors.inverseText} />}
             </TouchableOpacity>
           </View>
 
@@ -485,7 +486,7 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
             <TouchableOpacity style={styles.fieldRow} onPress={() => setView('date')} activeOpacity={0.7}>
               <Feather name="calendar" size={17} color={ALARM_TYPE_META.lastTransit.color} />
               <Text style={styles.fieldValue}>{editAlarm.date ? formatDateLabel(editAlarm.date) : '날짜 선택'}</Text>
-              <Feather name="chevron-right" size={16} color="#B0B0B4" />
+              <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
             </TouchableOpacity>
 
             <View style={styles.lastTransitInfo}>
@@ -498,7 +499,7 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
               <TouchableOpacity style={styles.fieldRow} onPress={openHomePlace} activeOpacity={0.7}>
                 <Feather name="map-pin" size={17} color={ALARM_TYPE_META.lastTransit.color} />
                 <Text style={styles.fieldValue}>{editAlarm.home_name || '귀가지 선택'}</Text>
-                <Feather name="chevron-right" size={16} color="#B0B0B4" />
+                <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
               </TouchableOpacity>
             </View>
 
@@ -533,9 +534,9 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
       {view === 'date' && (
         <>
           <View style={styles.header}>
-            <TouchableOpacity style={styles.headerBtn} onPress={() => setView('edit')}><Feather name="chevron-left" size={22} color="#1A1A1A" /></TouchableOpacity>
+            <TouchableOpacity style={styles.headerBtn} onPress={() => setView('edit')}><Feather name="chevron-left" size={22} color={colors.foreground} /></TouchableOpacity>
             <Text style={styles.title}>날짜 선택</Text>
-            <TouchableOpacity style={styles.saveBtn} onPress={() => setView('edit')}><Feather name="check" size={20} color="#FFFFFF" /></TouchableOpacity>
+            <TouchableOpacity style={styles.saveBtn} onPress={() => setView('edit')}><Feather name="check" size={20} color={colors.inverseText} /></TouchableOpacity>
           </View>
           <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
             <MiniCalendar
@@ -550,9 +551,9 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
       {view === 'homePlace' && (
         <>
           <View style={styles.header}>
-            <TouchableOpacity style={styles.headerBtn} onPress={() => setView('edit')}><Feather name="chevron-left" size={22} color="#1A1A1A" /></TouchableOpacity>
+            <TouchableOpacity style={styles.headerBtn} onPress={() => setView('edit')}><Feather name="chevron-left" size={22} color={colors.foreground} /></TouchableOpacity>
             <Text style={styles.title}>귀가지</Text>
-            <TouchableOpacity style={styles.saveBtn} onPress={handleHomePlaceConfirm}><Feather name="check" size={20} color="#FFFFFF" /></TouchableOpacity>
+            <TouchableOpacity style={styles.saveBtn} onPress={handleHomePlaceConfirm}><Feather name="check" size={20} color={colors.inverseText} /></TouchableOpacity>
           </View>
           <AddressSearchView
             key={searchKey}
@@ -580,38 +581,38 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
 }
 
 const styles = StyleSheet.create({
-  indicator: { backgroundColor: '#DDDDDD', width: 40 },
-  background: { backgroundColor: '#FFFFFF', borderRadius: 20 },
+  indicator: { backgroundColor: colors.border, width: 40 },
+  background: { backgroundColor: colors.card, borderRadius: 20 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16 },
-  headerBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#E0E0E0', alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 16, fontWeight: '600', color: '#1A1A1A' },
+  headerBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 16, fontWeight: '600', color: colors.foreground },
   fab: {
     position: 'absolute', right: 20, bottom: 24, width: 56, height: 56, borderRadius: 20,
-    backgroundColor: '#FFCE0C', alignItems: 'center', justifyContent: 'center',
-    shadowColor: '#000', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.2, shadowRadius: 6, elevation: 4,
+    backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center',
+    shadowColor: colors.shadow, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.2, shadowRadius: 6, elevation: 4,
   },
   saveBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: ALARM_TYPE_META.lastTransit.color, alignItems: 'center', justifyContent: 'center' },
   datePillContainer: { alignItems: 'center', marginBottom: 12 },
-  datePill: { backgroundColor: '#E8E8E8', borderRadius: 20, paddingHorizontal: 20, paddingVertical: 7 },
-  datePillText: { fontSize: 13, fontWeight: '600', color: '#FF453A' },
+  datePill: { backgroundColor: colors.border, borderRadius: 20, paddingHorizontal: 20, paddingVertical: 7 },
+  datePillText: { fontSize: 13, fontWeight: '600', color: colors.destructive },
   content: { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
-  repeatLabel: { fontSize: 12, color: '#888888' },
-  lastTransitInfo: { alignItems: 'center', paddingVertical: 24, backgroundColor: '#F7F7F8', borderRadius: 16, marginBottom: 16 },
-  lastTransitBig: { fontSize: 36, fontWeight: '700', color: '#1A1A1A', marginBottom: 10 },
-  lastTransitDesc: { fontSize: 13, color: '#888888', textAlign: 'center', lineHeight: 20, paddingHorizontal: 24 },
+  repeatLabel: { fontSize: 12, color: colors.mutedForeground },
+  lastTransitInfo: { alignItems: 'center', paddingVertical: 24, backgroundColor: colors.input, borderRadius: 16, marginBottom: 16 },
+  lastTransitBig: { fontSize: 36, fontWeight: '700', color: colors.foreground, marginBottom: 10 },
+  lastTransitDesc: { fontSize: 13, color: colors.mutedForeground, textAlign: 'center', lineHeight: 20, paddingHorizontal: 24 },
   fieldGroup: { marginBottom: 16 },
-  fieldGroupLabel: { fontSize: 12, fontWeight: '600', color: '#8A8A8E', marginBottom: 8 },
+  fieldGroupLabel: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground, marginBottom: 8 },
   fieldRow: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
-    backgroundColor: '#F7F7F8', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 14, marginBottom: 16,
+    backgroundColor: colors.input, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 14, marginBottom: 16,
   },
-  fieldValue: { flex: 1, fontSize: 15, fontWeight: '600', color: '#1A1A1A' },
+  fieldValue: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.foreground },
   dayPillRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  dayPill: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#F0F0F1', alignItems: 'center', justifyContent: 'center' },
-  dayPillSelected: { backgroundColor: '#FFCE0C' },
-  dayPillText: { fontSize: 13, fontWeight: '700', color: '#8A8A8E' },
-  dayPillTextSelected: { color: '#1A1A1A' },
+  dayPill: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.input, alignItems: 'center', justifyContent: 'center' },
+  dayPillSelected: { backgroundColor: colors.primary },
+  dayPillText: { fontSize: 13, fontWeight: '700', color: colors.mutedForeground },
+  dayPillTextSelected: { color: colors.foreground },
   deleteContainer: { alignItems: 'center', marginTop: 8 },
-  deleteButton: { backgroundColor: '#FF453A', borderRadius: 24, paddingVertical: 14, paddingHorizontal: 48 },
-  deleteButtonText: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
+  deleteButton: { backgroundColor: colors.destructive, borderRadius: 24, paddingVertical: 14, paddingHorizontal: 48 },
+  deleteButtonText: { fontSize: 16, fontWeight: '600', color: colors.inverseText },
 });

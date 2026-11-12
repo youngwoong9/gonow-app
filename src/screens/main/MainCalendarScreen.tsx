@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import LocationPermissionWarningIcon from '@/src/components/common/LocationPermissionWarningIcon';
 import ArrivalDashboardSheet from '@/src/screens/alarmManage/ArrivalDashboardSheet';
 import GroupAllAlarmSheet from '@/src/screens/allAlarmManage/GroupAllAlarmSheet';
@@ -520,7 +521,7 @@ export default function MainCalendarScreen() {
       const map: EventMap = {};
       holidays.forEach((h) => {
         const dateStr = locdateToString(h.locdate);
-        map[dateStr] = [{ label: h.dateName, color: '#FF453A' }];
+        map[dateStr] = [{ label: h.dateName, color: colors.destructive }];
       });
       setEvents((prev) => ({ ...prev, ...map }));
     });
@@ -659,27 +660,27 @@ export default function MainCalendarScreen() {
       <View style={styles.header}>
         <View style={styles.monthNav}>
           <TouchableOpacity style={styles.monthNavBtn} onPress={goPrevMonth} hitSlop={8}>
-            <Ionicons name="chevron-back" size={18} color="#1A1A1A" />
+            <Ionicons name="chevron-back" size={18} color={colors.foreground} />
           </TouchableOpacity>
           <TouchableOpacity onPress={() => router.push('/year-calendar')}>
             <Text style={styles.monthNavText}>{selectedYear}년 {selectedMonth}월</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.monthNavBtn} onPress={goNextMonth} hitSlop={8}>
-            <Ionicons name="chevron-forward" size={18} color="#1A1A1A" />
+            <Ionicons name="chevron-forward" size={18} color={colors.foreground} />
           </TouchableOpacity>
         </View>
         <View style={styles.headerRight}>
           <LocationPermissionWarningIcon />
           <TouchableOpacity style={styles.devToolBtn} onPress={() => router.push('/alarm-test' as any)}>
-            <Feather name="tool" size={14} color="#888888" />
+            <Feather name="tool" size={14} color={colors.mutedForeground} />
           </TouchableOpacity>
           <View style={styles.headerIconPill}>
             <TouchableOpacity style={styles.headerIconBtn} onPress={() => router.push('/home-address')}>
-              <Feather name="home" size={18} color="#1A1A1A" />
+              <Feather name="home" size={18} color={colors.foreground} />
             </TouchableOpacity>
             <View style={styles.headerIconDivider} />
             <TouchableOpacity style={styles.headerIconBtn} onPress={() => router.push('/profile-settings')}>
-              <Feather name="user" size={18} color="#1A1A1A" />
+              <Feather name="user" size={18} color={colors.foreground} />
             </TouchableOpacity>
           </View>
         </View>
@@ -795,7 +796,7 @@ export default function MainCalendarScreen() {
           </TouchableOpacity>
           {/* 설정 */}
           <TouchableOpacity style={styles.rightBtn} onPress={() => setShowSettings(true)} activeOpacity={0.7}>
-            <Feather name="settings" size={24} color="#8A8A8E" />
+            <Feather name="settings" size={24} color={colors.mutedForeground} />
             <Text style={styles.rightBtnLabel}>설정</Text>
           </TouchableOpacity>
         </View>
@@ -847,7 +848,7 @@ export default function MainCalendarScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: colors.card },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -855,52 +856,52 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 10,
   },
-  monthNav: { flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: '#F0F0F0', paddingHorizontal: 6, paddingVertical: 6, borderRadius: 20 },
+  monthNav: { flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: colors.input, paddingHorizontal: 6, paddingVertical: 6, borderRadius: 20 },
   monthNavBtn: { padding: 6 },
-  monthNavText: { fontSize: 16, fontWeight: '700', color: '#1A1A1A', paddingHorizontal: 4 },
+  monthNavText: { fontSize: 16, fontWeight: '700', color: colors.foreground, paddingHorizontal: 4 },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  devToolBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#F0F0F0', alignItems: 'center', justifyContent: 'center' },
-  headerIconPill: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F0F0F0', borderRadius: 20, overflow: 'hidden' },
+  devToolBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.input, alignItems: 'center', justifyContent: 'center' },
+  headerIconPill: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.input, borderRadius: 20, overflow: 'hidden' },
   headerIconBtn: { paddingHorizontal: 10, paddingVertical: 8 },
-  headerIconDivider: { width: StyleSheet.hairlineWidth, height: 20, backgroundColor: '#CCCCCC' },
+  headerIconDivider: { width: StyleSheet.hairlineWidth, height: 20, backgroundColor: colors.muted },
   calendarArea: { height: 380 },
   statRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12 },
-  statCard: { flex: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 10, justifyContent: 'space-between', backgroundColor: '#F7F7F8' },
+  statCard: { flex: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 10, justifyContent: 'space-between', backgroundColor: colors.input },
   statLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   statDot: { width: 7, height: 7, borderRadius: 4 },
   statLabel: { fontSize: 12, fontWeight: '600' },
   statCount: { fontSize: 19, fontWeight: '800', marginTop: 4 },
   statUnit: { fontSize: 12, fontWeight: '500' },
   weekdayRow: { flexDirection: 'row', paddingHorizontal: 4, alignItems: 'center' },
-  weekdayText: { textAlign: 'center', fontSize: 12, fontWeight: '500', color: '#AAAAAA' },
-  sundayText: { color: '#FF453A' },
-  saturdayText: { color: '#0A84FF' },
+  weekdayText: { textAlign: 'center', fontSize: 12, fontWeight: '500', color: colors.mutedForeground },
+  sundayText: { color: colors.destructive },
+  saturdayText: { color: colors.personal },
   weekRow: { flexDirection: 'row' },
-  weekBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E0E0E0' },
+  weekBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   dayCell: { paddingTop: 4, alignItems: 'center' },
   dayNumWrap: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginBottom: 2, position: 'relative' },
-  todayCircle: { backgroundColor: '#FFCE0C' },
-  pressedOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 16, backgroundColor: '#1A1A1A' },
-  dayNum: { fontSize: 16, fontWeight: '400', color: '#1A1A1A' },
-  todayText: { color: '#1A1A1A', fontWeight: '700' },
-  pressedText: { color: '#FFFFFF', fontWeight: '700' },
-  otherMonthDay: { color: '#C8C8C8' },
+  todayCircle: { backgroundColor: colors.primary },
+  pressedOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 16, backgroundColor: colors.inverseSurface },
+  dayNum: { fontSize: 16, fontWeight: '400', color: colors.foreground },
+  todayText: { color: colors.foreground, fontWeight: '700' },
+  pressedText: { color: colors.inverseText, fontWeight: '700' },
+  otherMonthDay: { color: colors.muted },
   eventBadge: { flexDirection: 'row', alignItems: 'center', borderRadius: 4, paddingHorizontal: 4, paddingVertical: 1, marginTop: 1, gap: 3 },
   eventDot: { width: 6, height: 6, borderRadius: 3 },
   eventLabel: { fontSize: 9, fontWeight: '500', flexShrink: 1 },
   upcomingSection: { flex: 1, paddingHorizontal: 20, paddingTop: 4 },
-  upcomingTitle: { fontSize: 15, fontWeight: '700', color: '#1A1A1A', marginBottom: 10 },
-  upcomingTitleSub: { fontSize: 12, fontWeight: '500', color: '#8A8A8E' },
-  upcomingEmpty: { fontSize: 13, color: '#AAAAAA', paddingVertical: 8 },
+  upcomingTitle: { fontSize: 15, fontWeight: '700', color: colors.foreground, marginBottom: 10 },
+  upcomingTitleSub: { fontSize: 12, fontWeight: '500', color: colors.mutedForeground },
+  upcomingEmpty: { fontSize: 13, color: colors.mutedForeground, paddingVertical: 8 },
   upcomingCard: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
-    backgroundColor: '#FFFFFF', borderRadius: 16, padding: 12, marginBottom: 10,
-    shadowColor: '#141413', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2,
+    backgroundColor: colors.card, borderRadius: 16, padding: 12, marginBottom: 10,
+    shadowColor: colors.foreground, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2,
   },
   upcomingIconChip: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   upcomingInfo: { flex: 1, minWidth: 0, gap: 2 },
-  upcomingCardTitle: { fontSize: 14, fontWeight: '600', color: '#1A1A1A' },
-  upcomingMeta: { fontSize: 12, color: '#8A8A8E' },
+  upcomingCardTitle: { fontSize: 14, fontWeight: '600', color: colors.foreground },
+  upcomingMeta: { fontSize: 12, color: colors.mutedForeground },
   ddayBadge: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4 },
   ddayText: { fontSize: 11, fontWeight: '700' },
   bottomBar: {
@@ -911,15 +912,15 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: Platform.OS === 'ios' ? 28 : 12,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E8E8E8',
-    backgroundColor: '#FFFFFF',
+    borderTopColor: colors.border,
+    backgroundColor: colors.card,
   },
   todayBtn: { alignItems: 'center', justifyContent: 'center', minWidth: 44 },
-  todayBtnNum: { fontSize: 20, fontWeight: '300', color: '#FF453A', lineHeight: 24 },
-  todayBtnLabel: { fontSize: 11, color: '#FF453A', fontWeight: '500' },
+  todayBtnNum: { fontSize: 20, fontWeight: '300', color: colors.destructive, lineHeight: 24 },
+  todayBtnLabel: { fontSize: 11, color: colors.destructive, fontWeight: '500' },
   rightBtns: { flex: 1, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' },
   rightBtn: { alignItems: 'center', gap: 4 },
-  rightBtnLabel: { fontSize: 10, fontWeight: '600', color: '#8A8A8E' },
+  rightBtnLabel: { fontSize: 10, fontWeight: '600', color: colors.mutedForeground },
   dotRow: { flexDirection: 'row', gap: 3, marginTop: 3, height: 5 },
   dot: { width: 5, height: 5, borderRadius: 2.5 },
 });

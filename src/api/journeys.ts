@@ -46,7 +46,7 @@ export type JourneyResponse = {
 // 목적지까지 도보가 마지막 구간으로 이미 포함된 전체 여정 순서. line_name은 BUS
 // 구간에서만 채워짐(버스 번호, 그 자체가 식별자). SUBWAY는 대신 lane_id가 채워진다
 // (2026-11-08 — 서버가 더 이상 노선명을 계산하지 않고, "이름/색상" 전부 lane_id
-// 기반으로 프론트가 직접 매핑한다. subwayLineColors.ts 참고).
+// 기반으로 프론트가 직접 매핑한다. transitLineInfo.ts 참고).
 export type RouteSegment = {
   type: 'WALK' | 'SUBWAY' | 'BUS' | 'TRANSFER_WALK' | 'DRIVING';
   line_name: string | null;
@@ -61,8 +61,7 @@ export type RouteSegment = {
   bus_type?: number | null;
   // ODsay maasRP lane.busLaneColor(BUS 구간에서만 채워짐, 2026-11-08) — 노선 뱃지 색을
   // 서버가 그대로 흘려보내는 값. 지자체별 자체 매핑표는 유지보수 실익이 없다고 판단해
-  // 안 쓴다(subwayLineColors.ts BUS_SEGMENT_COLOR 주석 참고) — 값이 없으면
-  // BUS_SEGMENT_COLOR로 폴백.
+  // 안 쓴다(theme.ts staticColors.bus 주석 참고) — 값이 없으면 BUS_SEGMENT_COLOR로 폴백.
   bus_lane_color?: string | null;
   // 대안 노선이 2개 이상 합쳐진 BUS 세그먼트에서만 채워짐 — 목록 텍스트에서 노선별로
   // 원래 색+배차간격을 따로 보여줄 때 씀(막대바는 BUS 공통 고정색이라 안 씀).
@@ -78,7 +77,8 @@ export type RouteSegment = {
   bound_for?: string | null;
   next_stop_name?: string | null;
   // ODsay 공식 "지하철 노선 타입" 코드(SUBWAY 구간에서만 채워짐, 2026-11-08) — 이름/색상
-  // 매핑의 유일한 키. subwayLineColors.ts의 LANE_ID_TO_* 테이블 참고.
+  // 매핑의 유일한 키. 이름은 transitLineInfo.ts의 LANE_ID_TO_DISPLAY_NAME, 색상은
+  // theme.ts의 staticColors.subway.byLaneId 참고.
   lane_id?: number | null;
 };
 

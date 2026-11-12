@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
 import { createMembersApi } from '@/src/api/members';
 import { usePlaces } from '@/src/hooks/usePlaces';
@@ -109,7 +110,7 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
             빈 View로라도 채워서 3칸 구조(왼쪽/제목/오른쪽)를 유지한다. */}
         {!isOnboarding ? (
           <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-            <Feather name="chevron-left" size={26} color="#1A1A1A" />
+            <Feather name="chevron-left" size={26} color={colors.foreground} />
           </TouchableOpacity>
         ) : (
           <View style={{ width: 34 }} />
@@ -136,9 +137,9 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
           disabled={isDisabled}
         >
           {loading
-            ? <ActivityIndicator color="#FFFFFF" />
+            ? <ActivityIndicator color={colors.inverseText} />
             : saved
-              ? <Feather name="check" size={20} color="#FFFFFF" />
+              ? <Feather name="check" size={20} color={colors.inverseText} />
               : <Text style={styles.completeButtonText}>{isOnboarding ? '다음' : '완료'}</Text>
           }
         </TouchableOpacity>
@@ -148,7 +149,7 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: colors.card },
   // space-between이어야 backButton이 왼쪽 끝에 고정되고, 양쪽 폭이 같은 backButton/스페이서
   // 사이에서 title만 진짜 정중앙에 온다 — center로 두면 셋을 한 묶음으로 가운데 몰아버려서
   // backButton까지 화면 중앙 쪽으로 끌려온다(2026-08-25, 앞선 수정에서 놓친 부분).
@@ -159,18 +160,18 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     paddingHorizontal: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#F0F0F0',
+    borderBottomColor: colors.input,
   },
   // absolute로 빼면 header의 justifyContent:'center' 계산에서 backButton이 빠져서, 제목이
   // 오른쪽 스페이서(width:34) 폭만큼 왼쪽으로 치우쳐 보이는 버그가 있었다(2026-08-25 발견).
   backButton: { padding: 4 },
-  title: { fontSize: 17, fontWeight: '600', color: '#1A1A1A' },
+  title: { fontSize: 17, fontWeight: '600', color: colors.foreground },
   footer: { position: 'absolute', bottom: 40, left: 0, right: 0, alignItems: 'center' },
   completeButton: {
-    backgroundColor: '#FFCE0C', borderRadius: 24,
+    backgroundColor: colors.primary, borderRadius: 24,
     paddingVertical: 14, paddingHorizontal: 48,
     minWidth: 140, alignItems: 'center',
   },
-  completeButtonDisabled: { backgroundColor: '#CCCCCC' },
-  completeButtonText: { fontSize: 16, fontWeight: '700', color: '#1A1A1A' },
+  completeButtonDisabled: { backgroundColor: colors.muted },
+  completeButtonText: { fontSize: 16, fontWeight: '700', color: colors.foreground },
 });

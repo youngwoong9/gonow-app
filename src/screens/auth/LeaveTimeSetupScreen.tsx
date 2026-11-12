@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -153,7 +154,7 @@ export default function LeaveTimeSetupScreen() {
           disabled={loading}
         >
           {loading
-            ? <ActivityIndicator color="#FFFFFF" />
+            ? <ActivityIndicator color={colors.inverseText} />
             : <Text style={styles.completeButtonText}>완료</Text>
           }
         </TouchableOpacity>
@@ -165,7 +166,7 @@ export default function LeaveTimeSetupScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
   },
   backButton: {
     position: 'absolute',
@@ -176,19 +177,19 @@ const styles = StyleSheet.create({
   },
   backArrow: {
     fontSize: 32,
-    color: '#1A1A1A',
+    color: colors.foreground,
     lineHeight: 36,
   },
   header: {
     alignItems: 'center',
     paddingVertical: 20,
     borderBottomWidth: 1,
-    borderBottomColor: '#F0F0F0',
+    borderBottomColor: colors.input,
   },
   title: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#1A1A1A',
+    color: colors.foreground,
   },
   descContainer: {
     marginTop: 48,
@@ -198,13 +199,13 @@ const styles = StyleSheet.create({
   descTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#1A1A1A',
+    color: colors.foreground,
     marginBottom: 12,
     textAlign: 'center',
   },
   descSub: {
     fontSize: 14,
-    color: '#888888',
+    color: colors.mutedForeground,
     textAlign: 'center',
     lineHeight: 22,
   },
@@ -220,20 +221,20 @@ const styles = StyleSheet.create({
     height: 52,
     borderRadius: 26,
     borderWidth: 1.5,
-    borderColor: '#1A1A1A',
+    borderColor: colors.foreground,
     alignItems: 'center',
     justifyContent: 'center',
   },
   controlButtonDisabled: {
-    borderColor: '#DDDDDD',
+    borderColor: colors.border,
   },
   controlButtonText: {
     fontSize: 24,
-    color: '#1A1A1A',
+    color: colors.foreground,
     lineHeight: 28,
   },
   controlButtonTextDisabled: {
-    color: '#DDDDDD',
+    color: colors.border,
   },
   timeDisplay: {
     flexDirection: 'row',
@@ -245,13 +246,13 @@ const styles = StyleSheet.create({
   timeNumber: {
     fontSize: 64,
     fontWeight: '700',
-    color: '#1A1A1A',
+    color: colors.foreground,
     lineHeight: 72,
   },
   timeUnit: {
     fontSize: 22,
     fontWeight: '500',
-    color: '#555555',
+    color: colors.mutedForeground,
     marginBottom: 10,
   },
   chipContainer: {
@@ -267,20 +268,20 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 20,
     borderWidth: 1.5,
-    borderColor: '#DDDDDD',
-    backgroundColor: '#FFFFFF',
+    borderColor: colors.border,
+    backgroundColor: colors.card,
   },
   chipSelected: {
-    borderColor: '#FFCE0C',
-    backgroundColor: '#FFCE0C',
+    borderColor: colors.primary,
+    backgroundColor: colors.primary,
   },
   chipText: {
     fontSize: 14,
-    color: '#888888',
+    color: colors.mutedForeground,
     fontWeight: '500',
   },
   chipTextSelected: {
-    color: '#1A1A1A',
+    color: colors.foreground,
     fontWeight: '700',
   },
   footer: {
@@ -291,7 +292,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   completeButton: {
-    backgroundColor: '#FFCE0C',
+    backgroundColor: colors.primary,
     borderRadius: 24,
     paddingVertical: 14,
     paddingHorizontal: 48,
@@ -299,11 +300,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   completeButtonDisabled: {
-    backgroundColor: '#AAAAAA',
+    backgroundColor: colors.mutedForeground,
   },
   completeButtonText: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#1A1A1A',
+    color: colors.foreground,
   },
 });

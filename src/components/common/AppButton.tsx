@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import {
   Pressable,
   PressableProps,
@@ -48,14 +49,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primary: { backgroundColor: '#FFCE0C' },
+  primary: { backgroundColor: colors.primary },
   secondary: {
     backgroundColor: 'transparent',
     borderWidth: 1,
-    borderColor: '#ECECEE',
+    borderColor: colors.border,
   },
   pressed: { opacity: 0.85 },
   label: { fontSize: 16, fontWeight: '700' },
-  labelPrimary: { color: '#1A1A1A' },
-  labelSecondary: { color: '#1A1A1A' },
+  labelPrimary: { color: colors.foreground },
+  labelSecondary: { color: colors.foreground },
 });

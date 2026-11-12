@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import React, { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
@@ -31,12 +32,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 14,
     paddingHorizontal: 14,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
     borderRadius: 18,
     marginBottom: 10,
   },
-  chip: { width: 40, height: 40, borderRadius: 14, backgroundColor: '#EDEDEF', marginRight: 12 },
+  chip: { width: 40, height: 40, borderRadius: 14, backgroundColor: colors.border, marginRight: 12 },
   info: { flex: 1, justifyContent: 'center' },
-  linePlace: { height: 16, width: '55%', borderRadius: 6, backgroundColor: '#EDEDEF', marginBottom: 8 },
-  lineTime: { height: 12, width: '35%', borderRadius: 6, backgroundColor: '#EDEDEF' },
+  linePlace: { height: 16, width: '55%', borderRadius: 6, backgroundColor: colors.border, marginBottom: 8 },
+  lineTime: { height: 12, width: '35%', borderRadius: 6, backgroundColor: colors.border },
 });

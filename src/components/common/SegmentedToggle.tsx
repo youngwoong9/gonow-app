@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { ReactNode } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
@@ -37,9 +38,9 @@ export function SegmentedToggle<T extends string>({ options, value, onChange }: 
 }
 
 const styles = StyleSheet.create({
-  track: { flexDirection: 'row', backgroundColor: '#F0F0F1', borderRadius: 16, padding: 4, gap: 4 },
+  track: { flexDirection: 'row', backgroundColor: colors.input, borderRadius: 16, padding: 4, gap: 4 },
   btn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 11 },
-  btnSelected: { backgroundColor: '#FFCE0C' },
-  text: { fontSize: 13, fontWeight: '600', color: '#8A8A8E' },
-  textSelected: { color: '#1A1A1A', fontWeight: '700' },
+  btnSelected: { backgroundColor: colors.primary },
+  text: { fontSize: 13, fontWeight: '600', color: colors.mutedForeground },
+  textSelected: { color: colors.foreground, fontWeight: '700' },
 });

@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -253,7 +254,7 @@ export default function PermissionSetupScreen() {
           {notificationGranted !== true && (
             <TouchableOpacity style={styles.actionButton} onPress={handleRequestNotification} disabled={requestingNotification}>
               {requestingNotification
-                ? <ActivityIndicator color="#FFFFFF" size="small" />
+                ? <ActivityIndicator color={colors.inverseText} size="small" />
                 : <Text style={styles.actionButtonText}>허용하기</Text>}
             </TouchableOpacity>
           )}
@@ -269,7 +270,7 @@ export default function PermissionSetupScreen() {
           {locationStatus !== 'granted' && (
             <TouchableOpacity style={styles.actionButton} onPress={handleRequestLocation} disabled={requesting}>
               {requesting
-                ? <ActivityIndicator color="#FFFFFF" size="small" />
+                ? <ActivityIndicator color={colors.inverseText} size="small" />
                 : <Text style={styles.actionButtonText}>허용하기</Text>}
             </TouchableOpacity>
           )}
@@ -379,47 +380,47 @@ export default function PermissionSetupScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: colors.card },
   header: { paddingHorizontal: 24, paddingTop: 24, paddingBottom: 8 },
-  title: { fontSize: 20, fontWeight: '700', color: '#1A1A1A', marginBottom: 8 },
-  subtitle: { fontSize: 14, color: '#888888', lineHeight: 20 },
+  title: { fontSize: 20, fontWeight: '700', color: colors.foreground, marginBottom: 8 },
+  subtitle: { fontSize: 14, color: colors.mutedForeground, lineHeight: 20 },
   cardScroll: { flex: 1 },
   cardList: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16, gap: 12 },
   sectionTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#AAAAAA',
+    color: colors.mutedForeground,
     marginTop: 8,
     marginBottom: 2,
   },
   card: {
-    backgroundColor: '#F5F5F5',
+    backgroundColor: colors.input,
     borderRadius: 16,
     padding: 16,
   },
-  cardTitle: { fontSize: 15, fontWeight: '700', color: '#1A1A1A', marginBottom: 6 },
-  requiredLabel: { fontSize: 12, fontWeight: '700', color: '#FF4444' },
-  recommendedLabel: { fontSize: 12, fontWeight: '600', color: '#AAAAAA' },
-  cardDesc: { fontSize: 13, color: '#666666', lineHeight: 19 },
-  statusText: { fontSize: 13, fontWeight: '600', color: '#1A1A1A', marginTop: 10 },
+  cardTitle: { fontSize: 15, fontWeight: '700', color: colors.foreground, marginBottom: 6 },
+  requiredLabel: { fontSize: 12, fontWeight: '700', color: colors.destructive },
+  recommendedLabel: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground },
+  cardDesc: { fontSize: 13, color: colors.mutedForeground, lineHeight: 19 },
+  statusText: { fontSize: 13, fontWeight: '600', color: colors.foreground, marginTop: 10 },
   actionButton: {
     marginTop: 10,
     alignSelf: 'flex-start',
-    backgroundColor: '#FFCE0C',
+    backgroundColor: colors.primary,
     borderRadius: 20,
     paddingVertical: 8,
     paddingHorizontal: 18,
   },
-  actionButtonText: { color: '#1A1A1A', fontSize: 13, fontWeight: '700' },
+  actionButtonText: { color: colors.foreground, fontSize: 13, fontWeight: '700' },
   footer: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 28, alignItems: 'center' },
   completeButton: {
-    backgroundColor: '#FFCE0C',
+    backgroundColor: colors.primary,
     borderRadius: 28,
     paddingVertical: 14,
     width: '100%',
     alignItems: 'center',
   },
-  completeButtonText: { fontSize: 16, fontWeight: '700', color: '#1A1A1A' },
-  footerNote: { fontSize: 12, color: '#AAAAAA', marginTop: 10 },
-  footerNoteRequired: { fontSize: 12, color: '#FF4444', marginTop: 10, textAlign: 'center', paddingHorizontal: 24 },
+  completeButtonText: { fontSize: 16, fontWeight: '700', color: colors.foreground },
+  footerNote: { fontSize: 12, color: colors.mutedForeground, marginTop: 10 },
+  footerNoteRequired: { fontSize: 12, color: colors.destructive, marginTop: 10, textAlign: 'center', paddingHorizontal: 24 },
 });

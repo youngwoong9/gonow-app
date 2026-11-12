@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { Feather } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
@@ -95,10 +96,10 @@ export default function PersonalAlarmEditSheet({ onClose, onSave, onDelete, init
       {/* 헤더 */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.headerBtn} onPress={onClose}>
-          <Feather name="x" size={22} color="#1A1A1A" />
+          <Feather name="x" size={22} color={colors.foreground} />
         </TouchableOpacity>
         <TouchableOpacity style={styles.saveBtn} onPress={() => onSave(alarm)}>
-          <Feather name="check" size={20} color="#FFFFFF" />
+          <Feather name="check" size={20} color={colors.inverseText} />
         </TouchableOpacity>
       </View>
 
@@ -144,7 +145,7 @@ export default function PersonalAlarmEditSheet({ onClose, onSave, onDelete, init
                 >
                   <Text style={styles.repeatLabel}>{day}</Text>
                   {alarm.repeat === day && (
-                    <Feather name="check" size={16} color="#30D158" />
+                    <Feather name="check" size={16} color={colors.success} />
                   )}
                 </TouchableOpacity>
                 {index < DAYS.length - 1 && <View style={styles.separator} />}
@@ -168,11 +169,11 @@ export default function PersonalAlarmEditSheet({ onClose, onSave, onDelete, init
 
 const styles = StyleSheet.create({
   indicator: {
-    backgroundColor: '#DDDDDD',
+    backgroundColor: colors.border,
     width: 40,
   },
   background: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
     borderRadius: 20,
   },
   header: {
@@ -186,7 +187,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#E0E0E0',
+    backgroundColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -194,7 +195,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#0A84FF',
+    backgroundColor: colors.personal,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -209,7 +210,7 @@ const styles = StyleSheet.create({
   ampm: {
     fontSize: 16,
     fontWeight: '400',
-    color: '#888888',
+    color: colors.mutedForeground,
     marginBottom: 8,
   },
   timePicker: {
@@ -219,7 +220,7 @@ const styles = StyleSheet.create({
   timeText: {
     fontSize: 64,
     fontWeight: '300',
-    color: '#1A1A1A',
+    color: colors.foreground,
     letterSpacing: -2,
     minWidth: 80,
     textAlign: 'center',
@@ -227,7 +228,7 @@ const styles = StyleSheet.create({
   timeSeparator: {
     fontSize: 48,
     fontWeight: '300',
-    color: '#1A1A1A',
+    color: colors.foreground,
     marginBottom: 4,
   },
   section: {
@@ -236,14 +237,14 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#1A1A1A',
+    color: colors.foreground,
     marginBottom: 8,
   },
   rowBox: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#F5F5F5',
+    backgroundColor: colors.input,
     borderRadius: 12,
     paddingHorizontal: 16,
     paddingVertical: 14,
@@ -251,17 +252,17 @@ const styles = StyleSheet.create({
   rowLabel: {
     fontSize: 14,
     fontWeight: '500',
-    color: '#888888',
+    color: colors.mutedForeground,
   },
   rowValue: {
     fontSize: 14,
-    color: '#1A1A1A',
+    color: colors.foreground,
     flex: 1,
     textAlign: 'right',
     marginLeft: 12,
   },
   repeatBox: {
-    backgroundColor: '#F5F5F5',
+    backgroundColor: colors.input,
     borderRadius: 12,
     paddingHorizontal: 16,
   },
@@ -273,18 +274,18 @@ const styles = StyleSheet.create({
   },
   repeatLabel: {
     fontSize: 15,
-    color: '#1A1A1A',
+    color: colors.foreground,
   },
   separator: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: '#DDDDDD',
+    backgroundColor: colors.border,
   },
   deleteContainer: {
     alignItems: 'center',
     marginTop: 16,
   },
   deleteButton: {
-    backgroundColor: '#FF453A',
+    backgroundColor: colors.destructive,
     borderRadius: 24,
     paddingVertical: 14,
     paddingHorizontal: 48,
@@ -292,6 +293,6 @@ const styles = StyleSheet.create({
   deleteButtonText: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: colors.inverseText,
   },
 });

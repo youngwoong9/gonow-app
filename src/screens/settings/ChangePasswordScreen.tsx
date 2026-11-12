@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { createMembersApi } from '@/src/api/members';
 import { getErrorMessage } from '@/src/api/client';
 import { Feather } from '@expo/vector-icons';
@@ -54,7 +55,7 @@ export default function ChangePasswordScreen() {
       {/* 헤더 */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Feather name="chevron-left" size={26} color="#1A1A1A" />
+          <Feather name="chevron-left" size={26} color={colors.foreground} />
         </TouchableOpacity>
         <Text style={styles.title}>비밀번호 변경</Text>
         <View style={{ width: 34 }} />
@@ -71,7 +72,7 @@ export default function ChangePasswordScreen() {
           <TextInput
             style={styles.input}
             placeholder=""
-            placeholderTextColor="#BBBBBB"
+            placeholderTextColor={colors.mutedForeground}
             value={currentPassword}
             onChangeText={setCurrentPassword}
             secureTextEntry
@@ -81,7 +82,7 @@ export default function ChangePasswordScreen() {
           <TextInput
             style={[styles.input, (isNewPasswordInvalid || isSamePassword) && styles.inputError]}
             placeholder=""
-            placeholderTextColor="#BBBBBB"
+            placeholderTextColor={colors.mutedForeground}
             value={newPassword}
             onChangeText={setNewPassword}
             secureTextEntry
@@ -97,7 +98,7 @@ export default function ChangePasswordScreen() {
           <TextInput
             style={[styles.input, isMismatch && styles.inputError]}
             placeholder=""
-            placeholderTextColor="#BBBBBB"
+            placeholderTextColor={colors.mutedForeground}
             value={confirmPassword}
             onChangeText={setConfirmPassword}
             secureTextEntry
@@ -120,7 +121,7 @@ export default function ChangePasswordScreen() {
           activeOpacity={0.7}
         >
           {loading
-            ? <ActivityIndicator color="#FFFFFF" />
+            ? <ActivityIndicator color={colors.inverseText} />
             : <Text style={styles.saveButtonText}>저장</Text>
           }
         </TouchableOpacity>
@@ -130,7 +131,7 @@ export default function ChangePasswordScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: colors.card },
   // space-between이어야 backButton이 왼쪽 끝에 고정되고, 양쪽 폭이 같은 backButton/스페이서
   // 사이에서 title만 진짜 정중앙에 온다 — center로 두면 셋을 한 묶음으로 가운데 몰아버려서
   // backButton까지 화면 중앙 쪽으로 끌려온다(2026-08-25, 앞선 수정에서 놓친 부분).
@@ -141,7 +142,7 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     paddingHorizontal: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#F0F0F0',
+    borderBottomColor: colors.input,
   },
   // absolute로 빼면 header의 justifyContent:'center' 계산에서 backButton이 빠져서, 제목이
   // 오른쪽 스페이서(width:34) 폭만큼 왼쪽으로 치우쳐 보이는 버그가 있었다(2026-08-25 발견).
@@ -151,7 +152,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#1A1A1A',
+    color: colors.foreground,
   },
   formContainer: {
     paddingHorizontal: 24,
@@ -160,31 +161,31 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 15,
     fontWeight: '500',
-    color: '#1A1A1A',
+    color: colors.foreground,
     marginBottom: 24,
   },
   inputLabel: {
     fontSize: 13,
     fontWeight: '500',
-    color: '#555555',
+    color: colors.mutedForeground,
     marginBottom: 8,
   },
   input: {
-    backgroundColor: '#F5F5F5',
+    backgroundColor: colors.input,
     borderRadius: 10,
     paddingHorizontal: 16,
     paddingVertical: 14,
     fontSize: 14,
-    color: '#1A1A1A',
+    color: colors.foreground,
     marginBottom: 16,
   },
   inputError: {
     borderWidth: 1.5,
-    borderColor: '#FF453A',
+    borderColor: colors.destructive,
   },
   errorText: {
     fontSize: 12,
-    color: '#FF453A',
+    color: colors.destructive,
     marginTop: -12,
     marginBottom: 12,
   },
@@ -196,17 +197,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   saveButton: {
-    backgroundColor: '#FFCE0C',
+    backgroundColor: colors.primary,
     borderRadius: 24,
     paddingVertical: 14,
     paddingHorizontal: 48,
   },
   saveButtonDisabled: {
-    backgroundColor: '#CCCCCC',
+    backgroundColor: colors.muted,
   },
   saveButtonText: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#1A1A1A',
+    color: colors.foreground,
   },
 });

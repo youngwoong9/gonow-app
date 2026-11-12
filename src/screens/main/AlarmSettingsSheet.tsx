@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { createMembersApi, TransitPriorityType, DrivingPriorityType, TransitType } from '@/src/api/members';
 import { getErrorMessage } from '@/src/api/client';
 import { useMemberSettingStore } from '@/src/store/memberSettingStore';
@@ -85,20 +86,20 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
         {/* 헤더 */}
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose} style={styles.headerBtn}>
-            <Feather name="x" size={22} color="#1A1A1A" />
+            <Feather name="x" size={22} color={colors.foreground} />
           </TouchableOpacity>
           <Text style={styles.title}>개인설정</Text>
           <TouchableOpacity onPress={handleSave} style={styles.saveBtn} disabled={saving || fetching}>
             {saving
-              ? <ActivityIndicator size="small" color="#1A1A1A" />
-              : <Feather name="check" size={20} color="#1A1A1A" />
+              ? <ActivityIndicator size="small" color={colors.foreground} />
+              : <Feather name="check" size={20} color={colors.foreground} />
             }
           </TouchableOpacity>
         </View>
 
         {fetching ? (
           <View style={styles.loadingContainer}>
-            <ActivityIndicator color="#888888" />
+            <ActivityIndicator color={colors.mutedForeground} />
           </View>
         ) : (
           <>
@@ -114,7 +115,7 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
                       style={[styles.timeBtn, leaveTime <= 5 && styles.timeBtnDisabled]}
                       disabled={leaveTime <= 5}
                     >
-                      <Feather name="minus" size={16} color={leaveTime <= 5 ? '#CCCCCC' : '#888888'} />
+                      <Feather name="minus" size={16} color={leaveTime <= 5 ? colors.muted : colors.mutedForeground} />
                     </TouchableOpacity>
                     <Text style={styles.timeValue}>{leaveTime}분</Text>
                     <TouchableOpacity
@@ -122,7 +123,7 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
                       style={[styles.timeBtn, leaveTime >= 60 && styles.timeBtnDisabled]}
                       disabled={leaveTime >= 60}
                     >
-                      <Feather name="plus" size={16} color={leaveTime >= 60 ? '#CCCCCC' : '#888888'} />
+                      <Feather name="plus" size={16} color={leaveTime >= 60 ? colors.muted : colors.mutedForeground} />
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -142,8 +143,8 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
                       <Switch
                         value={transitType === type}
                         onValueChange={() => setTransitType(type)}
-                        trackColor={{ false: '#E0E0E0', true: '#30D158' }}
-                        thumbColor="#FFFFFF"
+                        trackColor={{ false: colors.border, true: colors.success }}
+                        thumbColor={colors.inverseText}
                       />
                     </View>
                     {i < arr.length - 1 && <View style={styles.separator} />}
@@ -165,8 +166,8 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
                       <Switch
                         value={transitPriorityType === type}
                         onValueChange={() => setTransitPriorityType(type)}
-                        trackColor={{ false: '#E0E0E0', true: '#30D158' }}
-                        thumbColor="#FFFFFF"
+                        trackColor={{ false: colors.border, true: colors.success }}
+                        thumbColor={colors.inverseText}
                       />
                     </View>
                     {i < arr.length - 1 && <View style={styles.separator} />}
@@ -191,8 +192,8 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
                       <Switch
                         value={drivingPriorityType === type}
                         onValueChange={() => setDrivingPriorityType(type)}
-                        trackColor={{ false: '#E0E0E0', true: '#30D158' }}
-                        thumbColor="#FFFFFF"
+                        trackColor={{ false: colors.border, true: colors.success }}
+                        thumbColor={colors.inverseText}
                       />
                     </View>
                     {i < arr.length - 1 && <View style={styles.separator} />}
@@ -208,8 +209,8 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
 }
 
 const styles = StyleSheet.create({
-  indicator: { backgroundColor: '#DDDDDD', width: 40 },
-  background: { backgroundColor: '#FFFFFF', borderRadius: 20 },
+  indicator: { backgroundColor: colors.border, width: 40 },
+  background: { backgroundColor: colors.card, borderRadius: 20 },
   content: { paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
   loadingContainer: { flex: 1, alignItems: 'center', paddingTop: 60 },
   header: {
@@ -217,32 +218,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20, paddingVertical: 16,
   },
   headerBtn: { padding: 4 },
-  title: { fontSize: 16, fontWeight: '600', color: '#1A1A1A' },
+  title: { fontSize: 16, fontWeight: '600', color: colors.foreground },
   saveBtn: {
     width: 36, height: 36, borderRadius: 18,
-    backgroundColor: '#FFCE0C', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center',
   },
   section: { paddingHorizontal: 16, marginBottom: 20 },
   sectionTitle: {
-    fontSize: 13, fontWeight: '500', color: '#888888',
+    fontSize: 13, fontWeight: '500', color: colors.mutedForeground,
     marginBottom: 8, marginTop: 4, paddingLeft: 4,
   },
-  sectionBox: { backgroundColor: '#F5F5F5', borderRadius: 12, paddingHorizontal: 16 },
+  sectionBox: { backgroundColor: colors.input, borderRadius: 12, paddingHorizontal: 16 },
   row: {
     flexDirection: 'row', alignItems: 'center',
     justifyContent: 'space-between', paddingVertical: 12,
   },
-  rowLabel: { fontSize: 15, color: '#1A1A1A', fontWeight: '400' },
-  separator: { height: StyleSheet.hairlineWidth, backgroundColor: '#DDDDDD' },
+  rowLabel: { fontSize: 15, color: colors.foreground, fontWeight: '400' },
+  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
   timeControl: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   timeBtn: {
     width: 28, height: 28, borderRadius: 14,
-    borderWidth: 1, borderColor: '#AAAAAA',
+    borderWidth: 1, borderColor: colors.mutedForeground,
     alignItems: 'center', justifyContent: 'center',
   },
-  timeBtnDisabled: { borderColor: '#DDDDDD' },
+  timeBtnDisabled: { borderColor: colors.border },
   timeValue: {
-    fontSize: 15, fontWeight: '500', color: '#555555',
+    fontSize: 15, fontWeight: '500', color: colors.mutedForeground,
     minWidth: 36, textAlign: 'center',
   },
 });

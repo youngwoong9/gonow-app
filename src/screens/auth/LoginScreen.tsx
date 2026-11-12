@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -143,7 +144,7 @@ export default function LoginScreen() {
             <TextInput
               style={styles.input}
               placeholder="email@email.com"
-              placeholderTextColor="#BBBBBB"
+              placeholderTextColor={colors.mutedForeground}
               value={email}
               onChangeText={setEmail}
               keyboardType="email-address"
@@ -154,7 +155,7 @@ export default function LoginScreen() {
             <TextInput
               style={styles.input}
               placeholder="비밀번호"
-              placeholderTextColor="#BBBBBB"
+              placeholderTextColor={colors.mutedForeground}
               value={password}
               onChangeText={setPassword}
               secureTextEntry
@@ -162,12 +163,12 @@ export default function LoginScreen() {
 
             {/* 로그인 버튼 */}
             <TouchableOpacity
-              style={[styles.loginButton, loading && { backgroundColor: '#888888' }]}
+              style={[styles.loginButton, loading && { backgroundColor: colors.mutedForeground }]}
               onPress={handleLogin}
               disabled={loading}
             >
               {loading
-                ? <ActivityIndicator color="#FFFFFF" />
+                ? <ActivityIndicator color={colors.inverseText} />
                 : <Text style={styles.loginButtonText}>로그인</Text>
               }
             </TouchableOpacity>
@@ -194,7 +195,7 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
   },
   scrollContent: {
     flexGrow: 1,
@@ -203,7 +204,7 @@ const styles = StyleSheet.create({
   },
   logoContainer: {
     alignItems: 'center',
-    backgroundColor: '#F5F5F5',
+    backgroundColor: colors.input,
     borderRadius: 20,
     paddingVertical: 24,
     paddingHorizontal: 32,
@@ -217,10 +218,10 @@ const styles = StyleSheet.create({
     letterSpacing: -1.5,
   },
   logoGo: {
-    color: '#1A1A1A',
+    color: colors.foreground,
   },
   logoNow: {
-    color: '#0A84FF',
+    color: colors.personal,
   },
   formContainer: {
     width: '100%',
@@ -228,24 +229,24 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 14,
     fontWeight: '500',
-    color: '#333333',
+    color: colors.foreground,
     marginBottom: 6,
   },
   input: {
     width: '100%',
     height: 48,
     borderWidth: 1.5,
-    borderColor: '#DDDDDD',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 16,
     fontSize: 14,
-    color: '#1A1A1A',
-    backgroundColor: '#FFFFFF',
+    color: colors.foreground,
+    backgroundColor: colors.card,
   },
   loginButton: {
     width: '100%',
     height: 52,
-    backgroundColor: '#FFCE0C',
+    backgroundColor: colors.primary,
     borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
@@ -254,7 +255,7 @@ const styles = StyleSheet.create({
   loginButtonText: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#1A1A1A',
+    color: colors.foreground,
   },
   forgotPasswordButton: {
     alignItems: 'center',
@@ -263,7 +264,7 @@ const styles = StyleSheet.create({
   },
   forgotPasswordText: {
     fontSize: 13,
-    color: '#888888',
+    color: colors.mutedForeground,
   },
   footer: {
     flexDirection: 'row',
@@ -273,11 +274,11 @@ const styles = StyleSheet.create({
   },
   footerText: {
     fontSize: 14,
-    color: '#888888',
+    color: colors.mutedForeground,
   },
   signUpText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#0A84FF',
+    color: colors.personal,
   },
 });

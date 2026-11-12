@@ -1,3 +1,4 @@
+import { colors } from '@/src/config/theme';
 import { createAppointmentsApi, DashboardParticipant } from '@/src/api/appointments';
 import { JourneyStatus } from '@/src/api/journeys';
 import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
@@ -207,7 +208,7 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
     >
       <View style={styles.header}>
         <TouchableOpacity style={styles.headerBtn} onPress={onClose}>
-          <Feather name="x" size={22} color="#1A1A1A" />
+          <Feather name="x" size={22} color={colors.foreground} />
         </TouchableOpacity>
         <Text style={styles.title}>멤버 도착 현황</Text>
         <TouchableOpacity
@@ -219,7 +220,7 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
             <ActivityIndicator size="small" color={ALARM_TYPE_META.group.color} />
           ) : (
             <>
-              <Ionicons name="reload-outline" size={36} color={!hasActiveParticipant ? '#C4C4C4' : ALARM_TYPE_META.group.color} />
+              <Ionicons name="reload-outline" size={36} color={!hasActiveParticipant ? colors.muted : ALARM_TYPE_META.group.color} />
               {secondsUntilRefresh != null && (
                 <View style={styles.refreshCountdownOverlay} pointerEvents="none">
                   <Text style={styles.refreshCountdownText}>{secondsUntilRefresh}</Text>
@@ -283,37 +284,37 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
 }
 
 const styles = StyleSheet.create({
-  indicator: { backgroundColor: '#DDDDDD', width: 40 },
-  background: { backgroundColor: '#FFFFFF', borderRadius: 20 },
+  indicator: { backgroundColor: colors.border, width: 40 },
+  background: { backgroundColor: colors.card, borderRadius: 20 },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 20, paddingVertical: 16,
   },
   headerBtn: {
     width: 36, height: 36, borderRadius: 18,
-    backgroundColor: '#E0E0E0', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.border, alignItems: 'center', justifyContent: 'center',
   },
-  refreshBtn: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#FFF3E0' },
+  refreshBtn: { width: 50, height: 50, borderRadius: 25, backgroundColor: colors.groupTint },
   // reload-outline 아이콘 글리프가 폰트 내부에서 완전히 중앙에 있지 않아(화살촉 때문에
   // 좌우 여백이 비대칭) 박스 기준 중앙에 두면 링보다 오른쪽으로 밀려 보임 — 보정용 오프셋.
   refreshCountdownOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', transform: [{ translateX: -1.5 }] },
   refreshCountdownText: { fontSize: 11, fontWeight: '700', color: ALARM_TYPE_META.group.color, textAlign: 'center' },
-  title: { fontSize: 16, fontWeight: '600', color: '#1A1A1A', flex: 1, textAlign: 'center' },
+  title: { fontSize: 16, fontWeight: '600', color: colors.foreground, flex: 1, textAlign: 'center' },
   loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   content: { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
   datePillContainer: { alignItems: 'center', marginBottom: 10 },
-  datePill: { backgroundColor: '#F5F5F5', borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8 },
-  datePillText: { fontSize: 13, fontWeight: '500', color: '#FF453A' },
+  datePill: { backgroundColor: colors.input, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8 },
+  datePillText: { fontSize: 13, fontWeight: '500', color: colors.destructive },
   destinationContainer: { alignItems: 'center', marginBottom: 24 },
   // 목적지 이름(카카오 검색 결과라 길 수 있음)에 maxWidth 없이 numberOfLines만 주면 텍스트
   // 줄바꿈 없이 잘리기 전에 pill 자체가 화면 폭을 넘어 그대로 넓어질 수 있다(2026-08-25 발견) —
   // '90%'로 pill 폭 자체를 제한해야 말줄임(ellipsis)이 실제로 동작한다.
-  destinationPill: { maxWidth: '90%', backgroundColor: '#F5F5F5', borderRadius: 20, paddingHorizontal: 20, paddingVertical: 8 },
-  destinationText: { fontSize: 14, fontWeight: '500', color: '#1A1A1A' },
+  destinationPill: { maxWidth: '90%', backgroundColor: colors.input, borderRadius: 20, paddingHorizontal: 20, paddingVertical: 8 },
+  destinationText: { fontSize: 14, fontWeight: '500', color: colors.foreground },
   section: { marginBottom: 16 },
-  sectionTitle: { fontSize: 15, fontWeight: '600', color: '#1A1A1A', marginBottom: 8 },
+  sectionTitle: { fontSize: 15, fontWeight: '600', color: colors.foreground, marginBottom: 8 },
   memberCard: {
-    backgroundColor: '#F5F5F5', borderRadius: 14,
+    backgroundColor: colors.input, borderRadius: 14,
     paddingHorizontal: 16, paddingVertical: 14,
     marginBottom: 8, alignItems: 'center',
   },
@@ -322,10 +323,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     width: '100%', marginBottom: 10,
   },
-  memberName: { fontSize: 13, color: '#888888' },
-  arrivalTime: { fontSize: 22, fontWeight: '700', color: '#1A1A1A', textAlign: 'center' },
+  memberName: { fontSize: 13, color: colors.mutedForeground },
+  arrivalTime: { fontSize: 22, fontWeight: '700', color: colors.foreground, textAlign: 'center' },
   progressBarTrack: {
-    width: '100%', height: 6, borderRadius: 3, backgroundColor: '#E0E0E0',
+    width: '100%', height: 6, borderRadius: 3, backgroundColor: colors.border,
     marginTop: 10, overflow: 'hidden',
   },
   progressBarFill: {
