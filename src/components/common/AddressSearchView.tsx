@@ -1,7 +1,7 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import { AddressResult, PlaceResult, searchAll } from '@/src/api/kakao';
 import { Feather } from '@expo/vector-icons';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -43,7 +43,7 @@ const DELETE_WIDTH = 70;
 const THRESHOLD = -50;
 const DEBOUNCE_MS = 300; // 타이핑이 멈추고 이 시간이 지나야 검색 요청을 보냄
 
-function SwipeableResultItem({
+const SwipeableResultItem = memo(function SwipeableResultItem({
   item,
   isSelected,
   selectedIsHome,
@@ -92,20 +92,20 @@ function SwipeableResultItem({
   };
 
   return (
-    <View style={{ position: 'relative' }}>
+    <View className="relative">
       {canDelete && (
-        <Animated.View style={[
-          styles.deleteBackground,
-          {
+        <Animated.View
+          className="absolute right-3 top-[50%] mt-[-24px] w-12 h-12 justify-center items-center"
+          style={{
             opacity: translateX.interpolate({
               inputRange: [-DELETE_WIDTH, 0],
               outputRange: [1, 0],
               extrapolate: 'clamp',
             }),
-          },
-        ]}>
-          <TouchableOpacity style={styles.deleteBtn} onPress={handleDelete} activeOpacity={0.8}>
-            <Feather name="trash" size={18} color={colors.inverseText} />
+          }}
+        >
+          <TouchableOpacity className="w-12 h-12 rounded-full bg-destructive justify-center items-center" onPress={handleDelete} activeOpacity={0.8}>
+            <Feather name="trash" size={18} className="text-inverseText" />
           </TouchableOpacity>
         </Animated.View>
       )}
@@ -117,20 +117,23 @@ function SwipeableResultItem({
         enabled={canDelete}
       >
         <Animated.View style={{ transform: [{ translateX }] }}>
-          <TouchableOpacity style={[styles.resultItem, item.isHome && styles.resultItemHome]} onPress={onSelect}>
-            <View style={[styles.iconWrap, isSelected && styles.iconWrapSelected]}>
+          <TouchableOpacity
+            className={`flex-row items-center px-4 py-3.5 ${item.isHome ? 'bg-input' : 'bg-card'}`}
+            onPress={onSelect}
+          >
+            <View className={`w-8 h-8 rounded-full items-center justify-center mr-3 ${isSelected ? 'bg-inverseSurface' : 'bg-border'}`}>
               <Feather
                 name={isSelected && selectedIsHome ? 'home' : (item.isHome ? 'home' : 'map-pin')}
                 size={16}
-                color={isSelected ? colors.inverseText : colors.mutedForeground}
+                className={isSelected ? 'text-inverseText' : 'text-mutedForeground'}
               />
             </View>
-            <View style={styles.info}>
-              <View style={styles.nameRow}>
-                <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
+            <View className="flex-1">
+              <View className="flex-row items-center gap-1.5 mb-0.5">
+                <Text className="text-[15px] font-semibold text-foreground shrink" numberOfLines={1}>{item.name}</Text>
                 {item.isHome && (
-                  <View style={[styles.badge, styles.badgeHome]}>
-                    <Text style={[styles.badgeText, styles.badgeTextHome]}>등록된 귀가지</Text>
+                  <View className="bg-inverseSurface rounded px-1.5 py-0.5">
+                    <Text className="text-[10px] text-inverseText font-medium">등록된 귀가지</Text>
                   </View>
                 )}
                 {/* 귀가지 배지와 같이 떠도(현재 선택된 주소 == 등록된 귀가지, 막차 알람은
@@ -138,20 +141,20 @@ function SwipeableResultItem({
                     배지가 늘어난 만큼 이름만 더 짧게 말줄임(…) 처리될 뿐, 줄바꿈이나 잘림
                     사고는 안 난다. */}
                 {item.isCurrent && (
-                  <View style={styles.badge}>
-                    <Text style={styles.badgeText}>현재 설정된 주소</Text>
+                  <View className="bg-homeTint rounded px-1.5 py-0.5">
+                    <Text className="text-[10px] text-success font-medium">현재 설정된 주소</Text>
                   </View>
                 )}
               </View>
-              <Text style={styles.address} numberOfLines={1}>{item.address}</Text>
+              <Text className="text-xs text-mutedForeground" numberOfLines={1}>{item.address}</Text>
             </View>
-            {isSelected && <Feather name="check" size={18} color={colors.foreground} />}
+            {isSelected && <Feather name="check" size={18} className="text-foreground" />}
           </TouchableOpacity>
         </Animated.View>
       </PanGestureHandler>
     </View>
   );
-}
+});
 
 export default function AddressSearchView({
   initialResults = [],
@@ -161,6 +164,7 @@ export default function AddressSearchView({
   placeholder = '지번, 도로명, 건물명으로 검색',
   selectedIsHome = false,
 }: Props) {
+  const colors = useThemeColors();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>(initialResults);
   const [loading, setLoading] = useState(false);
@@ -248,11 +252,11 @@ export default function AddressSearchView({
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.searchContainer}>
-        <Feather name="search" size={15} color={colors.mutedForeground} style={{ marginRight: 8 }} />
+    <View className="flex-1">
+      <View className="flex-row items-center mx-4 mb-3 bg-input rounded-[10px] px-3 h-[42px]">
+        <Feather name="search" size={15} className="text-mutedForeground" style={{ marginRight: 8 }} />
         <TextInput
-          style={styles.searchInput}
+          className="flex-1 text-sm text-foreground"
           placeholder={placeholder}
           placeholderTextColor={colors.mutedForeground}
           value={query}
@@ -262,7 +266,7 @@ export default function AddressSearchView({
         {loading && <ActivityIndicator size="small" color={colors.mutedForeground} style={{ marginRight: 4 }} />}
         {query.length > 0 && !loading && (
           <TouchableOpacity onPress={clearSearch}>
-            <Feather name="x-circle" size={15} color={colors.mutedForeground} />
+            <Feather name="x-circle" size={15} className="text-mutedForeground" />
           </TouchableOpacity>
         )}
       </View>
@@ -273,11 +277,11 @@ export default function AddressSearchView({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={() => (
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>검색 결과가 없습니다.</Text>
+          <View className="pt-8 items-center">
+            <Text className="text-sm text-mutedForeground">검색 결과가 없습니다.</Text>
           </View>
         )}
-        ItemSeparatorComponent={() => <View style={styles.separator} />}
+        ItemSeparatorComponent={() => <View className="bg-border mx-4" style={{ height: StyleSheet.hairlineWidth }} />}
         renderItem={({ item }) => (
           <SwipeableResultItem
             item={item}
@@ -295,51 +299,3 @@ export default function AddressSearchView({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  searchContainer: {
-    flexDirection: 'row', alignItems: 'center',
-    marginHorizontal: 16, marginBottom: 12,
-    backgroundColor: colors.input, borderRadius: 10,
-    paddingHorizontal: 12, height: 42,
-  },
-  searchInput: { flex: 1, fontSize: 14, color: colors.foreground },
-  emptyContainer: { paddingTop: 32, alignItems: 'center' },
-  emptyText: { fontSize: 14, color: colors.mutedForeground },
-  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginHorizontal: 16 },
-  resultItem: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: 16, paddingVertical: 14,
-    backgroundColor: colors.card,
-  },
-  // 등록된 귀가지 행 전용 톤 — 즐겨찾기/검색 결과와 한눈에 구분되도록 아이콘/배지뿐 아니라
-  // 행 배경도 옅게 다르게 준다(2026-09-16, "일반 주소랑 비슷해 보인다"는 피드백으로 추가).
-  resultItemHome: { backgroundColor: colors.input },
-  iconWrap: {
-    width: 32, height: 32, borderRadius: 16,
-    backgroundColor: colors.border,
-    alignItems: 'center', justifyContent: 'center', marginRight: 12,
-  },
-  iconWrapSelected: { backgroundColor: colors.inverseSurface },
-  info: { flex: 1 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 },
-  name: { fontSize: 15, fontWeight: '600', color: colors.foreground, flexShrink: 1 },
-  address: { fontSize: 12, color: colors.mutedForeground },
-  badge: { backgroundColor: colors.homeTint, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
-  badgeText: { fontSize: 10, color: colors.success, fontWeight: '500' },
-  // "현재 설정된 주소" 배지(초록)와 헷갈리지 않도록 반대 톤(검정)으로 구분.
-  badgeHome: { backgroundColor: colors.inverseSurface },
-  badgeTextHome: { color: colors.inverseText },
-  deleteBackground: {
-    position: 'absolute', right: 12,
-    top: '50%', marginTop: -24,
-    width: 48, height: 48,
-    justifyContent: 'center', alignItems: 'center',
-  },
-  deleteBtn: {
-    width: 48, height: 48, borderRadius: 24,
-    backgroundColor: colors.destructive,
-    justifyContent: 'center', alignItems: 'center',
-  },
-});

@@ -1,11 +1,4 @@
-import { colors } from '@/src/config/theme';
-import {
-  Pressable,
-  PressableProps,
-  StyleSheet,
-  Text,
-  ViewStyle,
-} from 'react-native';
+import { Pressable, PressableProps, Text, ViewStyle } from 'react-native';
 
 type AppButtonProps = PressableProps & {
   title: string;
@@ -21,42 +14,15 @@ export function AppButton({
   return (
     <Pressable
       accessibilityRole="button"
-      style={({ pressed }) => [
-        styles.base,
-        variant === 'primary' ? styles.primary : styles.secondary,
-        pressed && styles.pressed,
-        style as ViewStyle,
-      ]}
+      className={`py-3.5 px-4 rounded-[28px] items-center justify-center ${
+        variant === 'primary'
+          ? 'bg-primary'
+          : 'bg-transparent border border-border'
+      }`}
+      style={({ pressed }) => [pressed && { opacity: 0.85 }, style as ViewStyle]}
       {...rest}
     >
-      <Text
-        style={[
-          styles.label,
-          variant === 'primary' ? styles.labelPrimary : styles.labelSecondary,
-        ]}
-      >
-        {title}
-      </Text>
+      <Text className="text-base font-bold text-foreground">{title}</Text>
     </Pressable>
   );
 }
-
-const styles = StyleSheet.create({
-  base: {
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primary: { backgroundColor: colors.primary },
-  secondary: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  pressed: { opacity: 0.85 },
-  label: { fontSize: 16, fontWeight: '700' },
-  labelPrimary: { color: colors.foreground },
-  labelSecondary: { color: colors.foreground },
-});

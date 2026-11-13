@@ -1,6 +1,5 @@
-import { colors } from '@/src/config/theme';
 import React, { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 // AlarmListCard와 같은 크기의 뼈대 — 시트가 즉시 올라온 뒤 카드 목록 API 응답을 기다리는
@@ -16,28 +15,12 @@ export default function AlarmCardSkeleton() {
   const animatedStyle = useAnimatedStyle(() => ({ opacity: pulse.value }));
 
   return (
-    <View style={styles.card}>
-      <Animated.View style={[styles.chip, animatedStyle]} />
-      <View style={styles.info}>
-        <Animated.View style={[styles.linePlace, animatedStyle]} />
-        <Animated.View style={[styles.lineTime, animatedStyle]} />
+    <View className="flex-row items-center py-3.5 px-3.5 bg-card rounded-[18px] mb-2.5">
+      <Animated.View className="w-10 h-10 rounded-[14px] bg-border mr-3" style={animatedStyle} />
+      <View className="flex-1 justify-center">
+        <Animated.View className="h-4 w-[55%] rounded-md bg-border mb-2" style={animatedStyle} />
+        <Animated.View className="h-3 w-[35%] rounded-md bg-border" style={animatedStyle} />
       </View>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 14,
-    backgroundColor: colors.card,
-    borderRadius: 18,
-    marginBottom: 10,
-  },
-  chip: { width: 40, height: 40, borderRadius: 14, backgroundColor: colors.border, marginRight: 12 },
-  info: { flex: 1, justifyContent: 'center' },
-  linePlace: { height: 16, width: '55%', borderRadius: 6, backgroundColor: colors.border, marginBottom: 8 },
-  lineTime: { height: 12, width: '35%', borderRadius: 6, backgroundColor: colors.border },
-});

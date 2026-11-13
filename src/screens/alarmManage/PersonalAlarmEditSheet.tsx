@@ -1,4 +1,4 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import { Feather } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
@@ -37,6 +37,7 @@ const DEFAULT_ALARM: Alarm = {
 };
 
 export default function PersonalAlarmEditSheet({ onClose, onSave, onDelete, initialData }: Props) {
+  const colors = useThemeColors();
   const bottomSheetRef = useRef<BottomSheet>(null);
   const snapPoints = useMemo(() => ['88%'], []);
   const isEditMode = !!initialData?.id;
@@ -90,65 +91,67 @@ export default function PersonalAlarmEditSheet({ onClose, onSave, onDelete, init
       onClose={onClose}
       enablePanDownToClose
       enableDynamicSizing={false}
-      handleIndicatorStyle={styles.indicator}
-      backgroundStyle={styles.background}
+      handleIndicatorStyle={{ backgroundColor: colors.border, width: 40 }}
+      backgroundStyle={{ backgroundColor: colors.card, borderRadius: 20 }}
     >
       {/* 헤더 */}
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={onClose}>
-          <Feather name="x" size={22} color={colors.foreground} />
+      <View className="flex-row items-center justify-between px-5 py-4">
+        <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={onClose}>
+          <Feather name="x" size={22} className="text-foreground" />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.saveBtn} onPress={() => onSave(alarm)}>
-          <Feather name="check" size={20} color={colors.inverseText} />
+        <TouchableOpacity className="w-9 h-9 rounded-full bg-personal items-center justify-center" onPress={() => onSave(alarm)}>
+          <Feather name="check" size={20} className="text-inverseText" />
         </TouchableOpacity>
       </View>
 
       <BottomSheetScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 }}
         showsVerticalScrollIndicator={false}
       >
         {/* 시간 선택 */}
-        <View style={styles.timeContainer}>
+        <View className="items-center py-6">
           <TouchableOpacity onPress={toggleAmPm}>
-            <Text style={styles.ampm}>{alarm.ampm}</Text>
+            <Text className="text-base font-normal text-mutedForeground mb-2">{alarm.ampm}</Text>
           </TouchableOpacity>
-          <View style={styles.timePicker}>
+          <View className="flex-row items-center">
             {/* 시 */}
             <TouchableOpacity onPress={incrementHour} onLongPress={decrementHour}>
-              <Text style={styles.timeText}>{alarm.hour}</Text>
+              <Text className="text-[64px] font-light text-foreground tracking-[-2px] min-w-[80px] text-center">{alarm.hour}</Text>
             </TouchableOpacity>
-            <Text style={styles.timeSeparator}> : </Text>
+            <Text className="text-[48px] font-light text-foreground mb-1"> : </Text>
             {/* 분 */}
             <TouchableOpacity onPress={incrementMinute} onLongPress={decrementMinute}>
-              <Text style={styles.timeText}>{alarm.minute}</Text>
+              <Text className="text-[64px] font-light text-foreground tracking-[-2px] min-w-[80px] text-center">{alarm.minute}</Text>
             </TouchableOpacity>
           </View>
         </View>
 
         {/* 목적지 */}
-        <View style={styles.section}>
-          <TouchableOpacity style={styles.rowBox}>
-            <Text style={styles.rowLabel}>목적지</Text>
-            <Text style={styles.rowValue} numberOfLines={1}>{alarm.place}</Text>
+        <View className="mb-5">
+          <TouchableOpacity className="flex-row items-center justify-between bg-input rounded-xl px-4 py-3.5">
+            <Text className="text-sm font-medium text-mutedForeground">목적지</Text>
+            <Text className="flex-1 text-sm text-foreground text-right ml-3" numberOfLines={1}>{alarm.place}</Text>
           </TouchableOpacity>
         </View>
 
         {/* 반복 */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>반복</Text>
-          <View style={styles.repeatBox}>
+        <View className="mb-5">
+          <Text className="text-[15px] font-semibold text-foreground mb-2">반복</Text>
+          <View className="bg-input rounded-xl px-4">
             {DAYS.map((day, index) => (
               <View key={day}>
                 <TouchableOpacity
-                  style={styles.repeatRow}
+                  className="flex-row items-center justify-between py-3.5"
                   onPress={() => setAlarm((prev) => ({ ...prev, repeat: day }))}
                 >
-                  <Text style={styles.repeatLabel}>{day}</Text>
+                  <Text className="text-[15px] text-foreground">{day}</Text>
                   {alarm.repeat === day && (
-                    <Feather name="check" size={16} color={colors.success} />
+                    <Feather name="check" size={16} className="text-success" />
                   )}
                 </TouchableOpacity>
-                {index < DAYS.length - 1 && <View style={styles.separator} />}
+                {index < DAYS.length - 1 && (
+                  <View className="bg-border" style={{ height: StyleSheet.hairlineWidth }} />
+                )}
               </View>
             ))}
           </View>
@@ -156,9 +159,9 @@ export default function PersonalAlarmEditSheet({ onClose, onSave, onDelete, init
 
         {/* 알람삭제 버튼 — 수정 모드일 때만 */}
         {isEditMode && onDelete && (
-          <View style={styles.deleteContainer}>
-            <TouchableOpacity style={styles.deleteButton} onPress={onDelete}>
-              <Text style={styles.deleteButtonText}>알람삭제</Text>
+          <View className="items-center mt-4">
+            <TouchableOpacity className="bg-destructive rounded-3xl py-3.5 px-12" onPress={onDelete}>
+              <Text className="text-base font-semibold text-inverseText">알람삭제</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -166,133 +169,3 @@ export default function PersonalAlarmEditSheet({ onClose, onSave, onDelete, init
     </BottomSheet>
   );
 }
-
-const styles = StyleSheet.create({
-  indicator: {
-    backgroundColor: colors.border,
-    width: 40,
-  },
-  background: {
-    backgroundColor: colors.card,
-    borderRadius: 20,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-  },
-  headerBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.personal,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  content: {
-    paddingHorizontal: 16,
-    paddingBottom: Platform.OS === 'ios' ? 40 : 24,
-  },
-  timeContainer: {
-    alignItems: 'center',
-    paddingVertical: 24,
-  },
-  ampm: {
-    fontSize: 16,
-    fontWeight: '400',
-    color: colors.mutedForeground,
-    marginBottom: 8,
-  },
-  timePicker: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  timeText: {
-    fontSize: 64,
-    fontWeight: '300',
-    color: colors.foreground,
-    letterSpacing: -2,
-    minWidth: 80,
-    textAlign: 'center',
-  },
-  timeSeparator: {
-    fontSize: 48,
-    fontWeight: '300',
-    color: colors.foreground,
-    marginBottom: 4,
-  },
-  section: {
-    marginBottom: 20,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: colors.foreground,
-    marginBottom: 8,
-  },
-  rowBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.input,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  rowLabel: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: colors.mutedForeground,
-  },
-  rowValue: {
-    fontSize: 14,
-    color: colors.foreground,
-    flex: 1,
-    textAlign: 'right',
-    marginLeft: 12,
-  },
-  repeatBox: {
-    backgroundColor: colors.input,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-  },
-  repeatRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 14,
-  },
-  repeatLabel: {
-    fontSize: 15,
-    color: colors.foreground,
-  },
-  separator: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.border,
-  },
-  deleteContainer: {
-    alignItems: 'center',
-    marginTop: 16,
-  },
-  deleteButton: {
-    backgroundColor: colors.destructive,
-    borderRadius: 24,
-    paddingVertical: 14,
-    paddingHorizontal: 48,
-  },
-  deleteButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: colors.inverseText,
-  },
-});

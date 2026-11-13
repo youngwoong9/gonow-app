@@ -6,7 +6,7 @@ import { type TransitPriorityType } from '@/src/api/members';
 import { alarmService } from '@/src/services/alarmService';
 import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate, subscribeSecondAlarmDelivered } from '@/src/services/alarmEvents';
 import { getSubwayLineColor, getSubwayLineName, getBusTypeLabel, BUS_SEGMENT_COLOR } from '@/src/utils/transitLineInfo';
-import { colors } from '@/src/config/theme';
+import { useThemeColors, useIsDarkMode, type ThemeColors } from '@/src/hooks/useThemeColors';
 import { useRealtimeArrival } from '@/src/hooks/useRealtimeArrival';
 import type { ArrivalLeg, LegArrival } from '@/src/api/arrival';
 import { dlog } from '@/src/utils/deviceLogger';
@@ -22,7 +22,7 @@ import {
 import { FlatList, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -150,7 +150,7 @@ const PRIORITY_LABELS: Record<string, string> = {
 // 이 구간이 그 유형 하나뿐인 것처럼 잘못된 인상을 줄 위험이 있다 — 정확한 유형별 색은 막대
 // 아래 노선 목록(BusLineRows/LineNameSpan)에서 노선마다 따로 보여준다). DRIVING은 고정 색
 // (자가용은 노선 개념이 없어 항상 구간 1개뿐이라 매핑표가 필요 없음), 도보 계열은 중립 회색.
-function segmentColor(seg: RouteSegment): string {
+function segmentColor(seg: RouteSegment, colors: ThemeColors): string {
   if (seg.type === 'SUBWAY') return getSubwayLineColor(seg.lane_id);
   if (seg.type === 'BUS') return BUS_SEGMENT_COLOR;
   if (seg.type === 'DRIVING') return colors.driving;
@@ -164,12 +164,15 @@ const DASH_UNIT_PX = 8;
 
 // 색상만으로는 버스/지하철이 안 구별돼서(둘 다 진한 색 막대) 질감을 얹는다 — 지하철은
 // 위아래 실선(레일), 버스는 위아래 점선(차선).
-function SegmentTexture({ type, width }: { type: RouteSegment['type']; width: number }) {
+// colors는 호출부(SegmentBarItem, 이미 전달받은 값)를 그대로 받는다 — 구간마다 각자
+// useThemeColors()를 구독하면 후보 수×구간 수만큼 불필요한 리렌더가 겹친다
+// (MainCalendarScreen의 DayCell과 동일한 문제, 2026-11-13).
+const SegmentTexture = memo(function SegmentTexture({ type, width, colors }: { type: RouteSegment['type']; width: number; colors: ThemeColors }) {
   if (type === 'SUBWAY') {
     return (
       <>
-        <View style={[styles.segmentAccentLine, { top: 3 }]} pointerEvents="none" />
-        <View style={[styles.segmentAccentLine, { bottom: 3 }]} pointerEvents="none" />
+        <View className="absolute left-[3px] right-[3px] h-0 border-t-[1.5px]" style={{ borderColor: colors.segmentAccentLine, top: 3 }} pointerEvents="none" />
+        <View className="absolute left-[3px] right-[3px] h-0 border-t-[1.5px]" style={{ borderColor: colors.segmentAccentLine, bottom: 3 }} pointerEvents="none" />
       </>
     );
   }
@@ -179,41 +182,40 @@ function SegmentTexture({ type, width }: { type: RouteSegment['type']; width: nu
     const dashes = Array.from({ length: dashCount }, (_, i) => i);
     return (
       <>
-        <View style={[styles.segmentDashRow, { top: 3 }]} pointerEvents="none">
-          {dashes.map((i) => <View key={i} style={styles.segmentDash} />)}
+        <View className="absolute left-[3px] right-[3px] h-[1.5px] flex-row justify-between items-center" style={{ top: 3 }} pointerEvents="none">
+          {dashes.map((i) => <View key={i} className="w-[3px] h-[1.5px] rounded-[1px]" style={{ backgroundColor: colors.segmentAccentDash }} />)}
         </View>
-        <View style={[styles.segmentDashRow, { bottom: 3 }]} pointerEvents="none">
-          {dashes.map((i) => <View key={i} style={styles.segmentDash} />)}
+        <View className="absolute left-[3px] right-[3px] h-[1.5px] flex-row justify-between items-center" style={{ bottom: 3 }} pointerEvents="none">
+          {dashes.map((i) => <View key={i} className="w-[3px] h-[1.5px] rounded-[1px]" style={{ backgroundColor: colors.segmentAccentDash }} />)}
         </View>
       </>
     );
   }
   return null;
-}
+});
 
 // 구간 하나 — 실측 폭(onLayout)을 알아야 점선 개수를 정할 수 있어 세그먼트별로 상태를 갖는다.
-function SegmentBarItem({ seg }: { seg: RouteSegment }) {
+// colors는 호출부(SegmentBar)를 통해 전달받는다(SegmentTexture와 동일한 이유).
+const SegmentBarItem = memo(function SegmentBarItem({ seg, colors }: { seg: RouteSegment; colors: ThemeColors }) {
   const [width, setWidth] = useState(0);
   const isRide = seg.type === 'SUBWAY' || seg.type === 'BUS' || seg.type === 'DRIVING';
-  const bg = segmentColor(seg);
+  const bg = segmentColor(seg, colors);
   const textColor = isRide ? colors.inverseText : colors.mutedForeground;
   const isZero = seg.duration_min <= 0;
   const labelMinWidth = isZero ? 14 : 20 + String(seg.duration_min).length * 8;
   return (
     <View
-      style={[
-        styles.segment,
-        { flex: Math.max(seg.duration_min, 0.5), minWidth: labelMinWidth, backgroundColor: bg },
-      ]}
+      className="items-center justify-center px-0.5"
+      style={{ flex: Math.max(seg.duration_min, 0.5), minWidth: labelMinWidth, backgroundColor: bg }}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
     >
-      <SegmentTexture type={seg.type} width={width} />
-      <Text style={[styles.segmentText, { color: textColor }]} numberOfLines={1}>
+      <SegmentTexture type={seg.type} width={width} colors={colors} />
+      <Text className="text-[10px] font-bold" style={{ color: textColor }} numberOfLines={1}>
         {isZero ? '−' : `${seg.duration_min}분`}
       </Text>
     </View>
   );
-}
+});
 
 // 구간별 진행 막대바 — 도보/지하철/버스/환승도보 비율대로 폭을 나누고 구간마다 소요시간 숫자를
 // 표기한다(노선/역 정보는 아래 RouteSummary가 텍스트로 보여주므로 막대는 "비율 + 시간"만).
@@ -224,10 +226,10 @@ function SegmentBarItem({ seg }: { seg: RouteSegment }) {
 // 0분 구간(내리자마자 바로 타는 즉시 환승 등)도 자리를 명시해줘야 유저가 "이 구간은 왜
 // 경계가 없지?"라고 헷갈리지 않는다 — minWidth로 라벨 자리를 확보해 얇은 구분선으로 남기되,
 // "0분"이라는 어색한 표기 대신 대시(−)로 표시한다.
-function SegmentBar({ segments }: { segments: RouteSegment[] }) {
+function SegmentBar({ segments, colors }: { segments: RouteSegment[]; colors: ThemeColors }) {
   return (
-    <View style={styles.segmentBar}>
-      {segments.map((seg, i) => <SegmentBarItem key={i} seg={seg} />)}
+    <View className="flex-row h-7 rounded-[14px] overflow-hidden mt-2 mb-2.5">
+      {segments.map((seg, i) => <SegmentBarItem key={i} seg={seg} colors={colors} />)}
     </View>
   );
 }
@@ -241,14 +243,14 @@ const NO_LINE_NAME_LABEL = '노선 미상';
 
 // 왼쪽 로고 아이콘(2026-11-08, 카카오맵 방식 색상 통일에 맞춰 "색깔 점" 대신 교체) —
 // SUBWAY/BUS 아이콘 하나로, 배경색은 segmentColor()와 동일(SUBWAY=노선색, BUS=고정색).
-function RouteNodeIcon({ segment }: { segment: RouteSegment }) {
+const RouteNodeIcon = memo(function RouteNodeIcon({ segment, colors }: { segment: RouteSegment; colors: ThemeColors }) {
   const name = segment.type === 'BUS' ? 'directions-bus' : 'directions-subway';
   return (
-    <View style={[styles.routeSummaryIconCircle, { backgroundColor: segmentColor(segment) }]}>
-      <MaterialIcons name={name} size={10} color={colors.inverseText} />
+    <View className="w-4 h-4 rounded-full items-center justify-center" style={{ backgroundColor: segmentColor(segment, colors) }}>
+      <MaterialIcons name={name} size={10} className="text-inverseText" />
     </View>
   );
-}
+});
 
 // 세그먼트의 노선명 부분 — SUBWAY 전용이다(2026-11-08 — BUS는 로고 옆에 더 이상 노선명을
 // 안 붙이고, 아래 BusLineRows가 별도 줄에 배지+번호로 보여준다. 이 함수는 호출부가 이미
@@ -258,7 +260,7 @@ function RouteNodeIcon({ segment }: { segment: RouteSegment }) {
 function LineNameSpan({ segment }: { segment: RouteSegment }) {
   const name = getSubwayLineName(segment.lane_id) ?? NO_LINE_NAME_LABEL;
   const color = getSubwayLineColor(segment.lane_id);
-  return <Text style={[styles.routeSummaryLabelText, { color }]} numberOfLines={1}>{name}</Text>;
+  return <Text className="text-sm font-bold" style={{ color }} numberOfLines={1}>{name}</Text>;
 }
 
 // 버스 유형(간선/지선/마을 등) 배지(2026-11-08, 카카오맵 참고) — 유형은 색깔 배지로, 번호는
@@ -269,8 +271,8 @@ function BusTypeBadge({ busType, busLaneColor }: { busType: number | null | unde
   const label = getBusTypeLabel(busType);
   if (!label) return null;
   return (
-    <View style={[styles.busTypeBadge, { backgroundColor: busLaneColor ?? BUS_SEGMENT_COLOR }]}>
-      <Text style={styles.busTypeBadgeText}>{label}</Text>
+    <View className="px-[5px] py-[1px] rounded-[4px]" style={{ backgroundColor: busLaneColor ?? BUS_SEGMENT_COLOR }}>
+      <Text className="text-[11px] text-inverseText font-bold">{label}</Text>
     </View>
   );
 }
@@ -315,17 +317,17 @@ function BusLineRows({ segment, showInterval }: { segment: RouteSegment; showInt
   if (!showInterval) {
     const groups = groupBusLinesByType(rows);
     return (
-      <View style={styles.busLineRow}>
+      <View className="flex-row items-center gap-1 ml-[66px] mt-[-1px]">
         {groups.map((g, i) => (
           <React.Fragment key={i}>
             <BusTypeBadge busType={g.bus_type} busLaneColor={g.bus_lane_color} />
-            <Text style={styles.busLineNumberText} numberOfLines={1}>
+            <Text className="text-[11px] text-foreground font-bold" numberOfLines={1}>
               {g.names.join(', ')}{i < groups.length - 1 ? ',' : ''}
             </Text>
           </React.Fragment>
         ))}
         {extraCount > 0 && (
-          <Text style={styles.routeSummaryDirectionInline}>외 {extraCount}대</Text>
+          <Text className="text-[11px] text-mutedForeground font-medium">외 {extraCount}대</Text>
         )}
       </View>
     );
@@ -333,13 +335,13 @@ function BusLineRows({ segment, showInterval }: { segment: RouteSegment; showInt
   return (
     <>
       {rows.map((l, i) => (
-        <View key={l.name} style={styles.busLineRow}>
+        <View key={l.name} className="flex-row items-center gap-1 ml-[66px] mt-[-1px]">
           <BusTypeBadge busType={l.bus_type} busLaneColor={l.bus_lane_color} />
-          <Text style={styles.busLineNumberText} numberOfLines={1}>
+          <Text className="text-[11px] text-foreground font-bold" numberOfLines={1}>
             {l.name}
-            <Text style={styles.routeSummaryDirectionInline}> | 배차간격 {l.interval_min}분</Text>
+            <Text className="text-[11px] text-mutedForeground font-medium"> | 배차간격 {l.interval_min}분</Text>
             {i === rows.length - 1 && extraCount > 0 && (
-              <Text style={styles.routeSummaryDirectionInline}> | 외 {extraCount}대</Text>
+              <Text className="text-[11px] text-mutedForeground font-medium"> | 외 {extraCount}대</Text>
             )}
           </Text>
         </View>
@@ -362,7 +364,7 @@ function FirstLegRealtimeSummary({ arrival, lineName }: { arrival: LegArrival; l
     // WAITING/ENDED만 문구로 보여준다 — leg 자체가 null(조회 실패)인 경우는 애초에
     // 이 컴포넌트가 안 불리고 기존 정적 표시(BusLineRows)로 폴백된다.
     const label = arrival.source === 'ENDED' ? '운행 종료' : arrival.source === 'WAITING' ? '출발대기' : null;
-    return label ? <Text style={styles.routeSummaryDirectionInline}>{label}</Text> : null;
+    return label ? <Text className="text-[11px] text-mutedForeground font-medium">{label}</Text> : null;
   }
   return (
     <>
@@ -372,12 +374,12 @@ function FirstLegRealtimeSummary({ arrival, lineName }: { arrival: LegArrival; l
         const rowBusType = arrival.arrival_bus_types[i];
         const rowBusLaneColor = arrival.arrival_bus_lane_colors[i];
         return (
-          <View key={i} style={styles.busLineRow}>
+          <View key={i} className="flex-row items-center gap-1 ml-[66px] mt-[-1px]">
             {rowBusNo && <BusTypeBadge busType={rowBusType} busLaneColor={rowBusLaneColor} />}
-            <Text style={styles.busLineNumberText} numberOfLines={1}>
+            <Text className="text-[11px] text-foreground font-bold" numberOfLines={1}>
               {rowBusNo ?? lineName ?? ''}{' '}
-              <Text style={styles.routeSummaryBoardingTime}>{formatMinutesUntil(t)}</Text>
-              {stops != null && <Text style={styles.routeSummaryDirectionInline}>{` ${stops}정류장`}</Text>}
+              <Text className="text-destructive font-bold">{formatMinutesUntil(t)}</Text>
+              {stops != null && <Text className="text-[11px] text-mutedForeground font-medium">{` ${stops}정류장`}</Text>}
             </Text>
           </View>
         );
@@ -402,8 +404,8 @@ function SubwayRealtimeDirectionRows({ arrival, fallbackDest, nextStop }: { arri
         ].filter(Boolean).join(' | ');
         if (!label) return null;
         return (
-          <Text key={i} style={styles.routeSummaryDirection} numberOfLines={1}>
-            <Text style={styles.routeSummaryBoardingTime}>{formatMinutesUntil(t)} </Text>
+          <Text key={i} className="text-[11px] text-mutedForeground ml-[66px] mt-[-1px]" numberOfLines={1}>
+            <Text className="text-destructive font-bold">{formatMinutesUntil(t)} </Text>
             {label}
           </Text>
         );
@@ -413,11 +415,12 @@ function SubwayRealtimeDirectionRows({ arrival, fallbackDest, nextStop }: { arri
 }
 
 function RouteSummary({
-  segments, boardingTime, firstLegArrival,
+  segments, boardingTime, firstLegArrival, colors,
 }: {
   segments: RouteSegment[];
   boardingTime: string | null;
   firstLegArrival?: LegArrival | null;
+  colors: ThemeColors;
 }) {
   const rideSegments = useMemo(() => segments.filter((s) => s.type === 'SUBWAY' || s.type === 'BUS'), [segments]);
   const hasFullInfo = rideSegments.length > 0 && rideSegments.every((s) => s.start_name && s.end_name);
@@ -436,17 +439,17 @@ function RouteSummary({
   ].filter(Boolean).join(' | ') || null;
 
   return (
-    <View style={styles.routeSummary}>
+    <View className="mt-2.5 mb-1 gap-1 relative">
       {/* 승차 아이콘~하차 아이콘을 관통하는 세로선(네이버지도 참고, 2026-11-08) — 중간에
           배차간격/방면 등 줄 수가 달라져도 항상 첫 아이콘 중심~마지막(하차) 아이콘 중심을
           그대로 잇는다. */}
-      <View style={styles.routeSummarySpine} pointerEvents="none" />
-      <View style={styles.routeSummaryLine}>
-        <RouteNodeIcon segment={first} />
-        <View style={styles.routeSummaryLabelZone}>
+      <View className="absolute left-[7px] top-2 bottom-2 w-0.5 bg-border" pointerEvents="none" />
+      <View className="flex-row items-center gap-1.5">
+        <RouteNodeIcon segment={first} colors={colors} />
+        <View className="min-w-[38px]">
           {first.type !== 'BUS' && <LineNameSpan segment={first} />}
         </View>
-        <Text style={styles.routeSummaryText} numberOfLines={1}>{first.start_name}</Text>
+        <Text className="text-sm text-foreground font-medium shrink" numberOfLines={1}>{first.start_name}</Text>
       </View>
       {first.type === 'BUS' ? (
         <>
@@ -465,8 +468,8 @@ function RouteSummary({
         <SubwayRealtimeDirectionRows arrival={firstLegArrival} fallbackDest={first.bound_for} nextStop={first.next_stop_name} />
       ) : (
         directionLabel && (
-          <Text style={styles.routeSummaryDirection} numberOfLines={1}>
-            <Text style={styles.routeSummaryBoardingTime}>{formatBoardingClock24(boardingTime!)} </Text>
+          <Text className="text-[11px] text-mutedForeground ml-[66px] mt-[-1px]" numberOfLines={1}>
+            <Text className="text-destructive font-bold">{formatBoardingClock24(boardingTime!)} </Text>
             {directionLabel}
           </Text>
         )
@@ -475,23 +478,23 @@ function RouteSummary({
         const to = rideSegments[i + 1];
         return (
           <React.Fragment key={i}>
-            <View style={styles.routeSummaryLine}>
-              <RouteNodeIcon segment={to} />
-              <View style={styles.routeSummaryLabelZone}>
+            <View className="flex-row items-center gap-1.5">
+              <RouteNodeIcon segment={to} colors={colors} />
+              <View className="min-w-[38px]">
                 {to.type !== 'BUS' && <LineNameSpan segment={to} />}
               </View>
-              <Text style={styles.routeSummaryText} numberOfLines={1}>{from.end_name}</Text>
+              <Text className="text-sm text-foreground font-medium shrink" numberOfLines={1}>{from.end_name}</Text>
             </View>
             {to.type === 'BUS' && <BusLineRows segment={to} showInterval={false} />}
           </React.Fragment>
         );
       })}
-      <View style={styles.routeSummaryLine}>
-        <View style={styles.routeSummaryAlightIcon} />
-        <View style={styles.routeSummaryLabelZone}>
-          <Text style={styles.routeSummaryAlightLabel}>하차</Text>
+      <View className="flex-row items-center gap-1.5">
+        <View className="w-4 h-4 rounded-full border-2 border-muted bg-card" />
+        <View className="min-w-[38px]">
+          <Text className="text-sm font-bold text-mutedForeground">하차</Text>
         </View>
-        <Text style={styles.routeSummaryText} numberOfLines={1}>
+        <Text className="text-sm text-foreground font-medium shrink" numberOfLines={1}>
           {last.end_name}
         </Text>
       </View>
@@ -521,23 +524,25 @@ function compareCandidates(a: RouteCandidate, b: RouteCandidate, sortOption: Tra
 
 // 시트 내부(대중교통/빈 상태)와 자가용 지도 Modal 양쪽에서 그대로 재사용.
 function RouteCandidatesHeader({ onBack, destination }: { onBack: () => void; destination: string }) {
+  const colors = useThemeColors();
   return (
-    <View style={styles.header}>
-      <TouchableOpacity style={styles.headerBtn} onPress={onBack}>
-        <Feather name="chevron-left" size={22} color={colors.foreground} />
+    <View className="flex-row items-center justify-between px-5 py-4">
+      <TouchableOpacity className="w-9 h-9 rounded-full items-center justify-center" onPress={onBack}>
+        <Feather name="chevron-left" size={22} className="text-foreground" />
       </TouchableOpacity>
-      <Text style={styles.title} numberOfLines={1}>{destination} 경로</Text>
+      <Text className="text-base font-semibold text-foreground flex-1 text-center" numberOfLines={1}>{destination} 경로</Text>
       <TouchableOpacity
-        style={styles.headerBtn}
+        className="w-9 h-9 rounded-full items-center justify-center"
         onPress={() => Alert.alert('안내', '원하는 경로를 터치하면 해당 알림으로 변경돼요.')}
       >
-        <Feather name="info" size={20} color={colors.mutedForeground} />
+        <Feather name="info" size={20} className="text-mutedForeground" />
       </TouchableOpacity>
     </View>
   );
 }
 
 function CandidateCard({ candidate, firstLegArrival, isCurrent, selecting, disabled, onPress, onViewRoute }: { candidate: RouteCandidate; firstLegArrival?: LegArrival | null; isCurrent: boolean; selecting: boolean; disabled: boolean; onPress: () => void; onViewRoute?: () => void }) {
+  const colors = useThemeColors();
   const segments = candidate.segments;
   const priorityLabels = (candidate.priority_types ?? []).map((t) => PRIORITY_LABELS[t]).filter(Boolean);
   // 현재 알림(대표) 카드는 READY가 아니게 돼도 흐리지 않는다 — 유저가 "내가 탈 경로"로 계속
@@ -552,28 +557,28 @@ function CandidateCard({ candidate, firstLegArrival, isCurrent, selecting, disab
 
   return (
     <TouchableOpacity
-      style={[styles.card, isCurrent ? styles.cardCurrent : styles.cardOther, dimmed && styles.cardDisabled]}
+      className={`bg-input rounded-2xl px-4 py-3.5 mb-3 ${isCurrent ? 'border-2 border-personal bg-personalTint' : 'border border-border'} ${dimmed ? 'opacity-50' : ''}`}
       activeOpacity={0.7}
       disabled={selecting || disabled}
       onPress={onPress}
     >
-      <View style={styles.cardTop}>
-        <View style={styles.cardTopLeft}>
-          <Text style={styles.durationText}>{formatDurationMin(candidate.duration_sec)}</Text>
-          <Text style={styles.separator}>|</Text>
+      <View className="flex-row items-center justify-between mb-2.5">
+        <View className="flex-row items-baseline shrink">
+          <Text className="text-[15px] font-bold text-foreground">{formatDurationMin(candidate.duration_sec)}</Text>
+          <Text className="text-xs text-muted mx-1.5">|</Text>
           {/* 자가용은 도착 예정 시각이 항상 목표시각과 같아 표시 의미가 없으므로 거리로
               대체한다. distance_meter가 없는 구버전 캐시는 방어적으로 대중교통과
               동일하게 도착시각을 보여준다. */}
           {candidate.transit_type === 'DRIVING' && candidate.distance_meter != null ? (
-            <Text style={styles.arrivalText}>{formatDistanceKm(candidate.distance_meter)}</Text>
+            <Text className="text-[13px] font-semibold text-mutedForeground">{formatDistanceKm(candidate.distance_meter)}</Text>
           ) : (
-            <Text style={styles.arrivalText}>{formatArrivalClock(candidate.arrival_time)}</Text>
+            <Text className="text-[13px] font-semibold text-mutedForeground">{formatArrivalClock(candidate.arrival_time)}</Text>
           )}
         </View>
-        <View style={styles.badgeRow}>
+        <View className="flex-row items-center gap-1.5">
           {priorityLabels.map((label) => (
-            <View key={label} style={styles.reasonBadge}>
-              <Text style={styles.reasonBadgeText}>{label}</Text>
+            <View key={label} className="bg-border rounded-[10px] px-2 py-[3px]">
+              <Text className="text-[11px] font-semibold text-mutedForeground">{label}</Text>
             </View>
           ))}
         </View>
@@ -584,19 +589,19 @@ function CandidateCard({ candidate, firstLegArrival, isCurrent, selecting, disab
           크게 보여준다. departure_deadline은 구버전 캐시엔 없을 수 있어(없으면 "NaN시 NaN분"
           대신 생략, RouteSummary와 동일한 방어) 그 줄만 건너뛴다. */}
       {candidate.transit_type === 'DRIVING' ? (
-        <View style={styles.prepColumn}>
-          <Text style={styles.prepTextLarge}>준비 시작 {formatColonClock(candidate.departure_alarm_time)}</Text>
+        <View className="gap-1 mb-2.5">
+          <Text className="text-sm text-mutedForeground font-semibold">준비 시작 {formatColonClock(candidate.departure_alarm_time)}</Text>
           {candidate.departure_deadline && (
-            <Text style={[styles.prepTextLarge, styles.deadlineText]}>출발 마감 {formatColonClock(candidate.departure_deadline)}</Text>
+            <Text className="text-sm text-mutedForeground font-semibold text-destructive font-bold">출발 마감 {formatColonClock(candidate.departure_deadline)}</Text>
           )}
         </View>
       ) : (
-        <View style={styles.prepRow}>
-          <Text style={styles.prepText}>준비 시작 {formatColonClock(candidate.departure_alarm_time)}</Text>
+        <View className="flex-row items-center gap-1 mb-2.5 flex-wrap">
+          <Text className="text-xs text-mutedForeground font-medium">준비 시작 {formatColonClock(candidate.departure_alarm_time)}</Text>
           {candidate.departure_deadline && (
             <>
-              <Feather name="arrow-right" size={10} color={colors.muted} />
-              <Text style={[styles.prepText, styles.deadlineText]}>출발 마감 {formatColonClock(candidate.departure_deadline)}</Text>
+              <Feather name="arrow-right" size={10} className="text-muted" />
+              <Text className="text-xs text-mutedForeground font-medium text-destructive font-bold">출발 마감 {formatColonClock(candidate.departure_deadline)}</Text>
             </>
           )}
         </View>
@@ -604,19 +609,20 @@ function CandidateCard({ candidate, firstLegArrival, isCurrent, selecting, disab
 
       {candidate.transit_type !== 'DRIVING' && segments && segments.length > 0 && (
         <>
-          <SegmentBar segments={segments} />
+          <SegmentBar segments={segments} colors={colors} />
           <RouteSummary
             segments={segments}
             boardingTime={candidate.boarding_time}
             firstLegArrival={firstLegArrival}
+            colors={colors}
           />
         </>
       )}
 
-      <View style={styles.divider} />
+      <View className="h-px bg-border mt-1 mb-2.5" />
 
-      <View style={styles.metaRow}>
-        <Text style={styles.metaText}>
+      <View className="flex-row items-center justify-between flex-wrap">
+        <Text className="text-xs text-mutedForeground">
           {/* 자가용은 환승/도보 개념이 없어 "환승 없음 | 도보 0분"처럼 어색한 문구 대신
               택시비를 보여준다(TMap 응답에 연료비 필드는 없어서 택시비만 표시).
               taxi_fare가 없는 구버전 캐시는 방어적으로 이동수단만 표기. */}
@@ -625,23 +631,23 @@ function CandidateCard({ candidate, firstLegArrival, isCurrent, selecting, disab
           ) : (
             <>
               {candidate.transfer_count === 0 ? '환승 없음' : `환승 ${candidate.transfer_count}회`}
-              {' '}<Text style={styles.separator}>|</Text>{' '}
+              {' '}<Text className="text-xs text-muted mx-1.5">|</Text>{' '}
               도보 {candidate.total_walk_time}분
             </>
           )}
         </Text>
-        <View style={styles.metaRowRight}>
+        <View className="flex-row items-center gap-2">
           {canViewRoute && (
-            <TouchableOpacity style={styles.viewRouteBtn} onPress={onViewRoute} hitSlop={8}>
-              <Feather name="map" size={12} color={colors.secondary} />
-              <Text style={styles.viewRouteBtnText}>동선 보기</Text>
+            <TouchableOpacity className="flex-row items-center gap-1 bg-secondaryTint rounded-[10px] px-2 py-1" onPress={onViewRoute} hitSlop={8}>
+              <Feather name="map" size={12} className="text-secondary" />
+              <Text className="text-[11px] font-bold text-secondary">동선 보기</Text>
             </TouchableOpacity>
           )}
           {selecting ? (
             <ActivityIndicator size="small" color={colors.personal} />
           ) : isCurrent ? (
-            <View style={styles.currentBadge}>
-              <Text style={styles.currentBadgeText}>현재 알림</Text>
+            <View className="bg-personal rounded-[10px] px-2 py-[3px]">
+              <Text className="text-[11px] font-bold text-inverseText">현재 알림</Text>
             </View>
           ) : null}
         </View>
@@ -672,6 +678,7 @@ interface Props {
 }
 
 export default function RouteCandidatesView({ onBack, journeyId, appointmentId, destination, myStatus, isDrivingJourney, destLat, destLng }: Props) {
+  const colors = useThemeColors();
   // routeCandidatesStore/alarmService의 키 규약과 동일한 문자열 키 — journeyId와 appointmentId는
   // 서로 독립된 시퀀스라 숫자만으로는 충돌 위험이 있다(store 파일 주석 참고).
   const storeKey = journeyId != null ? `j_${journeyId}` : `a_${appointmentId}`;
@@ -976,7 +983,7 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
   const hasDrivingMap = isDriving && !!data && data.candidates.length > 0;
 
   return (
-    <View style={{ flex: 1 }}>
+    <View className="flex-1">
       {/* 자가용 지도+캐러셀은 아래 Modal 안에 자체 헤더를 따로 그린다(바텀시트 안에서 지도를
           그대로 그리면 가로 캐러셀 스와이프가 시트의 세로 드래그 제스처와 계속 충돌해서,
           Modal로 완전히 분리했다(activeOffsetX/failOffsetX로 축을 제한하는 시도는
@@ -986,9 +993,9 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
       )}
 
       {!data || data.candidates.length === 0 ? (
-        <View style={styles.emptyContainer}>
+        <View className="flex-1 items-center justify-center px-[30px]">
           {/* WALK_ONLY/ALL_ROUTES_LATE/NO_ROUTE_EXISTS/null을 구분해서 안내 */}
-          <Text style={[styles.emptyText, (data?.noCandidatesReason === 'ALL_ROUTES_LATE' || data?.noCandidatesReason === 'NO_ROUTE_EXISTS') && styles.emptyTextWarning]}>
+          <Text className={`text-sm text-mutedForeground text-center leading-5 ${(data?.noCandidatesReason === 'ALL_ROUTES_LATE' || data?.noCandidatesReason === 'NO_ROUTE_EXISTS') ? 'text-destructive font-semibold' : ''}`}>
             {data?.noCandidatesReason === 'WALK_ONLY'
               ? '가까운 거리라 지하철 대신 도보로 안내하고 있어요.\n출발 알람은 평소처럼 정상 작동해요.'
               : data?.noCandidatesReason === 'NO_ROUTE_EXISTS'
@@ -1002,19 +1009,19 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
               : '아직 계산된 경로 후보가 없어요.\n위치 정보를 받으면 표시됩니다.'}
           </Text>
           {data?.noCandidatesReason === 'ALL_ROUTES_LATE' && destLat != null && destLng != null && (
-            <TouchableOpacity style={styles.navigateLateButton} onPress={handleNavigateLate} disabled={navigatingLate}>
+            <TouchableOpacity className="flex-row items-center justify-center gap-1.5 mt-4 py-3 px-5 bg-inverseSurface rounded-3xl min-w-[180px]" onPress={handleNavigateLate} disabled={navigatingLate}>
               {navigatingLate
                 ? <ActivityIndicator size="small" color={colors.inverseText} />
                 : <>
-                    <Image source={require('../../../assets/images/kakaomap_basic.png')} style={styles.navigateLateIcon} />
-                    <Text style={styles.navigateLateButtonText}>카카오맵으로 바로 가기</Text>
+                    <Image source={require('../../../assets/images/kakaomap_basic.png')} className="w-[18px] h-[18px] rounded-[4px]" />
+                    <Text className="text-sm font-semibold text-inverseText">카카오맵으로 바로 가기</Text>
                   </>}
             </TouchableOpacity>
           )}
         </View>
       ) : hasDrivingMap ? (
         <Modal visible animationType="slide" onRequestClose={onBack} statusBarTranslucent>
-          <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top', 'bottom']}>
+          <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
             <RouteCandidatesHeader onBack={onBack} destination={destination} />
             <DrivingMapCarousel
               candidates={visibleCandidates}
@@ -1028,7 +1035,7 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
         </Modal>
       ) : (
         <>
-          <View style={styles.tabsRow}>
+          <View className="flex-row gap-2 px-4 pb-3">
             {([
               { key: 'ALL' as const, label: '전체', count: data.candidates.length },
               { key: 'BUS' as const, label: '버스', count: busCount },
@@ -1037,24 +1044,24 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
             ]).map((tab) => (
               <TouchableOpacity
                 key={tab.key}
-                style={[styles.tabItem, activeTab === tab.key && styles.tabItemActive]}
+                className={`px-3 py-1.5 rounded-[14px] ${activeTab === tab.key ? 'bg-inverseSurface' : 'bg-input'}`}
                 onPress={() => setActiveTab(tab.key)}
               >
-                <Text style={[styles.tabText, activeTab === tab.key && styles.tabTextActive]}>
+                <Text className={`text-[13px] font-semibold ${activeTab === tab.key ? 'text-inverseText' : 'text-mutedForeground'}`}>
                   {tab.label} {tab.count}
                 </Text>
               </TouchableOpacity>
             ))}
           </View>
 
-          <View style={styles.sortRow}>
+          <View className="flex-row gap-2 px-4 pb-3">
             {SORT_OPTIONS.map((opt) => (
               <TouchableOpacity
                 key={opt.key}
-                style={[styles.sortChip, sortOption === opt.key && styles.sortChipActive]}
+                className={`px-3 py-1.5 rounded-[14px] border ${sortOption === opt.key ? 'border-personal bg-personalTint' : 'border-border'}`}
                 onPress={() => { userPickedSortRef.current = true; setSortOption(opt.key); }}
               >
-                <Text style={[styles.sortChipText, sortOption === opt.key && styles.sortChipTextActive]}>
+                <Text className={`text-xs font-semibold ${sortOption === opt.key ? 'text-personal' : 'text-mutedForeground'}`}>
                   {opt.label}
                 </Text>
               </TouchableOpacity>
@@ -1063,7 +1070,7 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
 
           <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
             {visibleCandidates.length === 0 ? (
-              <Text style={[styles.emptyText, { marginTop: 40 }]}>해당 이동수단의 경로 후보가 없어요.</Text>
+              <Text className="text-sm text-mutedForeground text-center leading-5 mt-10">해당 이동수단의 경로 후보가 없어요.</Text>
             ) : (
               visibleCandidates.map(({ candidate, index }) => (
                 <CandidateCard
@@ -1090,7 +1097,7 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
               ))
             )}
             {isReadOnly && (
-              <Text style={styles.footnote}>이미 이동이 시작되어 대표 경로를 바꿀 수 없어요.</Text>
+              <Text className="text-[11px] text-mutedForeground text-center mt-1">이미 이동이 시작되어 대표 경로를 바꿀 수 없어요.</Text>
             )}
           </BottomSheetScrollView>
         </>
@@ -1111,7 +1118,8 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
           얹는다. 실시간 모드로 전환된 뒤에만(firstLegs가 채워진 뒤) 노출한다. */}
       {isScreenRealtimeMode && firstLegs.length > 0 && (
         <TouchableOpacity
-          style={styles.arrivalFabFixed}
+          className="absolute right-4 bottom-[34px] w-[50px] h-[50px] rounded-full bg-card items-center justify-center"
+          style={{ zIndex: 9999, elevation: 10, shadowColor: colors.shadow, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4 }}
           onPress={refreshFirstLegArrivals}
           disabled={firstLegRefreshing}
           hitSlop={8}
@@ -1120,10 +1128,10 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
             <ActivityIndicator size="small" color={colors.secondary} />
           ) : (
             <>
-              <Ionicons name="reload-outline" size={28} color={colors.secondary} />
+              <Ionicons name="reload-outline" size={28} className="text-secondary" />
               {firstLegCountdown != null && (
-                <View style={styles.arrivalFabCountdownOverlay} pointerEvents="none">
-                  <Text style={styles.arrivalFabCountdownText}>{firstLegCountdown}</Text>
+                <View className="absolute inset-0 items-center justify-center" pointerEvents="none">
+                  <Text className="text-[11px] font-bold text-secondary text-center">{firstLegCountdown}</Text>
                 </View>
               )}
             </>
@@ -1136,8 +1144,6 @@ export default function RouteCandidatesView({ onBack, journeyId, appointmentId, 
 
 const CAROUSEL_CARD_WIDTH = Dimensions.get('window').width - 40;
 const CAROUSEL_CARD_GAP = 12;
-const DRIVING_ACTIVE_PATH_COLOR = colors.driving; // segmentColor()의 DRIVING 색과 통일
-const DRIVING_INACTIVE_PATH_COLOR = colors.muted;
 const CAMERA_MARGIN_RATIO = 0.25; // 경로 bounding box 폭/높이의 25%만큼 상하좌우 여백 확보
 const MIN_CAMERA_PAD_DEG = 0.004; // 아주 짧은 경로(bounding box가 거의 0)에서도 최소 여백 보장(약 400m)
 // 나침반 EMA 스무딩 강도/보간 시간 — 렌더와 무관한 순수 상수라 컴포넌트 본문이 아니라
@@ -1158,7 +1164,7 @@ const ENDPOINT_PIN_HEIGHT = 28.3; // 비트맵 비율(160:212) 그대로면 폭 
 // 항상 위에 그려지도록 여유 있게 높인다.
 const ENDPOINT_PIN_Z_INDEX = 50;
 
-function RouteEndpointMarker({ latitude, longitude, label, symbol }: { latitude: number; longitude: number; label: string; symbol: 'green' | 'red' }) {
+const RouteEndpointMarker = memo(function RouteEndpointMarker({ latitude, longitude, label, symbol, colors }: { latitude: number; longitude: number; label: string; symbol: 'green' | 'red'; colors: ThemeColors }) {
   return (
     <NaverMapMarkerOverlay
       latitude={latitude}
@@ -1177,7 +1183,7 @@ function RouteEndpointMarker({ latitude, longitude, label, symbol }: { latitude:
       }}
     />
   );
-}
+});
 
 const STATION_PILL_Z_INDEX = 40; // 경로선(10)보다 위, 출발/도착 핀(50)보다는 아래
 const STATION_PILL_HEIGHT = 20;
@@ -1187,9 +1193,9 @@ const STATION_PILL_HEIGHT = 20;
 // 기본 제공하는 image+caption 조합(아이콘과 텍스트가 분리됨)으로는 이 모양이 안 나와서,
 // NaverMapMarkerOverlay의 5번째 image 타입(Custom React View)을 쓴다 — 공식 문서가 "많이
 // 생성되면 성능에 영향"이라 경고하지만, 경로 하나당 역은 보통 1~4개뿐이라 괜찮다고 판단.
-function StationMarker({
-  latitude, longitude, name, color, mode,
-}: { latitude: number; longitude: number; name: string; color: string; mode: 'SUBWAY' | 'BUS' }) {
+const StationMarker = memo(function StationMarker({
+  latitude, longitude, name, color, mode, colors,
+}: { latitude: number; longitude: number; name: string; color: string; mode: 'SUBWAY' | 'BUS'; colors: ThemeColors }) {
   // 역/정류장 이름 길이에 따라 알약 너비를 대략 맞춘다(동적 텍스트 측정 API가 없어
   // 추정치 사용). 상한을 두지 않는다 — numberOfLines={1}과 맞물려 긴 이름이 "..."으로
   // 생략되느니 이름 전체가 다 보이는 쪽이 낫다는 판단.
@@ -1206,14 +1212,18 @@ function StationMarker({
       <View
         key={`${name}/${color}/${width}`}
         collapsable={false}
-        style={[styles.stationPill, { width, height: STATION_PILL_HEIGHT, borderColor: color }]}
+        className="flex-row items-center justify-center gap-[3px] bg-card rounded-[10px] border-[1.2px] px-1.5"
+        style={{
+          width, height: STATION_PILL_HEIGHT, borderColor: color,
+          shadowColor: colors.shadow, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.2, shadowRadius: 2, elevation: 2,
+        }}
       >
         <MaterialIcons name={mode === 'BUS' ? 'directions-bus' : 'directions-subway'} size={11} color={color} />
-        <Text style={styles.stationPillText} numberOfLines={1}>{name}</Text>
+        <Text className="text-[9px] font-bold text-foreground shrink" numberOfLines={1}>{name}</Text>
       </View>
     </NaverMapMarkerOverlay>
   );
-}
+});
 
 // 현재 위치 + 방향 화살표 오버레이 — DrivingMapCarousel과 대중교통 SingleRouteMapModal이
 // 공용으로 쓴다. 위치(GPS)와 방향(나침반)은 완전히 다른 센서라 따로
@@ -1341,6 +1351,10 @@ function DrivingMapCarousel({
   nowTick: number;
   onSelect: (index: number, candidate: RouteCandidate) => void;
 }) {
+  const colors = useThemeColors();
+  const isDarkMode = useIsDarkMode();
+  const DRIVING_ACTIVE_PATH_COLOR = colors.driving; // segmentColor()의 DRIVING 색과 통일
+  const DRIVING_INACTIVE_PATH_COLOR = colors.muted;
   const mapRef = useRef<NaverMapViewRef>(null);
   const mapReadyRef = useRef(false);
   const { myPosition, locationOverlay } = useMyLocationOverlay();
@@ -1385,11 +1399,12 @@ function DrivingMapCarousel({
   const destinationPoint = anchorCoords?.[anchorCoords.length - 1];
 
   return (
-    <View style={{ flex: 1 }}>
+    <View className="flex-1">
       <NaverMapView
         ref={mapRef}
         style={{ flex: 1 }}
         isShowZoomControls={false}
+        isNightModeEnabled={isDarkMode}
         // 현위치 오버레이 — useMyLocationOverlay() 훅이 원(주 아이콘)+방향 화살표(보조
         // 아이콘) 조합을 만들어준다(정의부 주석 참고). locationTrackingMode(SDK 자동 추적)는
         // 안 쓰고(기본값 'None') position만 수동으로 넣는다 — 'Follow'/'Face' 트래킹모드는
@@ -1427,6 +1442,7 @@ function DrivingMapCarousel({
             longitude={origin.lng}
             label="출발"
             symbol="green"
+            colors={colors}
           />
         )}
         {destinationPoint && (
@@ -1435,24 +1451,26 @@ function DrivingMapCarousel({
             longitude={destinationPoint.lng}
             label="도착"
             symbol="red"
+            colors={colors}
           />
         )}
       </NaverMapView>
 
       {/* 지도 컨트롤 버튼 — 캐러셀(하단)과 안 겹치게 지도 영역 우측 상단에 배치. */}
-      <View style={styles.mapControls}>
+      <View className="absolute top-4 right-4 gap-2.5">
         <TouchableOpacity
-          style={styles.mapControlBtn}
+          className="w-10 h-10 rounded-full items-center justify-center bg-card"
+          style={{ shadowColor: colors.shadow, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 3 }}
           disabled={!myPosition}
           onPress={() => {
             if (!myPosition) return;
             mapRef.current?.animateCameraTo({ latitude: myPosition.latitude, longitude: myPosition.longitude, zoom: 17 });
           }}
         >
-          <Feather name="crosshair" size={18} color={myPosition ? colors.foreground : colors.muted} />
+          <Feather name="crosshair" size={18} className={myPosition ? 'text-foreground' : 'text-muted'} />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.mapControlBtn} onPress={() => focusCamera(safeFocusedListIndex)}>
-          <Feather name="maximize" size={18} color={colors.foreground} />
+        <TouchableOpacity className="w-10 h-10 rounded-full items-center justify-center bg-card" style={{ shadowColor: colors.shadow, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 3 }} onPress={() => focusCamera(safeFocusedListIndex)}>
+          <Feather name="maximize" size={18} className="text-foreground" />
         </TouchableOpacity>
       </View>
 
@@ -1470,7 +1488,7 @@ function DrivingMapCarousel({
         showsHorizontalScrollIndicator={false}
         snapToInterval={CAROUSEL_CARD_WIDTH + CAROUSEL_CARD_GAP}
         decelerationRate="fast"
-        style={styles.carousel}
+        className="absolute left-0 right-0 bottom-5"
         contentContainerStyle={styles.carouselContent}
         onMomentumScrollEnd={handleScrollEnd}
         renderItem={({ item: { candidate, index } }) => (
@@ -1489,12 +1507,10 @@ function DrivingMapCarousel({
   );
 }
 
-const TRANSIT_ROUTE_PATH_COLOR = colors.secondary; // ride_lane_legs 자체가 없는 예외 상황(구버전 캐시 등) 전용 단색 폴백(자가용 초록과 구분)
 // 도보 구간의 실제 화면 색/모양은 아래 NaverMapPathOverlay에서 color를 'transparent'로
 // 덮어쓰고 route_walk_dot.png 이미지만 보여주므로, 이 값 자체는 지도에 그려지지 않는다
 // (세그먼트 객체의 color 필드를 채우기 위한 placeholder) — 실제 보이는 색은 그 PNG
 // 파일 자체의 색(네이버지도 스타일 파란 점, #007AFF)을 바꿔야 바뀐다.
-const WALK_ROUTE_PATH_COLOR = colors.personal;
 
 // 대중교통 후보 카드의 "동선 보기" — 자가용(DrivingMapCarousel)과 달리 캐러셀 없이 이
 // 후보 하나만 지도에 그린다. 도보(회색)와 노선별 승차 구간(막대바와 동일한
@@ -1506,6 +1522,12 @@ const WALK_ROUTE_PATH_COLOR = colors.personal;
 // 자체가 없는 구버전 캐시 등 예외 상황에만 쓰인다.
 
 function SingleRouteMapModal({ candidate, destination, originName, onBack }: { candidate: RouteCandidate; destination: string; originName: string | null; onBack: () => void }) {
+  const colors = useThemeColors();
+  const isDarkMode = useIsDarkMode();
+  const themedStyles = getThemedStyles(colors);
+  // ride_lane_legs 자체가 없는 예외 상황(구버전 캐시 등) 전용 단색 폴백(자가용 초록과 구분)
+  const TRANSIT_ROUTE_PATH_COLOR = colors.secondary;
+  const WALK_ROUTE_PATH_COLOR = colors.personal;
   const mapRef = useRef<NaverMapViewRef>(null);
   const { myPosition, locationOverlay } = useMyLocationOverlay();
 
@@ -1762,7 +1784,7 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
   // 위에 고정이라 "들어오는 구간"은 이전 행의 이 선이 이미 끝까지 그려준다).
   const timelineLineStyle = (style: { dotted: boolean; color: string }, hidden: boolean) => [
     styles.timelineLine,
-    style.dotted ? [styles.timelineLineWalk, { borderLeftColor: style.color }] : { backgroundColor: style.color },
+    style.dotted ? [themedStyles.timelineLineWalk, { borderLeftColor: style.color }] : { backgroundColor: style.color },
     hidden && styles.timelineLineHidden,
   ];
 
@@ -1829,10 +1851,10 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
         ? edge.distanceMeter != null ? `도보 ${edge.distanceMeter}m · ${edge.durationMin}분` : `도보 ${edge.durationMin}분`
         : null;
       return (
-        <Text style={styles.sheetWalkText}>
+        <Text className="text-xs text-mutedForeground font-semibold">
           {exit && (
             <>
-              {exit.stationName} <Text style={styles.exitNoText}>{exit.exitNo}</Text>번 출구{exit.preposition}{'\n'}
+              {exit.stationName} <Text className="text-exitHighlight font-extrabold">{exit.exitNo}</Text>번 출구{exit.preposition}{'\n'}
             </>
           )}
           {walkText}
@@ -1843,14 +1865,14 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
     return (
       <>
         {arr && arr.arrival_times.length > 0 && (
-          <View style={[styles.sourceBadge, arr.source === 'REALTIME' ? styles.sourceBadgeLive : styles.sourceBadgeStatic]}>
-            <Text style={styles.sourceBadgeText}>{arr.source === 'REALTIME' ? '실시간' : '시간표'}</Text>
+          <View className={`rounded-lg px-1.5 py-0.5 ${arr.source === 'REALTIME' ? 'bg-realtimeTint' : 'bg-staticTint'}`}>
+            <Text className="text-[10px] font-bold text-foreground">{arr.source === 'REALTIME' ? '실시간' : '시간표'}</Text>
           </View>
         )}
         {arr && arr.arrival_times.length > 0 ? (
           // 네이버지도 참고 — 가로 가운뎃점 나열 대신 역마다 한 줄(절대 시각 + 상대
           // 분)씩 세로로 쌓는다. 카드 배경으로 묶어 "다음 몇 대"가 한눈에 들어오게.
-          <View style={styles.sheetLegArrivalCard}>
+          <View className="bg-input rounded-xl px-3.5 py-1">
             {arr.arrival_times.slice(0, 2).map((t, ti, arrSlice) => {
               const dest = arr.arrival_destinations[ti];
               const stops = arr.stops_remaining[ti];
@@ -1862,24 +1884,24 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
               const rowBusType = arr.arrival_bus_types[ti];
               const rowBusLaneColor = arr.arrival_bus_lane_colors[ti];
               return (
-                <View key={ti} style={[styles.sheetLegArrivalCardRow, ti === arrSlice.length - 1 && styles.sheetLegArrivalCardRowLast]}>
+                <View key={ti} className={`flex-row items-center justify-between py-2 border-b border-border ${ti === arrSlice.length - 1 ? 'border-b-0' : ''}`}>
                   {/* 네이버지도 참고(2026-11-06) — "급한 정도"를 나타내는 정보(노선번호/N분/
                       정류장)는 왼쪽에 몰아서 한눈에 스캔되게 하고, 절대 시각/행선지처럼
                       부가적인 정보만 오른쪽에 둔다. */}
-                  <View style={styles.sheetLegArrivalLeft}>
+                  <View className="flex-row items-center gap-2">
                     {edge.leg.mode === 'BUS' && rowBusNo ? (
                       <>
                         <BusTypeBadge busType={rowBusType} busLaneColor={rowBusLaneColor} />
-                        <Text style={styles.busNumberBadgeText}>{rowBusNo}</Text>
+                        <Text className="text-[13px] font-extrabold text-foreground">{rowBusNo}</Text>
                       </>
                     ) : null}
-                    <Text style={styles.sheetLegArrivalMinutes}>{formatMinutesUntil(t)}</Text>
+                    <Text className="text-sm font-bold text-destructive">{formatMinutesUntil(t)}</Text>
                     {/* GBIS/TAGO/서울 도착정보 API에 이미 포함된 필드(locationNo/arrprevstationcnt/arrmsg)를
                         그대로 가져온 값 — 버스 전용, 지하철은 항상 null(bus_realtime_arrival.py 참고). */}
-                    {stops != null && <Text style={styles.sheetLegArrivalStops}> {stops}정류장</Text>}
-                    {dest && <Text style={styles.sheetLegArrivalDestination}> {dest}행</Text>}
+                    {stops != null && <Text className="text-[13px] font-medium text-foreground"> {stops}정류장</Text>}
+                    {dest && <Text className="text-[13px] font-medium text-foreground"> {dest}행</Text>}
                   </View>
-                  <Text style={styles.sheetLegArrivalClock}>{formatBoardingClock24(t)}</Text>
+                  <Text className="text-[15px] font-bold text-foreground">{formatBoardingClock24(t)}</Text>
                 </View>
               );
             })}
@@ -1890,16 +1912,16 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
           <ActivityIndicator size="small" color={colors.muted} />
         ) : arr?.source === 'ENDED' ? (
           // 소스가 명시적으로 확정한 "오늘 운행 종료"(서울 headerCd=8, GBIS flag=="STOP")만 이 문구를 쓴다(2026-10-28).
-          <Text style={styles.sheetLegEmpty}>운행 종료</Text>
+          <Text className="text-xs text-muted">운행 종료</Text>
         ) : arr?.source === 'WAITING' ? (
           // 소스 호출은 성공했지만 도착 예정 시각이 아직 계산 안 됨(서울 "출발대기",
           // GBIS RUN/PASS/WAIT+predictTimeSec 없음) — 운행 종료가 아니라 아직 추적이 안 됐을 뿐이다.
-          <Text style={styles.sheetLegEmpty}>출발대기</Text>
+          <Text className="text-xs text-muted">출발대기</Text>
         ) : (
           // leg 자체가 null — 조회 자체가 실패한 경우(노선/정류장 매칭 불가, 소스 API
           // 장애 등). "운행 종료"로 단정하지 않는다 — 실제로 운행 중인데 우리 쪽 조회
           // 문제로 null이 온 사례가 있었다(2026-10-28, 서울 버스 순환 노선 ord 캐시 버그).
-          <Text style={styles.sheetLegEmpty}>실시간 정보 없음</Text>
+          <Text className="text-xs text-muted">실시간 정보 없음</Text>
         )}
         {/* 네이버지도 참고 — "N개 정류장/역 이동 · M분". stops가 승차/하차 2개뿐이어도(바로
             다음 정류장/역으로 직행) 라벨 자체는 보여준다(예: "1개 역 이동") — stops가
@@ -1908,18 +1930,18 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
         {edge.leg.stops && edge.leg.stops.length >= 2 && (
           edge.leg.stops.length > 2 ? (
             <TouchableOpacity
-              style={styles.stopsToggleRow}
+              className="flex-row items-center gap-1 mt-1"
               onPress={() => toggleStopsExpanded(edge.legIndex)}
               hitSlop={6}
             >
-              <Text style={styles.stopsToggleText}>
+              <Text className="text-xs text-mutedForeground font-semibold">
                 {edge.leg.stops.length - 1}개 {edge.leg.mode === 'BUS' ? '정류장' : '역'} 이동 · {edge.durationMin}분
               </Text>
-              <Feather name={expandedLegs.has(edge.legIndex) ? 'chevron-up' : 'chevron-down'} size={14} color={colors.mutedForeground} />
+              <Feather name={expandedLegs.has(edge.legIndex) ? 'chevron-up' : 'chevron-down'} size={14} className="text-mutedForeground" />
             </TouchableOpacity>
           ) : (
-            <View style={styles.stopsToggleRow}>
-              <Text style={styles.stopsToggleText}>
+            <View className="flex-row items-center gap-1 mt-1">
+              <Text className="text-xs text-mutedForeground font-semibold">
                 {edge.leg.stops.length - 1}개 {edge.leg.mode === 'BUS' ? '정류장' : '역'} 이동 · {edge.durationMin}분
               </Text>
             </View>
@@ -1954,10 +1976,10 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
           렌더링돼서, 그 안의 BottomSheet 드래그 제스처가 먹통이 된다 — Modal 콘텐츠 자체를
           다시 한번 감싸야 한다(잘 알려진 RNGH+Modal 함정). */}
       <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top', 'bottom']}>
+      <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
         <RouteCandidatesHeader onBack={onBack} destination={destination} />
-        <View style={{ flex: 1 }}>
-          <NaverMapView ref={mapRef} style={{ flex: 1 }} isShowZoomControls={false} locationOverlay={locationOverlay} onInitialized={refit}>
+        <View className="flex-1">
+          <NaverMapView ref={mapRef} style={{ flex: 1 }} isShowZoomControls={false} isNightModeEnabled={isDarkMode} locationOverlay={locationOverlay} onInitialized={refit}>
             {drawSegments.map((seg, i) => (
               <NaverMapPathOverlay
                 key={i}
@@ -1980,34 +2002,35 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
               />
             ))}
             {stationMarkers.map((m, i) => (
-              <StationMarker key={`${m.name}-${i}`} latitude={m.lat} longitude={m.lng} name={m.name} color={m.color} mode={m.mode} />
+              <StationMarker key={`${m.name}-${i}`} latitude={m.lat} longitude={m.lng} name={m.name} color={m.color} mode={m.mode} colors={colors} />
             ))}
-            {origin && <RouteEndpointMarker latitude={origin.lat} longitude={origin.lng} label="출발" symbol="green" />}
+            {origin && <RouteEndpointMarker latitude={origin.lat} longitude={origin.lng} label="출발" symbol="green" colors={colors} />}
             {destinationPoint && (
-              <RouteEndpointMarker latitude={destinationPoint.lat} longitude={destinationPoint.lng} label="도착" symbol="red" />
+              <RouteEndpointMarker latitude={destinationPoint.lat} longitude={destinationPoint.lng} label="도착" symbol="red" colors={colors} />
             )}
           </NaverMapView>
 
           {loadingRideCoords && (
-            <View style={styles.routeShapeLoadingBadge}>
+            <View className="absolute top-4 left-4 flex-row items-center gap-1.5 bg-card rounded-2xl px-3 py-2" style={{ shadowColor: colors.shadow, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 3 }}>
               <ActivityIndicator size="small" color={colors.secondary} />
-              <Text style={styles.routeShapeLoadingText}>실제 경로 불러오는 중...</Text>
+              <Text className="text-xs font-semibold text-mutedForeground">실제 경로 불러오는 중...</Text>
             </View>
           )}
 
-          <View style={styles.mapControls}>
+          <View className="absolute top-4 right-4 gap-2.5">
             <TouchableOpacity
-              style={styles.mapControlBtn}
+              className="w-10 h-10 rounded-full items-center justify-center bg-card"
+              style={{ shadowColor: colors.shadow, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 3 }}
               disabled={!myPosition}
               onPress={() => {
                 if (!myPosition) return;
                 mapRef.current?.animateCameraTo({ latitude: myPosition.latitude, longitude: myPosition.longitude, zoom: 17 });
               }}
             >
-              <Feather name="crosshair" size={18} color={myPosition ? colors.foreground : colors.muted} />
+              <Feather name="crosshair" size={18} className={myPosition ? 'text-foreground' : 'text-muted'} />
             </TouchableOpacity>
-            <TouchableOpacity style={styles.mapControlBtn} onPress={refit}>
-              <Feather name="maximize" size={18} color={colors.foreground} />
+            <TouchableOpacity className="w-10 h-10 rounded-full items-center justify-center bg-card" style={{ shadowColor: colors.shadow, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 3 }} onPress={refit}>
+              <Feather name="maximize" size={18} className="text-foreground" />
             </TouchableOpacity>
           </View>
 
@@ -2023,38 +2046,38 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
               snapPoints={sheetSnapPoints}
               onChange={setSheetIndex}
               enableDynamicSizing={false}
-              handleIndicatorStyle={styles.sheetIndicator}
-              backgroundStyle={styles.sheetBackground}
+              handleIndicatorStyle={themedStyles.sheetIndicator}
+              backgroundStyle={themedStyles.sheetBackground}
             >
               {/* 1단계(머리만)에서는 네이버지도처럼 텍스트가 아예 없다 — sheetIndex > 0일 때만 렌더. */}
               {sheetIndex > 0 && (
                 <BottomSheetScrollView contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator={false}>
                   {/* 목록 화면 카드 상단부 그대로 재현 — 어느 경로를 보고 있는지 스크롤 중에도 기억하기 쉽게 */}
-                  <View style={styles.card}>
-                    <View style={styles.cardTop}>
-                      <View style={styles.cardTopLeft}>
-                        <Text style={styles.durationText}>{formatDurationMin(candidate.duration_sec)}</Text>
-                        <Text style={styles.separator}>|</Text>
-                        <Text style={styles.arrivalText}>{formatArrivalClock(candidate.arrival_time)}</Text>
+                  <View className="bg-input rounded-2xl px-4 py-3.5 mb-3">
+                    <View className="flex-row items-center justify-between mb-2.5">
+                      <View className="flex-row items-baseline shrink">
+                        <Text className="text-[15px] font-bold text-foreground">{formatDurationMin(candidate.duration_sec)}</Text>
+                        <Text className="text-xs text-muted mx-1.5">|</Text>
+                        <Text className="text-[13px] font-semibold text-mutedForeground">{formatArrivalClock(candidate.arrival_time)}</Text>
                       </View>
-                      <View style={styles.badgeRow}>
+                      <View className="flex-row items-center gap-1.5">
                         {priorityLabels.map((label) => (
-                          <View key={label} style={styles.reasonBadge}>
-                            <Text style={styles.reasonBadgeText}>{label}</Text>
+                          <View key={label} className="bg-border rounded-[10px] px-2 py-[3px]">
+                            <Text className="text-[11px] font-semibold text-mutedForeground">{label}</Text>
                           </View>
                         ))}
                       </View>
                     </View>
-                    <View style={styles.prepRow}>
-                      <Text style={styles.prepText}>준비 시작 {formatColonClock(candidate.departure_alarm_time)}</Text>
+                    <View className="flex-row items-center gap-1 mb-2.5 flex-wrap">
+                      <Text className="text-xs text-mutedForeground font-medium">준비 시작 {formatColonClock(candidate.departure_alarm_time)}</Text>
                       {candidate.departure_deadline && (
                         <>
-                          <Feather name="arrow-right" size={10} color={colors.muted} />
-                          <Text style={[styles.prepText, styles.deadlineText]}>출발 마감 {formatColonClock(candidate.departure_deadline)}</Text>
+                          <Feather name="arrow-right" size={10} className="text-muted" />
+                          <Text className="text-xs text-mutedForeground font-medium text-destructive font-bold">출발 마감 {formatColonClock(candidate.departure_deadline)}</Text>
                         </>
                       )}
                     </View>
-                    <SegmentBar segments={candidate.segments ?? []} />
+                    <SegmentBar segments={candidate.segments ?? []} colors={colors} />
                   </View>
 
                   {timelineRows.flatMap((row, i) => {
@@ -2067,19 +2090,19 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
                     const fastTransferLabel = timelineFastTransferLabel(row.node);
                     const arsId = timelineArsId(row.node);
                     const mainRow = (
-                      <View key={i} style={styles.timelineRow}>
-                        <View style={styles.timelineNodeCol}>
-                          <View style={[styles.timelineIconCircle, { backgroundColor: icon.color }]}>
-                            <MaterialIcons name={icon.name} size={12} color={colors.inverseText} />
+                      <View key={i} className="flex-row">
+                        <View className="w-6 items-center">
+                          <View className="w-[22px] h-[22px] rounded-full items-center justify-center" style={{ backgroundColor: icon.color }}>
+                            <MaterialIcons name={icon.name} size={12} className="text-inverseText" />
                           </View>
                           <View style={line} />
                         </View>
-                        <View style={styles.timelineContent}>
-                          <Text style={styles.timelineNodeLabel}>{timelineNodeLabel(row.node)}</Text>
-                          {arsId && <Text style={styles.timelineArsIdText}>{arsId}</Text>}
-                          {directionLabel && <Text style={styles.timelineDirectionLabel}>{directionLabel}</Text>}
-                          {fastTransferLabel && <Text style={styles.timelineDirectionLabel}>{fastTransferLabel}</Text>}
-                          {edgeContent && <View style={styles.timelineEdgeContent}>{edgeContent}</View>}
+                        <View className="flex-1 pl-2.5 mb-[18px]">
+                          <Text className="text-sm leading-[22px] font-bold text-foreground">{timelineNodeLabel(row.node)}</Text>
+                          {arsId && <Text className="text-[11px] text-mutedForeground mt-px">{arsId}</Text>}
+                          {directionLabel && <Text className="text-xs text-mutedForeground mt-0.5">{directionLabel}</Text>}
+                          {fastTransferLabel && <Text className="text-xs text-mutedForeground mt-0.5">{fastTransferLabel}</Text>}
+                          {edgeContent && <View className="mt-1.5 gap-1">{edgeContent}</View>}
                         </View>
                       </View>
                     );
@@ -2089,19 +2112,19 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
                     if (row.edge?.kind === 'ride' && expandedLegs.has(row.edge.legIndex) && row.edge.leg.stops) {
                       const rideStyle = timelineEdgeStyle(row.edge);
                       const stopRows = row.edge.leg.stops.slice(1, -1).map((stop, si) => (
-                        <View key={`${i}-stop-${si}`} style={styles.timelineRow}>
-                          <View style={styles.timelineNodeCol}>
+                        <View key={`${i}-stop-${si}`} className="flex-row">
+                          <View className="w-6 items-center">
                             {/* 선을 이 행의 전체 높이(0~bottom)에 걸쳐 절대좌표로 한 번에 그려서,
                                 점의 위치와 무관하게 항상 이어지게 한다 — 점을 텍스트 중앙에 맞추려고
                                 박스 안에서 가운데 정렬하면(점 앞뒤로 생기는 여백) 그 여백만큼 선이
                                 끊겨 보이던 문제를 없앤다(네이버지도 참고, 점이 선 안에 파묻힌 모양). */}
-                            <View style={[timelineLineStyle(rideStyle, false), styles.intermediateLineFull]} />
-                            <View style={styles.intermediateStopDotRow}>
-                              <View style={styles.intermediateStopDot} />
+                            <View className="absolute top-0 bottom-0 self-center" style={timelineLineStyle(rideStyle, false)} />
+                            <View className="h-[18px] items-center justify-center">
+                              <View className="w-[5px] h-[5px] rounded-[2.5px] bg-mutedForeground" />
                             </View>
                           </View>
-                          <View style={styles.intermediateStopContent}>
-                            <Text style={styles.intermediateStopText}>{stop.name}</Text>
+                          <View className="flex-1 pl-2.5 pb-4">
+                            <Text className="text-[13px] leading-[18px] text-foreground font-medium">{stop.name}</Text>
                           </View>
                         </View>
                       ));
@@ -2121,7 +2144,8 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
               고정 좌표로 두면 그 결합 자체가 없어져 떨릴 이유가 없다. */}
           {legsForArrival.length > 0 && sheetIndex > 0 && (
             <TouchableOpacity
-              style={styles.arrivalFabFixed}
+              className="absolute right-4 bottom-[34px] w-[50px] h-[50px] rounded-full bg-card items-center justify-center"
+              style={{ zIndex: 9999, elevation: 10, shadowColor: colors.shadow, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4 }}
               onPress={refreshArrivals}
               disabled={arrivalRefreshing}
               hitSlop={8}
@@ -2130,10 +2154,10 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
                 <ActivityIndicator size="small" color={colors.secondary} />
               ) : (
                 <>
-                  <Ionicons name="reload-outline" size={28} color={colors.secondary} />
+                  <Ionicons name="reload-outline" size={28} className="text-secondary" />
                   {arrivalCountdown != null && (
-                    <View style={styles.arrivalFabCountdownOverlay} pointerEvents="none">
-                      <Text style={styles.arrivalFabCountdownText}>{arrivalCountdown}</Text>
+                    <View className="absolute inset-0 items-center justify-center" pointerEvents="none">
+                      <Text className="text-[11px] font-bold text-secondary text-center">{arrivalCountdown}</Text>
                     </View>
                   )}
                 </>
@@ -2147,235 +2171,22 @@ function SingleRouteMapModal({ candidate, destination, originName, onBack }: { c
   );
 }
 
+// contentContainerStyle 등 className을 지원하지 않는 서드파티(@gorhom/bottom-sheet, RNGH
+// FlatList) 전용 prop인데 색과 무관한 것들만 정적으로 남긴다(2026-11-12, NativeWind 전환).
 const styles = StyleSheet.create({
-  routeShapeLoadingBadge: {
-    position: 'absolute', top: 16, left: 16,
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: colors.card, borderRadius: 16,
-    paddingHorizontal: 12, paddingVertical: 8,
-    shadowColor: colors.shadow, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 3,
-  },
-  routeShapeLoadingText: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground },
-  stationPill: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3,
-    backgroundColor: colors.card, borderRadius: 10, borderWidth: 1.2,
-    paddingHorizontal: 6,
-    shadowColor: colors.shadow, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.2, shadowRadius: 2, elevation: 2,
-  },
-  stationPillText: { fontSize: 9, fontWeight: '700', color: colors.foreground, flexShrink: 1 },
-  mapControls: { position: 'absolute', top: 16, right: 16, gap: 10 },
-  mapControlBtn: {
-    width: 40, height: 40, borderRadius: 20,
-    backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center',
-    shadowColor: colors.shadow, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4, elevation: 3,
-  },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 20, paddingVertical: 16,
-  },
-  headerBtn: {
-    width: 36, height: 36, borderRadius: 18,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  title: { fontSize: 16, fontWeight: '600', color: colors.foreground, flex: 1, textAlign: 'center' },
-  emptyContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 30 },
-  emptyText: { fontSize: 14, color: colors.mutedForeground, textAlign: 'center', lineHeight: 20 },
-  // "경로 없음 확정" 상황은 지각 위험을 알리는 거라 다른 두 상태보다 톤을 세게 준다
-  emptyTextWarning: { color: colors.destructive, fontWeight: '600' },
-  navigateLateButton: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    marginTop: 16, paddingVertical: 12, paddingHorizontal: 20,
-    backgroundColor: colors.inverseSurface, borderRadius: 24, minWidth: 180,
-  },
-  navigateLateButtonText: { fontSize: 14, fontWeight: '600', color: colors.inverseText },
-  navigateLateIcon: { width: 18, height: 18, borderRadius: 4 },
-  tabsRow: {
-    flexDirection: 'row', gap: 8,
-    paddingHorizontal: 16, paddingBottom: 12,
-  },
-  tabItem: {
-    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14,
-    backgroundColor: colors.input,
-  },
-  tabItemActive: { backgroundColor: colors.inverseSurface },
-  tabText: { fontSize: 13, fontWeight: '600', color: colors.mutedForeground },
-  tabTextActive: { color: colors.inverseText },
-  sortRow: {
-    flexDirection: 'row', gap: 8,
-    paddingHorizontal: 16, paddingBottom: 12,
-  },
-  sortChip: {
-    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14,
-    borderWidth: 1, borderColor: colors.border,
-  },
-  sortChipActive: { borderColor: colors.personal, backgroundColor: colors.personalTint },
-  sortChipText: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground },
-  sortChipTextActive: { color: colors.personal },
   content: { paddingHorizontal: 16, paddingBottom: 24 },
-  carousel: { position: 'absolute', left: 0, right: 0, bottom: 20 },
   carouselContent: { paddingHorizontal: 20 },
-  card: {
-    backgroundColor: colors.input, borderRadius: 16,
-    paddingHorizontal: 16, paddingVertical: 14,
-    marginBottom: 12,
-  },
-  // 채택(현재 알림) 카드 — 굵은 파란 테두리로 한눈에 구분
-  cardCurrent: { borderWidth: 2, borderColor: colors.personal, backgroundColor: colors.personalTint },
-  // 미채택 후보 카드 — 연한 회색 테두리로 서브 카드임을 표시
-  cardOther: { borderWidth: 1, borderColor: colors.border },
-  // READY가 아니게 되어(DEPARTING 이후) 더 이상 대표 경로를 바꿀 수 없는 상태 — 탭 자체가
-  // 막혀있다는 걸 흐린 카드로 시각적으로 알림
-  cardDisabled: { opacity: 0.5 },
-  cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
-  cardTopLeft: { flexDirection: 'row', alignItems: 'baseline', flexShrink: 1 },
-  durationText: { fontSize: 15, fontWeight: '700', color: colors.foreground },
-  arrivalText: { fontSize: 13, fontWeight: '600', color: colors.mutedForeground },
-  badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  currentBadge: { backgroundColor: colors.personal, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
-  currentBadgeText: { fontSize: 11, fontWeight: '700', color: colors.inverseText },
-  reasonBadge: { backgroundColor: colors.border, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
-  reasonBadgeText: { fontSize: 11, fontWeight: '600', color: colors.mutedForeground },
-  prepRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 10, flexWrap: 'wrap' },
-  prepText: { fontSize: 12, color: colors.mutedForeground, fontWeight: '500' },
-  // SegmentBar가 없는 자가용 카드 전용 — 막대바가 차지하던 공간을 대신 채우도록 두 줄, 큰 글씨.
-  prepColumn: { gap: 4, marginBottom: 10 },
-  prepTextLarge: { fontSize: 14, color: colors.mutedForeground, fontWeight: '600' },
-  // "출발 마감"은 지각 마지노선이라 준비 시작보다 더 눈에 띄게(빨간 계열, 굵게)
-  deadlineText: { color: colors.destructive, fontWeight: '700' },
-  segmentBar: {
-    flexDirection: 'row', height: 28, borderRadius: 14,
-    overflow: 'hidden', marginTop: 8, marginBottom: 10,
-  },
-  segment: {
-    alignItems: 'center', justifyContent: 'center',
-    paddingHorizontal: 2,
-  },
-  segmentText: { fontSize: 10, fontWeight: '700' },
-  // 지하철 = 레일(위아래 실선), 버스 = 차선(위아래 점선) — segmentColor만으로는 구분 안 돼서.
-  // 위아래 가장자리에 바짝 붙여 숫자와 여백을 확보하고, 숫자(불투명 흰색)보다 옅게 해서
-  // 숫자가 더 눈에 띄게 한다.
-  segmentAccentLine: {
-    position: 'absolute', left: 3, right: 3, height: 0,
-    borderTopWidth: 1.5, borderColor: 'rgba(255,255,255,0.35)',
-  },
-  segmentDashRow: {
-    position: 'absolute', left: 3, right: 3, height: 1.5,
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-  },
-  segmentDash: { width: 3, height: 1.5, borderRadius: 1, backgroundColor: 'rgba(255,255,255,0.4)' },
-  routeSummary: { marginTop: 10, marginBottom: 4, gap: 4, position: 'relative' },
-  // 승차~하차 아이콘을 잇는 세로선(네이버지도 참고, 2026-11-08) — 아이콘(16) 중심에
-  // 맞춰 left:7(선 두께 2 기준)·top/bottom:8(아이콘 높이의 절반)로 첫/마지막 아이콘
-  // 중심에서 시작·끝난다.
-  routeSummarySpine: { position: 'absolute', left: 7, top: 8, bottom: 8, width: 2, backgroundColor: colors.border },
-  routeSummaryLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  // 승차/환승 지점 로고 아이콘(2026-11-08, "색깔 점" 대체) — RouteNodeIcon에서 사용.
-  routeSummaryIconCircle: { width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  // 아이콘 바로 옆, 역/정류장 이름 앞의 고정폭 라벨 자리(네이버지도 참고, 2026-11-08) —
-  // SUBWAY는 LineNameSpan(노선명), 하차는 "하차" 라벨, BUS는 비워둬서(대표색을 안 쓰기로
-  // 한 결정과 동일한 이유) 셋 다 이름 시작 위치가 항상 맞는다.
-  routeSummaryLabelZone: { minWidth: 38 },
-  routeSummaryLabelText: { fontSize: 14, fontWeight: '700' },
-  // 최종 하차 지점 — 아이콘 자리에 승차/환승 로고와 같은 크기의 회색 도넛(테두리만)
-  // 아이콘을 두고, "하차" 글자는 옆 라벨존으로 옮겨 노선명과 동일한 자리에 놓는다.
-  routeSummaryAlightIcon: { width: 16, height: 16, borderRadius: 8, borderWidth: 2, borderColor: colors.muted, backgroundColor: colors.card },
-  routeSummaryAlightLabel: { fontSize: 14, fontWeight: '700', color: colors.mutedForeground },
-  routeSummaryText: { fontSize: 14, color: colors.foreground, fontWeight: '500', flexShrink: 1 },
-  // 아이콘(16) + gap(6) + 라벨존(38) + gap(6)만큼 들여써서 위 역/정류장 이름 텍스트와
-  // 시작 위치를 맞춘다(라벨존 폭이 아니라 이름 시작 위치 기준 — 2026-11-08, 라벨존
-  // 신설 전엔 아이콘+gap만큼만 들여썼는데 그대로 두면 이름보다 왼쪽에서 시작해 지저분해
-  // 보였음).
-  routeSummaryDirection: { fontSize: 11, color: colors.mutedForeground, marginLeft: 66, marginTop: -1 },
-  routeSummaryBoardingTime: { color: colors.destructive, fontWeight: '700' },
-  // 버스 노선 한 줄(유형 배지 + 번호) — 위 routeSummaryDirection과 동일한 들여쓰기.
-  busLineRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: 66, marginTop: -1 },
-  // 버스 유형(간선/지선 등) 배지 — BusTypeBadge/타임라인 승차 카드 공용.
-  busTypeBadge: { paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 },
-  busTypeBadgeText: { fontSize: 11, color: colors.inverseText, fontWeight: '700' },
-  // 버스 번호 — 유형은 배지가 보여주므로 검은 글씨로 통일(카카오맵 참고, 2026-11-08).
-  busLineNumberText: { fontSize: 11, color: colors.foreground, fontWeight: '700' },
-  routeSummaryDirectionInline: { fontSize: 11, color: colors.mutedForeground, fontWeight: '500' },
-  // 실시간 도착정보 바텀시트(SingleRouteMapModal, 네이버지도 참고) — 전용 스타일.
-  sheetIndicator: { backgroundColor: colors.muted, width: 36 },
-  sheetBackground: { backgroundColor: colors.card, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
-  sheetContent: { paddingHorizontal: 20, paddingBottom: 24 },
-  // 세로 타임라인(네이버지도 참고) — 행마다 [아이콘+연결선 노드][내용]을 가로로 배치.
-  // 아이콘은 항상 행의 맨 위(라벨 줄과 같은 높이)에 고정하고, 선은 아이콘 아래부터
-  // 다음 행 아이콘 자리까지(이 행의 내용+여백 전체) 한 번에 그린다 — 이렇게 하면
-  // 구간 하나를 정확히 한 선(한 행)이 전담해서, 경계가 두 선의 이음매로 어긋날 일이 없다.
-  timelineRow: { flexDirection: 'row' },
-  timelineNodeCol: { width: 24, alignItems: 'center' },
   timelineLine: { width: 2, flexGrow: 1 },
-  // 도보 구간 = 회색 점선(테두리 트릭 — backgroundColor로는 점선을 못 그림), 승차 구간 = 노선색 실선.
-  timelineLineWalk: { width: 0, borderLeftWidth: 2, borderStyle: 'dotted', borderLeftColor: colors.muted },
   timelineLineHidden: { opacity: 0 }, // 마지막 행(도착)은 아래로 이어질 선이 없음
-  timelineIconCircle: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  timelineContent: { flex: 1, paddingLeft: 10, marginBottom: 18 },
-  // 노드 라벨(출발/승차/하차/도착) — lineHeight를 아이콘 높이(22)와 맞춰 아이콘과 같은
-  // 줄에 있는 것처럼 보이게 한다. 그 아래 edge 내용(도보 N분/도착정보 카드)은 별도 여백으로 분리.
-  timelineNodeLabel: { fontSize: 14, lineHeight: 22, fontWeight: '700', color: colors.foreground },
-  timelineDirectionLabel: { fontSize: 12, color: colors.mutedForeground, marginTop: 2 },
-  // 정류장 ARS 번호(네이버지도 참고, 2026-11-08) — 승차/하차 이름 바로 아래, 다른 보조
-  // 라벨보다도 더 작게(부가정보 중에서도 가장 덜 중요).
-  timelineArsIdText: { fontSize: 11, color: colors.mutedForeground, marginTop: 1 },
-  timelineEdgeContent: { marginTop: 6, gap: 4 },
-  sheetWalkText: { fontSize: 12, color: colors.mutedForeground, fontWeight: '600' },
-  // "N개 정류장/역 이동" 토글(네이버지도 참고) — 실시간 도착정보 카드 바로 아래, 승차
-  // edge 콘텐츠의 마지막 줄.
-  stopsToggleRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
-  stopsToggleText: { fontSize: 12, color: colors.mutedForeground, fontWeight: '600' },
-  // 펼쳤을 때 나열되는 중간 정류장/역 한 줄. 큰 아이콘(22) 대신 작은 점을 쓰므로 콘텐츠도
-  // 더 좁은 여백으로 촘촘하게 쌓는다. 점과 이름 텍스트가 같은 높이(18)를 공유해야
-  // 수평이 맞는다 — timelineNodeLabel이 아이콘(22) 높이에 lineHeight를 맞추는 것과 동일한
-  // 원리(그 기법 없이 점만 top-align, 텍스트만 자체 줄높이로 두면 서로 어긋난다). 흰 테두리
-  // 없이 점 색만으로 선 위에 바로 얹고(테두리가 있으면 그 폭만큼 선이 끊겨 보임),
-  // paddingBottom을 짧게 둬서 점 사이 선이 듬성듬성해 보이지 않게 촘촘히 쌓는다(네이버지도 참고).
-  // 행의 전체 세로 범위(0~bottom)를 절대좌표로 덮는 선 — 점의 위치나 패딩과 무관하게 항상
-  // 꽉 차있어서, 점을 올려둬도(아래 intermediateStopDotRow) 선이 끊기지 않는다.
-  intermediateLineFull: { position: 'absolute', top: 0, bottom: 0, alignSelf: 'center' },
-  intermediateStopDotRow: { height: 18, alignItems: 'center', justifyContent: 'center' },
-  intermediateStopDot: { width: 5, height: 5, borderRadius: 2.5, backgroundColor: colors.mutedForeground },
-  intermediateStopContent: { flex: 1, paddingLeft: 10, paddingBottom: 16 },
-  intermediateStopText: { fontSize: 13, lineHeight: 18, color: colors.foreground, fontWeight: '500' },
-  // 출구 번호 강조(네이버지도 참고) — 나머지 회색 텍스트 사이에서 바로 눈에 띄게 포인트 컬러+굵게.
-  exitNoText: { color: colors.exitHighlight, fontWeight: '800' },
-  // 역마다 다음 열차들을 세로로 쌓는 카드 — 한 줄에 절대 시각(좌)과 상대 분(우)을 나눠 배치.
-  sheetLegArrivalCard: { backgroundColor: colors.input, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 4 },
-  sheetLegArrivalCardRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  sheetLegArrivalCardRowLast: { borderBottomWidth: 0 },
-  sheetLegArrivalLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  // 버스 번호 — 유형은 BusTypeBadge가 보여주므로 검은 글씨로 통일(2026-11-08, 카카오맵 참고).
-  busNumberBadgeText: { fontSize: 13, fontWeight: '800', color: colors.foreground },
-  sheetLegArrivalClock: { fontSize: 15, fontWeight: '700', color: colors.foreground },
-  sheetLegArrivalMinutes: { fontSize: 14, fontWeight: '700', color: colors.destructive },
-  sheetLegArrivalStops: { fontSize: 13, fontWeight: '500', color: colors.foreground },
-  sheetLegArrivalDestination: { fontSize: 13, fontWeight: '500', color: colors.foreground },
-  sheetLegEmpty: { fontSize: 12, color: colors.muted },
-  arrivalFabCountdownOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
-  arrivalFabCountdownText: { fontSize: 11, fontWeight: '700', color: colors.secondary, textAlign: 'center' },
-  // 상세(동선 보기) 화면 전용 — 시트 높이와 무관하게 화면에 고정된 좌표.
-  arrivalFabFixed: {
-    position: 'absolute', right: 16, bottom: 34, zIndex: 9999, elevation: 10,
-    width: 50, height: 50, borderRadius: 25, backgroundColor: colors.card,
-    alignItems: 'center', justifyContent: 'center',
-    shadowColor: colors.shadow, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 4,
-  },
-  sourceBadge: { borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2 },
-  sourceBadgeLive: { backgroundColor: colors.realtimeTint },
-  sourceBadgeStatic: { backgroundColor: colors.staticTint },
-  sourceBadgeText: { fontSize: 10, fontWeight: '700', color: colors.foreground },
-  divider: { height: 1, backgroundColor: colors.border, marginTop: 4, marginBottom: 10 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
-  metaRowRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  viewRouteBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    backgroundColor: colors.secondaryTint, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4,
-  },
-  viewRouteBtnText: { fontSize: 11, fontWeight: '700', color: colors.secondary },
-  metaText: { fontSize: 12, color: colors.mutedForeground },
-  separator: { fontSize: 12, color: colors.muted, marginHorizontal: 6 },
-  footnote: { fontSize: 11, color: colors.mutedForeground, textAlign: 'center', marginTop: 4 },
+  sheetContent: { paddingHorizontal: 20, paddingBottom: 24 },
 });
+
+// 위 styles와 달리 색을 쓰는 3개(timelineLineStyle() 헬퍼, BottomSheet indicator/background
+// prop) — 라이트/다크에 따라 달라져야 해서 함수로 두고 SingleRouteMapModal이 자기 colors로 호출.
+function getThemedStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    timelineLineWalk: { width: 0, borderLeftWidth: 2, borderStyle: 'dotted', borderLeftColor: colors.muted },
+    sheetIndicator: { backgroundColor: colors.muted, width: 36 },
+    sheetBackground: { backgroundColor: colors.card, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  });
+}

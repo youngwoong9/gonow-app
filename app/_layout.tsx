@@ -1,3 +1,5 @@
+import '../global.css';
+import '@/src/config/cssInteropSetup';
 import { setupNotificationCategories, AlarmType, ARRIVAL_EXPECTED_CHANNEL_IDS, sendDebugNotification, cancelStagedAlarms, getDepartureSoundMode } from '@/src/utils/notifications';
 import DepartureAlarmNative from '@/modules/departure-alarm-native';
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
@@ -29,8 +31,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
 import notifee, { EventType } from '@notifee/react-native';
-import { useColorScheme } from '@/hooks/use-color-scheme';
-
+import { useIsDarkMode } from '@/src/hooks/useThemeColors';
 export const unstable_settings = {
   initialRouteName: 'index' as const,
 };
@@ -70,7 +71,7 @@ async function checkAndApplyUpdate(): Promise<void> {
 }
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
+  const isDarkMode = useIsDarkMode();
 
   useEffect(() => {
     // 2026-08-14(진단용 로그, 힘든 콜드스타트 버그 재검토): useEffect가 여러 번 마운트되면(예:
@@ -630,21 +631,20 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+      <ThemeProvider value={isDarkMode ? DarkTheme : DefaultTheme}>
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="index" options={{ animation: 'none' }} />
           <Stack.Screen name="(auth)" />
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="year-calendar" options={{ animation: 'fade' }} />
           <Stack.Screen name="home-address" />
-          <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal', headerShown: true }} />
           <Stack.Screen name="profile-settings" />
           <Stack.Screen name="change-nickname" />
           <Stack.Screen name="change-password" />
           <Stack.Screen name="permission-setup" />
           <Stack.Screen name="alarm-test" options={{ animation: 'slide_from_bottom' }} />
         </Stack>
-        <StatusBar style="auto" />
+        <StatusBar style={isDarkMode ? 'light' : 'dark'} />
       </ThemeProvider>
     </GestureHandlerRootView>
   );

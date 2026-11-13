@@ -1,9 +1,9 @@
-import { colors } from '@/src/config/theme';
-import { AlarmCardType, ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
+import type { ThemeColors } from '@/src/hooks/useThemeColors';
+import { AlarmCardType, AlarmTypeMeta } from '@/src/utils/alarmTypeMeta';
 import { AlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import { Feather, FontAwesome6 } from '@expo/vector-icons';
-import React from 'react';
-import { ActivityIndicator, Image, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import React, { memo } from 'react';
+import { ActivityIndicator, Image, Switch, Text, TouchableOpacity, View } from 'react-native';
 import AlarmTimeBlock from './AlarmTimeBlock';
 
 export type { AlarmCardType };
@@ -13,7 +13,8 @@ export type { AlarmCardType };
 // 전부(카드 + 하단바 + 다가오는 일정) 반영된다.
 
 interface Props {
-  type: AlarmCardType;
+  colors: ThemeColors;
+  meta: AlarmTypeMeta[AlarmCardType];
   place: string;
   dateLabel?: string; // 분류별(여러 날짜 혼합) 리스트만 사용, 날짜별 리스트는 생략
   display: AlarmTimeDisplay;
@@ -30,43 +31,61 @@ interface Props {
   arrivalActive?: boolean;
 }
 
-export default function AlarmListCard({
-  type, place, dateLabel, display, trailing, dimmed,
+// colors/meta는 호출부(알람 목록 화면)가 이미 구독·계산한 값을 prop으로 내려받는다 — 리스트
+// 항목마다 각자 useThemeColors()/getAlarmTypeMeta()를 다시 구독·계산하면 테마 토글 때 항목
+// 수만큼 불필요한 리렌더/재계산이 겹친다(MainCalendarScreen의 DayCell과 동일한 문제, 2026-11-13).
+const AlarmListCard = memo(function AlarmListCard({
+  colors, meta, place, dateLabel, display, trailing, dimmed,
   onPress, onEditPress, navigating, onNavigatePress,
   enabled, onToggle, onArrivalPress, arrivalActive,
 }: Props) {
-  const meta = ALARM_TYPE_META[type];
   return (
-    <TouchableOpacity style={styles.alarmCard} activeOpacity={0.7} onPress={onPress}>
-      <View style={[styles.typeChip, { backgroundColor: meta.bg }, dimmed && { opacity: 0.45 }]}>
+    <TouchableOpacity
+      className="flex-row items-center justify-between py-3.5 px-3.5 bg-card rounded-[18px] mb-2.5"
+      style={{
+        shadowColor: colors.foreground,
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.08,
+        shadowRadius: 6,
+        elevation: 2,
+      }}
+      activeOpacity={0.7}
+      onPress={onPress}
+    >
+      <View
+        className="w-10 h-10 rounded-[14px] items-center justify-center mr-3"
+        style={[{ backgroundColor: meta.bg }, dimmed && { opacity: 0.45 }]}
+      >
         <Feather name={meta.icon} size={17} color={meta.color} />
       </View>
-      <View style={[styles.alarmInfo, dimmed && { opacity: 0.45 }]}>
-        {dateLabel ? <Text style={styles.alarmDate}>{dateLabel}</Text> : null}
-        <Text style={styles.alarmPlace} numberOfLines={1}>{place}</Text>
-        <AlarmTimeBlock display={display} trailing={trailing} />
+      <View className="flex-1 mr-2 justify-center" style={dimmed ? { opacity: 0.45 } : undefined}>
+        {dateLabel ? <Text className="text-[11px] font-medium text-destructive mb-[3px]">{dateLabel}</Text> : null}
+        <Text className="text-base font-semibold text-foreground mb-[5px]" numberOfLines={1}>{place}</Text>
+        <AlarmTimeBlock display={display} trailing={trailing} colors={colors} />
       </View>
-      <View style={styles.cardRight}>
-        <TouchableOpacity style={styles.editBtn} onPress={onEditPress}>
-          <Feather name="edit-2" size={13} color={colors.mutedForeground} />
+      <View className="flex-row items-center gap-2">
+        <TouchableOpacity className="w-[30px] h-[30px] rounded-[15px] bg-input items-center justify-center" onPress={onEditPress}>
+          <Feather name="edit-2" size={13} className="text-mutedForeground" />
         </TouchableOpacity>
         {onArrivalPress && (
           <TouchableOpacity
-            style={[styles.arrivalBtn, arrivalActive && styles.arrivalBtnActive]}
+            className={`w-[30px] h-[30px] rounded-[15px] items-center justify-center ${
+              arrivalActive ? 'bg-mutedForeground' : 'bg-border'
+            }`}
             onPress={onArrivalPress}
             disabled={!arrivalActive}
           >
-            <FontAwesome6 name="person-walking" size={14} color={arrivalActive ? colors.inverseText : colors.muted} />
+            <FontAwesome6 name="person-walking" size={14} className={arrivalActive ? 'text-inverseText' : 'text-muted'} />
           </TouchableOpacity>
         )}
         <TouchableOpacity
-          style={styles.navigateBtn}
+          className="w-[30px] h-[30px] rounded-[15px] bg-inverseSurface items-center justify-center"
           onPress={onNavigatePress}
           disabled={navigating}
         >
           {navigating
             ? <ActivityIndicator size="small" color={colors.inverseText} />
-            : <Image source={require('../../../assets/images/kakaomap_basic.png')} style={styles.navigateIcon} />}
+            : <Image source={require('../../../assets/images/kakaomap_basic.png')} className="w-[18px] h-[18px] rounded-[4px]" />}
         </TouchableOpacity>
         <Switch
           value={enabled}
@@ -77,32 +96,6 @@ export default function AlarmListCard({
       </View>
     </TouchableOpacity>
   );
-}
-
-const styles = StyleSheet.create({
-  alarmCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 14,
-    paddingHorizontal: 14,
-    backgroundColor: colors.card,
-    borderRadius: 18,
-    marginBottom: 10,
-    shadowColor: colors.foreground,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  typeChip: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
-  alarmInfo: { flex: 1, marginRight: 8, justifyContent: 'center' },
-  alarmDate: { fontSize: 11, fontWeight: '500', color: colors.destructive, marginBottom: 3 },
-  alarmPlace: { fontSize: 16, fontWeight: '600', color: colors.foreground, marginBottom: 5 },
-  cardRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  editBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.input, alignItems: 'center', justifyContent: 'center' },
-  navigateBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.inverseSurface, alignItems: 'center', justifyContent: 'center' },
-  navigateIcon: { width: 18, height: 18, borderRadius: 4 },
-  arrivalBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-  arrivalBtnActive: { backgroundColor: colors.mutedForeground },
 });
+
+export default AlarmListCard;

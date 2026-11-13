@@ -1,4 +1,5 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
+import { lightColors } from '@/src/config/theme';
 import LocationPermissionWarningIcon from '@/src/components/common/LocationPermissionWarningIcon';
 import ArrivalDashboardSheet from '@/src/screens/alarmManage/ArrivalDashboardSheet';
 import GroupAllAlarmSheet from '@/src/screens/allAlarmManage/GroupAllAlarmSheet';
@@ -9,7 +10,7 @@ import DailyAlarmOverlay from '@/src/screens/main/DailyAlarmOverlay';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { targetTimeToAmpmHourMinute } from '@/src/api/journeys';
 import { isLastModeCrossingMidnight } from '@/src/utils/alarmTimeDisplay';
-import { AlarmCardType, ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
+import { AlarmCardType, getAlarmTypeMeta } from '@/src/utils/alarmTypeMeta';
 import { consumePendingInviteCode, useInviteCodeVersion } from '@/src/utils/inviteDeepLink';
 import { consumePendingCandidatesTarget, usePendingCandidatesVersion } from '@/src/utils/pendingCandidatesDeepLink';
 import { useCalendarStore } from '@/src/store/calendarStore';
@@ -23,7 +24,6 @@ import {
   LayoutChangeEvent,
   NativeScrollEvent,
   NativeSyntheticEvent,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -36,6 +36,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const TOTAL_MONTHS = 49;
 const CENTER_INDEX = 24;
+
+// personal/group/home(막차) 색상·아이콘·라벨은 라이트/다크에서 값이 동일하다(theme.js —
+// 카테고리 색은 surface색과 달리 테마를 안 탄다) — 그래서 useThemeColors() 구독 없이 모듈
+// 상수로 한 번만 계산해 전역에서 재사용한다. 테마에 따라 실제로 달라지는 건 getAlarmTypeMeta()의
+// .bg(틴트)뿐이고, 이건 화면에서 유일하게 틴트를 쓰는 "다가오는 일정" 리스트(UpcomingList)에서만
+// useThemeColors()로 따로 구독한다 — 달력 그리드(DayCell/CalendarMonth)와 화면 전체를 테마
+// 변경마다 리렌더시키던 원인이 바로 이 구독이었다(2026-11-13, 토글마다 ~300ms 전체 리렌더 실측).
+const STATIC_KIND_META = getAlarmTypeMeta(lightColors);
 
 const SERVICE_KEY = 'f72192a95a1f1c519e3d89b202a2e0811505d0fbb33385bc5770a4ec5fa03ba6';
 const BASE_URL = 'https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService';
@@ -74,13 +82,8 @@ interface UpcomingItem {
   title: string;
   meta: string;
   dday: string;
-  color: string;
-  bg: string;
   dateKey: string;
 }
-
-// 개인/막차/그룹 아이콘·색상은 alarmTypeMeta.ts가 유일한 소스 — 카드 배지와 항상 같은 값을 쓴다.
-const KIND_META = ALARM_TYPE_META;
 
 function getOffsetFromBase(baseYear: number, baseMonth: number, targetYear: number, targetMonth: number) {
   return (targetYear - baseYear) * 12 + (targetMonth - baseMonth);
@@ -153,7 +156,13 @@ interface DayCellProps {
 // 날짜 칸마다 독립된 애니메이션 값이 필요해서(useSharedValue는 반복문 안에서 못 씀) 별도
 // 컴포넌트로 분리했다. 실제 onDayPress(시트 열기)는 기존처럼 onPress(release-inside)에서만
 // 발화 — 드래그로 벗어난 뒤 떼면 onPressOut만 돌고 onPress는 안 불려서 자연히 취소된다.
-function DayCell({ day, di, isToday, dayWidth, dayEvents, alarmCounts, onDayPress }: DayCellProps) {
+//
+// colors/kindMeta를 prop으로도 안 받는다 — 점 색상(STATIC_KIND_META)은 테마 불변값이라 모듈
+// 상수를 직접 참조한다. 예전엔 칸마다 useThemeColors()를 직접 구독해서 토글 한 번에 React
+// Profiler 실측 224개 컴포넌트·1초 넘는 렌더링이 났었다(2026-11-13) — 그 뒤 prop으로 내려받는
+// 방식으로 한 번 고쳤지만, 그마저도 상위(CalendarMonth)가 구독을 들고 있어 테마 토글마다 상위부터
+// 매번 다시 계산되는 비용이 남아있었다. 테마 불변값은 아예 구독 자체를 없애는 게 맞다.
+const DayCell = memo(function DayCell({ day, di, isToday, dayWidth, dayEvents, alarmCounts, onDayPress }: DayCellProps) {
   const isCur = day.month === 'cur';
   const [isPressed, setIsPressed] = useState(false);
   const pressProgress = useSharedValue(0);
@@ -161,7 +170,8 @@ function DayCell({ day, di, isToday, dayWidth, dayEvents, alarmCounts, onDayPres
 
   return (
     <TouchableOpacity
-      style={[styles.dayCell, { width: dayWidth }]}
+      className="pt-1 items-center"
+      style={{ width: dayWidth }}
       onPress={() => { if (isCur) onDayPress(day.fullDate); }}
       onPressIn={() => {
         if (!isCur || isToday) return;
@@ -175,45 +185,52 @@ function DayCell({ day, di, isToday, dayWidth, dayEvents, alarmCounts, onDayPres
       }}
       activeOpacity={0.7}
     >
-      <View style={[styles.dayNumWrap, isToday && styles.todayCircle]}>
+      <View className={`w-8 h-8 rounded-full items-center justify-center mb-0.5 relative ${isToday ? 'bg-primary' : ''}`}>
         {isCur && !isToday && (
-          <Animated.View pointerEvents="none" style={[styles.pressedOverlay, overlayStyle]} />
+          <Animated.View pointerEvents="none" className="absolute inset-0 rounded-full bg-inverseSurface" style={overlayStyle} />
         )}
-        <Text style={[
-          styles.dayNum,
-          !isCur && styles.otherMonthDay,
-          isToday && styles.todayText,
-          isPressed && styles.pressedText,
-          di === 0 && isCur && !isToday && !isPressed && styles.sundayText,
-          di === 6 && isCur && !isToday && !isPressed && styles.saturdayText,
-        ]}>
+        <Text
+          className={`text-base font-normal ${
+            isPressed
+              ? 'text-inverseText font-bold'
+              : isToday
+                ? 'text-foreground font-bold'
+                : !isCur
+                  ? 'text-muted'
+                  : di === 0
+                    ? 'text-destructive'
+                    : di === 6
+                      ? 'text-personal'
+                      : 'text-foreground'
+          }`}
+        >
           {day.date}
         </Text>
       </View>
       {dayEvents.slice(0, 1).map((ev, ei) => (
-        <View key={ei} style={[styles.eventBadge, { maxWidth: dayWidth - 4, backgroundColor: ev.color + '22' }]}>
-          <View style={[styles.eventDot, { backgroundColor: ev.color }]} />
-          <Text style={[styles.eventLabel, { color: ev.color }]} numberOfLines={1}>{ev.label}</Text>
+        <View key={ei} className="flex-row items-center rounded px-1 py-px mt-px gap-[3px]" style={{ maxWidth: dayWidth - 4, backgroundColor: ev.color + '22' }}>
+          <View className="w-1.5 h-1.5 rounded-[3px]" style={{ backgroundColor: ev.color }} />
+          <Text className="text-[9px] font-medium shrink" style={{ color: ev.color }} numberOfLines={1}>{ev.label}</Text>
         </View>
       ))}
       {(() => {
         const c = alarmCounts[day.fullDate];
         const dots: string[] = [];
-        if (c?.personal) dots.push(KIND_META.personal.color);
-        if (c?.group) dots.push(KIND_META.group.color);
-        if (c?.lastTransit) dots.push(KIND_META.lastTransit.color);
+        if (c?.personal) dots.push(STATIC_KIND_META.personal.color);
+        if (c?.group) dots.push(STATIC_KIND_META.group.color);
+        if (c?.lastTransit) dots.push(STATIC_KIND_META.lastTransit.color);
         if (dots.length === 0) return null;
         return (
-          <View style={[styles.dotRow, !isCur && { opacity: 0.35 }]}>
+          <View className={`flex-row gap-[3px] mt-[3px] h-[5px] ${!isCur ? 'opacity-[0.35]' : ''}`}>
             {dots.map((color, i) => (
-              <View key={i} style={[styles.dot, { backgroundColor: color }]} />
+              <View key={i} className="w-[5px] h-[5px] rounded-[2.5px]" style={{ backgroundColor: color }} />
             ))}
           </View>
         );
       })()}
     </TouchableOpacity>
   );
-}
+});
 
 const CalendarMonth = memo(function CalendarMonth({
   year, month, todayStr, onDayPress, containerHeight, events, alarmCounts,
@@ -230,16 +247,24 @@ const CalendarMonth = memo(function CalendarMonth({
 
   return (
     <View style={{ width, height: containerHeight }}>
-      <View style={[styles.weekdayRow, { height: WEEKDAY_H }]}>
+      <View className="flex-row px-1 items-center" style={{ height: WEEKDAY_H }}>
         {DAYS.map((d, i) => (
-          <Text key={d} style={[styles.weekdayText, { width: dayWidth }, i === 0 && styles.sundayText, i === 6 && styles.saturdayText]}>
+          <Text
+            key={d}
+            className={`text-center text-xs font-medium ${i === 0 ? 'text-destructive' : i === 6 ? 'text-personal' : 'text-mutedForeground'}`}
+            style={{ width: dayWidth }}
+          >
             {d}
           </Text>
         ))}
       </View>
       <View>
         {weeks.map((week, wi) => (
-          <View key={wi} style={[styles.weekRow, { height: ROW_HEIGHT }, wi < weeks.length - 1 && styles.weekBorder]}>
+          <View
+            key={wi}
+            className={wi < weeks.length - 1 ? 'flex-row border-b-border' : 'flex-row'}
+            style={{ height: ROW_HEIGHT, borderBottomWidth: wi < weeks.length - 1 ? StyleSheet.hairlineWidth : 0 }}
+          >
             {week.map((day, di) => (
               <DayCell
                 key={di}
@@ -259,7 +284,58 @@ const CalendarMonth = memo(function CalendarMonth({
   );
 });
 
+interface UpcomingSectionProps {
+  upcoming: UpcomingItem[];
+  onItemPress: (item: UpcomingItem) => void;
+}
+
+// 화면 전체에서 유일하게 .bg(틴트)가 필요한 구간이라(personal/group/home 자체 색·아이콘·라벨은
+// 불변) 이 섹션만 따로 useThemeColors()를 구독한다 — MainCalendarScreen이 아니라 여기서만
+// 테마 토글 때 리렌더되도록 격리했다(파일 상단 STATIC_KIND_META 주석 참고).
+const UpcomingSection = memo(function UpcomingSection({ upcoming, onItemPress }: UpcomingSectionProps) {
+  const colors = useThemeColors();
+  const kindMeta = useMemo(() => getAlarmTypeMeta(colors), [colors]);
+
+  return (
+    <View className="flex-1 px-5 pt-1">
+      <Text className="text-[15px] font-bold text-foreground mb-2.5">다가오는 일정 <Text className="text-xs font-medium text-mutedForeground">(7일 이내)</Text></Text>
+      {upcoming.length === 0 ? (
+        <Text className="text-[13px] text-mutedForeground py-2">다가오는 일정이 없어요</Text>
+      ) : (
+        <ScrollView showsVerticalScrollIndicator={false}>
+          {upcoming.map((u) => {
+            const meta = kindMeta[u.kind];
+            return (
+              <TouchableOpacity
+                key={u.id}
+                className="flex-row items-center gap-3 bg-card rounded-2xl p-3 mb-2.5"
+                style={{ shadowColor: colors.foreground, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2 }}
+                activeOpacity={0.7}
+                onPress={() => onItemPress(u)}
+              >
+                <View className="w-[38px] h-[38px] rounded-xl items-center justify-center" style={{ backgroundColor: meta.bg }}>
+                  <Feather name={meta.icon} size={17} color={meta.color} />
+                </View>
+                <View className="flex-1 min-w-0 gap-0.5">
+                  <Text className="text-sm font-semibold text-foreground" numberOfLines={1}>{u.title}</Text>
+                  <Text className="text-xs text-mutedForeground">{u.meta}</Text>
+                </View>
+                <View className="rounded-[10px] px-2 py-1" style={{ backgroundColor: meta.bg }}>
+                  <Text className="text-[11px] font-bold" style={{ color: meta.color }}>{u.dday}</Text>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      )}
+    </View>
+  );
+});
+
 export default function MainCalendarScreen() {
+  // 개인/막차/그룹 아이콘·색상은 alarmTypeMeta.ts가 유일한 소스 — 카드 배지와 항상 같은 값을 쓴다.
+  // (테마 불변값이라 STATIC_KIND_META 모듈 상수를 그대로 쓴다 — 파일 상단 주석 참고)
+  const KIND_META = STATIC_KIND_META;
   const today = new Date();
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const router = useRouter();
@@ -491,8 +567,6 @@ export default function MainCalendarScreen() {
           title: item.dest_name,
           meta: formatUpcomingMeta(kind, dateKey, item.target_time, item.alarm_type === 'LAST_TRANSIT', !!item.repeat_days),
           dday: dateKey === todayStr ? 'D-DAY' : `D-${diffDays(dateKey)}`,
-          color: KIND_META[kind].color,
-          bg: KIND_META[kind].bg,
           dateKey,
         }));
     }
@@ -521,7 +595,7 @@ export default function MainCalendarScreen() {
       const map: EventMap = {};
       holidays.forEach((h) => {
         const dateStr = locdateToString(h.locdate);
-        map[dateStr] = [{ label: h.dateName, color: colors.destructive }];
+        map[dateStr] = [{ label: h.dateName, color: lightColors.destructive }];
       });
       setEvents((prev) => ({ ...prev, ...map }));
     });
@@ -656,61 +730,61 @@ export default function MainCalendarScreen() {
   }, [containerHeight, events, alarmCounts, todayStr]);
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <View style={styles.monthNav}>
-          <TouchableOpacity style={styles.monthNavBtn} onPress={goPrevMonth} hitSlop={8}>
-            <Ionicons name="chevron-back" size={18} color={colors.foreground} />
+    <SafeAreaView className="flex-1 bg-card">
+      <View className="flex-row items-center justify-between px-5 py-2.5">
+        <View className="flex-row items-center gap-0.5 bg-input px-1.5 py-1.5 rounded-full">
+          <TouchableOpacity className="p-1.5" onPress={goPrevMonth} hitSlop={8}>
+            <Ionicons name="chevron-back" size={18} className="text-foreground" />
           </TouchableOpacity>
           <TouchableOpacity onPress={() => router.push('/year-calendar')}>
-            <Text style={styles.monthNavText}>{selectedYear}년 {selectedMonth}월</Text>
+            <Text className="text-base font-bold text-foreground px-1">{selectedYear}년 {selectedMonth}월</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.monthNavBtn} onPress={goNextMonth} hitSlop={8}>
-            <Ionicons name="chevron-forward" size={18} color={colors.foreground} />
+          <TouchableOpacity className="p-1.5" onPress={goNextMonth} hitSlop={8}>
+            <Ionicons name="chevron-forward" size={18} className="text-foreground" />
           </TouchableOpacity>
         </View>
-        <View style={styles.headerRight}>
+        <View className="flex-row items-center gap-2">
           <LocationPermissionWarningIcon />
-          <TouchableOpacity style={styles.devToolBtn} onPress={() => router.push('/alarm-test' as any)}>
-            <Feather name="tool" size={14} color={colors.mutedForeground} />
+          <TouchableOpacity className="w-8 h-8 rounded-full bg-input items-center justify-center" onPress={() => router.push('/alarm-test' as any)}>
+            <Feather name="tool" size={14} className="text-mutedForeground" />
           </TouchableOpacity>
-          <View style={styles.headerIconPill}>
-            <TouchableOpacity style={styles.headerIconBtn} onPress={() => router.push('/home-address')}>
-              <Feather name="home" size={18} color={colors.foreground} />
+          <View className="flex-row items-center bg-input rounded-full overflow-hidden">
+            <TouchableOpacity className="px-2.5 py-2" onPress={() => router.push('/home-address')}>
+              <Feather name="home" size={18} className="text-foreground" />
             </TouchableOpacity>
-            <View style={styles.headerIconDivider} />
-            <TouchableOpacity style={styles.headerIconBtn} onPress={() => router.push('/profile-settings')}>
-              <Feather name="user" size={18} color={colors.foreground} />
+            <View className="h-5 bg-muted" style={{ width: StyleSheet.hairlineWidth }} />
+            <TouchableOpacity className="px-2.5 py-2" onPress={() => router.push('/profile-settings')}>
+              <Feather name="user" size={18} className="text-foreground" />
             </TouchableOpacity>
           </View>
         </View>
       </View>
 
-      <View style={styles.statRow}>
-        <View style={styles.statCard}>
-          <View style={styles.statLabelRow}>
-            <View style={[styles.statDot, { backgroundColor: KIND_META.personal.color }]} />
-            <Text style={styles.statLabel}>개인</Text>
+      <View className="flex-row gap-2.5 px-5 pt-3 pb-3">
+        <View className="flex-1 rounded-2xl px-3 py-2.5 justify-between bg-input">
+          <View className="flex-row items-center gap-1.5">
+            <View className="w-[7px] h-[7px] rounded" style={{ backgroundColor: KIND_META.personal.color }} />
+            <Text className="text-xs font-semibold">개인</Text>
           </View>
-          <Text style={styles.statCount}>{monthStats.personal}<Text style={styles.statUnit}> 건</Text></Text>
+          <Text className="text-[19px] font-extrabold mt-1">{monthStats.personal}<Text className="text-xs font-medium"> 건</Text></Text>
         </View>
-        <View style={styles.statCard}>
-          <View style={styles.statLabelRow}>
-            <View style={[styles.statDot, { backgroundColor: KIND_META.group.color }]} />
-            <Text style={styles.statLabel}>그룹</Text>
+        <View className="flex-1 rounded-2xl px-3 py-2.5 justify-between bg-input">
+          <View className="flex-row items-center gap-1.5">
+            <View className="w-[7px] h-[7px] rounded" style={{ backgroundColor: KIND_META.group.color }} />
+            <Text className="text-xs font-semibold">그룹</Text>
           </View>
-          <Text style={styles.statCount}>{monthStats.group}<Text style={styles.statUnit}> 건</Text></Text>
+          <Text className="text-[19px] font-extrabold mt-1">{monthStats.group}<Text className="text-xs font-medium"> 건</Text></Text>
         </View>
-        <View style={styles.statCard}>
-          <View style={styles.statLabelRow}>
-            <View style={[styles.statDot, { backgroundColor: KIND_META.lastTransit.color }]} />
-            <Text style={styles.statLabel}>막차</Text>
+        <View className="flex-1 rounded-2xl px-3 py-2.5 justify-between bg-input">
+          <View className="flex-row items-center gap-1.5">
+            <View className="w-[7px] h-[7px] rounded" style={{ backgroundColor: KIND_META.lastTransit.color }} />
+            <Text className="text-xs font-semibold">막차</Text>
           </View>
-          <Text style={styles.statCount}>{monthStats.lastTransit}<Text style={styles.statUnit}> 건</Text></Text>
+          <Text className="text-[19px] font-extrabold mt-1">{monthStats.lastTransit}<Text className="text-xs font-medium"> 건</Text></Text>
         </View>
       </View>
 
-      <View style={styles.calendarArea} onLayout={onLayout}>
+      <View className="h-[380px]" onLayout={onLayout}>
         {containerHeight > 0 && (
           <FlatList
             ref={flatListRef}
@@ -729,75 +803,54 @@ export default function MainCalendarScreen() {
             renderItem={renderItem}
             initialNumToRender={3}
             maxToRenderPerBatch={3}
-            windowSize={5}
+            windowSize={3}
             removeClippedSubviews
           />
         )}
       </View>
 
-      <View style={styles.upcomingSection}>
-        <Text style={styles.upcomingTitle}>다가오는 일정 <Text style={styles.upcomingTitleSub}>(7일 이내)</Text></Text>
-        {upcoming.length === 0 ? (
-          <Text style={styles.upcomingEmpty}>다가오는 일정이 없어요</Text>
-        ) : (
-          <ScrollView showsVerticalScrollIndicator={false}>
-            {upcoming.map((u) => (
-              <TouchableOpacity
-                key={u.id}
-                style={styles.upcomingCard}
-                activeOpacity={0.7}
-                onPress={() => {
-                  // 전체 관리 리스트로 바로 점프하는 대신 날짜별 오버레이를 거쳐 수정 화면으로
-                  // 이동한다 — 그 날의 다른 알람도 같이 보여주고, 카드 탭과 동일한 수정 시트
-                  // 경로를 재사용해서 전체 관리 리스트가 잠깐 보였다 사라지는 깜빡임도 없앤다.
-                  // 오버레이는 u.dateKey를 initialDate로 바로 받아 정확한 날짜를 보여준다
-                  // (DailyAlarmScreen.tsx의 initialDate 주석 참고). 라우트 전환이 없는 오버레이
-                  // 방식이라 selectedDate 갱신을 지연할 이유가 없다 — 실기기 확인 후 제거(2026-09-05).
-                  setDailyAlarmDate(u.dateKey);
-                  setDailyAlarmAutoEdit({ kind: u.kind, id: u.targetId });
-                  setShowDailyAlarm(true);
-                  setSelectedDate(u.dateKey);
-                }}
-              >
-                <View style={[styles.upcomingIconChip, { backgroundColor: u.bg }]}>
-                  <Feather name={KIND_META[u.kind].icon} size={17} color={u.color} />
-                </View>
-                <View style={styles.upcomingInfo}>
-                  <Text style={styles.upcomingCardTitle} numberOfLines={1}>{u.title}</Text>
-                  <Text style={styles.upcomingMeta}>{u.meta}</Text>
-                </View>
-                <View style={[styles.ddayBadge, { backgroundColor: u.bg }]}>
-                  <Text style={[styles.ddayText, { color: u.color }]}>{u.dday}</Text>
-                </View>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        )}
-      </View>
+      <UpcomingSection
+        upcoming={upcoming}
+        onItemPress={(u) => {
+          // 전체 관리 리스트로 바로 점프하는 대신 날짜별 오버레이를 거쳐 수정 화면으로
+          // 이동한다 — 그 날의 다른 알람도 같이 보여주고, 카드 탭과 동일한 수정 시트
+          // 경로를 재사용해서 전체 관리 리스트가 잠깐 보였다 사라지는 깜빡임도 없앤다.
+          // 오버레이는 u.dateKey를 initialDate로 바로 받아 정확한 날짜를 보여준다
+          // (DailyAlarmScreen.tsx의 initialDate 주석 참고). 라우트 전환이 없는 오버레이
+          // 방식이라 selectedDate 갱신을 지연할 이유가 없다 — 실기기 확인 후 제거(2026-09-05).
+          setDailyAlarmDate(u.dateKey);
+          setDailyAlarmAutoEdit({ kind: u.kind, id: u.targetId });
+          setShowDailyAlarm(true);
+          setSelectedDate(u.dateKey);
+        }}
+      />
 
-      <View style={styles.bottomBar}>
-        <TouchableOpacity style={styles.todayBtn} onPress={goToToday} activeOpacity={0.7}>
-          <Text style={styles.todayBtnNum}>{today.getDate()}</Text>
-          <Text style={styles.todayBtnLabel}>오늘</Text>
+      <View
+        className="flex-row items-center justify-between px-6 pt-3 border-t border-border bg-card ios:pb-7 android:pb-3"
+        style={{ borderTopWidth: StyleSheet.hairlineWidth }}
+      >
+        <TouchableOpacity className="items-center justify-center min-w-[44px]" onPress={goToToday} activeOpacity={0.7}>
+          <Text className="text-xl font-light text-destructive leading-6">{today.getDate()}</Text>
+          <Text className="text-[11px] text-destructive font-medium">오늘</Text>
         </TouchableOpacity>
-        <View style={styles.rightBtns}>
+        <View className="flex-1 flex-row justify-around items-center">
           {/* 개인/막차/그룹 — 아이콘·색상은 KIND_META(alarmTypeMeta.ts) 하나만 참조 */}
-          <TouchableOpacity style={styles.rightBtn} onPress={() => setShowPersonalSheet(true)} activeOpacity={0.7}>
+          <TouchableOpacity className="items-center gap-1" onPress={() => setShowPersonalSheet(true)} activeOpacity={0.7}>
             <Feather name={KIND_META.personal.icon} size={24} color={KIND_META.personal.color} />
-            <Text style={[styles.rightBtnLabel, { color: KIND_META.personal.color }]}>{KIND_META.personal.label}</Text>
+            <Text className="text-[10px] font-semibold" style={{ color: KIND_META.personal.color }}>{KIND_META.personal.label}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.rightBtn} onPress={() => setShowGroupSheet(true)} activeOpacity={0.7}>
+          <TouchableOpacity className="items-center gap-1" onPress={() => setShowGroupSheet(true)} activeOpacity={0.7}>
             <Feather name={KIND_META.group.icon} size={24} color={KIND_META.group.color} />
-            <Text style={[styles.rightBtnLabel, { color: KIND_META.group.color }]}>{KIND_META.group.label}</Text>
+            <Text className="text-[10px] font-semibold" style={{ color: KIND_META.group.color }}>{KIND_META.group.label}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.rightBtn} onPress={() => setShowLastTransitSheet(true)} activeOpacity={0.7}>
+          <TouchableOpacity className="items-center gap-1" onPress={() => setShowLastTransitSheet(true)} activeOpacity={0.7}>
             <Feather name={KIND_META.lastTransit.icon} size={24} color={KIND_META.lastTransit.color} />
-            <Text style={[styles.rightBtnLabel, { color: KIND_META.lastTransit.color }]}>{KIND_META.lastTransit.label}</Text>
+            <Text className="text-[10px] font-semibold" style={{ color: KIND_META.lastTransit.color }}>{KIND_META.lastTransit.label}</Text>
           </TouchableOpacity>
           {/* 설정 */}
-          <TouchableOpacity style={styles.rightBtn} onPress={() => setShowSettings(true)} activeOpacity={0.7}>
-            <Feather name="settings" size={24} color={colors.mutedForeground} />
-            <Text style={styles.rightBtnLabel}>설정</Text>
+          <TouchableOpacity className="items-center gap-1" onPress={() => setShowSettings(true)} activeOpacity={0.7}>
+            <Feather name="settings" size={24} className="text-mutedForeground" />
+            <Text className="text-[10px] font-semibold text-mutedForeground">설정</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -847,80 +900,3 @@ export default function MainCalendarScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.card },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-  },
-  monthNav: { flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: colors.input, paddingHorizontal: 6, paddingVertical: 6, borderRadius: 20 },
-  monthNavBtn: { padding: 6 },
-  monthNavText: { fontSize: 16, fontWeight: '700', color: colors.foreground, paddingHorizontal: 4 },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  devToolBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.input, alignItems: 'center', justifyContent: 'center' },
-  headerIconPill: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.input, borderRadius: 20, overflow: 'hidden' },
-  headerIconBtn: { paddingHorizontal: 10, paddingVertical: 8 },
-  headerIconDivider: { width: StyleSheet.hairlineWidth, height: 20, backgroundColor: colors.muted },
-  calendarArea: { height: 380 },
-  statRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12 },
-  statCard: { flex: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 10, justifyContent: 'space-between', backgroundColor: colors.input },
-  statLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  statDot: { width: 7, height: 7, borderRadius: 4 },
-  statLabel: { fontSize: 12, fontWeight: '600' },
-  statCount: { fontSize: 19, fontWeight: '800', marginTop: 4 },
-  statUnit: { fontSize: 12, fontWeight: '500' },
-  weekdayRow: { flexDirection: 'row', paddingHorizontal: 4, alignItems: 'center' },
-  weekdayText: { textAlign: 'center', fontSize: 12, fontWeight: '500', color: colors.mutedForeground },
-  sundayText: { color: colors.destructive },
-  saturdayText: { color: colors.personal },
-  weekRow: { flexDirection: 'row' },
-  weekBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  dayCell: { paddingTop: 4, alignItems: 'center' },
-  dayNumWrap: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginBottom: 2, position: 'relative' },
-  todayCircle: { backgroundColor: colors.primary },
-  pressedOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 16, backgroundColor: colors.inverseSurface },
-  dayNum: { fontSize: 16, fontWeight: '400', color: colors.foreground },
-  todayText: { color: colors.foreground, fontWeight: '700' },
-  pressedText: { color: colors.inverseText, fontWeight: '700' },
-  otherMonthDay: { color: colors.muted },
-  eventBadge: { flexDirection: 'row', alignItems: 'center', borderRadius: 4, paddingHorizontal: 4, paddingVertical: 1, marginTop: 1, gap: 3 },
-  eventDot: { width: 6, height: 6, borderRadius: 3 },
-  eventLabel: { fontSize: 9, fontWeight: '500', flexShrink: 1 },
-  upcomingSection: { flex: 1, paddingHorizontal: 20, paddingTop: 4 },
-  upcomingTitle: { fontSize: 15, fontWeight: '700', color: colors.foreground, marginBottom: 10 },
-  upcomingTitleSub: { fontSize: 12, fontWeight: '500', color: colors.mutedForeground },
-  upcomingEmpty: { fontSize: 13, color: colors.mutedForeground, paddingVertical: 8 },
-  upcomingCard: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    backgroundColor: colors.card, borderRadius: 16, padding: 12, marginBottom: 10,
-    shadowColor: colors.foreground, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2,
-  },
-  upcomingIconChip: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  upcomingInfo: { flex: 1, minWidth: 0, gap: 2 },
-  upcomingCardTitle: { fontSize: 14, fontWeight: '600', color: colors.foreground },
-  upcomingMeta: { fontSize: 12, color: colors.mutedForeground },
-  ddayBadge: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4 },
-  ddayText: { fontSize: 11, fontWeight: '700' },
-  bottomBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 24,
-    paddingTop: 12,
-    paddingBottom: Platform.OS === 'ios' ? 28 : 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  todayBtn: { alignItems: 'center', justifyContent: 'center', minWidth: 44 },
-  todayBtnNum: { fontSize: 20, fontWeight: '300', color: colors.destructive, lineHeight: 24 },
-  todayBtnLabel: { fontSize: 11, color: colors.destructive, fontWeight: '500' },
-  rightBtns: { flex: 1, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' },
-  rightBtn: { alignItems: 'center', gap: 4 },
-  rightBtnLabel: { fontSize: 10, fontWeight: '600', color: colors.mutedForeground },
-  dotRow: { flexDirection: 'row', gap: 3, marginTop: 3, height: 5 },
-  dot: { width: 5, height: 5, borderRadius: 2.5 },
-});

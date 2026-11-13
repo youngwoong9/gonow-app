@@ -1,4 +1,3 @@
-import { colors } from '@/src/config/theme';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -8,7 +7,6 @@ import {
   LayoutChangeEvent,
   NativeScrollEvent,
   NativeSyntheticEvent,
-  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -57,38 +55,45 @@ const MiniMonth = memo(function MiniMonth({
   const isCurrentMonth = year === todayYear && month === todayMonth;
 
   return (
-    <TouchableOpacity style={[styles.miniMonth, { width: monthWidth }]} onPress={onPress} activeOpacity={0.7}>
-      <Text style={[styles.miniMonthTitle, isCurrentMonth && styles.currentMonthTitle]}>
+    <TouchableOpacity className="flex-1" style={{ width: monthWidth }} onPress={onPress} activeOpacity={0.7}>
+      <Text className={`text-xs font-bold mb-[3px] ${isCurrentMonth ? 'text-destructive' : 'text-foreground'}`}>
         {month}월
       </Text>
-      <View style={styles.miniWeekdayRow}>
+      <View className="flex-row justify-center mb-px">
         {DAYS.map((d, i) => (
-          <Text key={d} style={[
-            { width: daySize, textAlign: 'center', fontSize: 8, color: colors.mutedForeground, fontWeight: '500' },
-            i === 0 && styles.sundayText,
-            i === 6 && styles.saturdayText,
-          ]}>
+          <Text
+            key={d}
+            className={`text-center text-[8px] font-medium ${
+              i === 0 ? 'text-destructive' : i === 6 ? 'text-personal' : 'text-mutedForeground'
+            }`}
+            style={{ width: daySize }}
+          >
             {d}
           </Text>
         ))}
       </View>
       {weeks.map((week, wi) => (
-        <View key={wi} style={{ flexDirection: 'row', justifyContent: 'center' }}>
+        <View key={wi} className="flex-row justify-center">
           {week.map((day, di) => {
             const isToday = isCurrentMonth && day.date === todayDate;
             return (
-              <View key={di} style={{ width: daySize, height: daySize, alignItems: 'center', justifyContent: 'center' }}>
+              <View key={di} className="items-center justify-center" style={{ width: daySize, height: daySize }}>
                 {day.cur && (
-                  <View style={[
-                    { width: daySize, height: daySize, alignItems: 'center', justifyContent: 'center', borderRadius: daySize / 2 },
-                    isToday && styles.todayCircle,
-                  ]}>
-                    <Text style={[
-                      styles.miniDayNum,
-                      isToday && styles.todayText,
-                      di === 0 && !isToday && styles.sundayText,
-                      di === 6 && !isToday && styles.saturdayText,
-                    ]}>
+                  <View
+                    className={`items-center justify-center ${isToday ? 'bg-primary' : ''}`}
+                    style={{ width: daySize, height: daySize, borderRadius: daySize / 2 }}
+                  >
+                    <Text
+                      className={`text-[9px] font-normal ${
+                        isToday
+                          ? 'text-foreground font-bold'
+                          : di === 0
+                            ? 'text-destructive'
+                            : di === 6
+                              ? 'text-personal'
+                              : 'text-foreground'
+                      }`}
+                    >
                       {day.date}
                     </Text>
                   </View>
@@ -120,10 +125,10 @@ const YearPage = memo(function YearPage({
   return (
     <View style={{ width, height: containerHeight }}>
       <View style={{ height: YEAR_TITLE_H, justifyContent: 'flex-end', paddingHorizontal: H_PADDING, paddingBottom: 8 }}>
-        <Text style={styles.yearTitle}>{year}년</Text>
+        <Text className="text-4xl font-extrabold text-destructive">{year}년</Text>
       </View>
       {monthRows.map((row, ri) => (
-        <View key={ri} style={{ flexDirection: 'row', height: ROW_H, paddingHorizontal: H_PADDING, gap: COL_GAP }}>
+        <View key={ri} className="flex-row px-4 gap-3" style={{ height: ROW_H }}>
           {row.map((month) => (
             <MiniMonth
               key={month}
@@ -208,21 +213,21 @@ export default function YearCalendarScreen() {
   }, [containerHeight, handleMonthPress]);
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <View style={{ flex: 1 }} />
-        <View style={styles.headerIconPill}>
-          <TouchableOpacity style={styles.headerIconBtn} onPress={() => router.push('/home-address')}>
-            <Feather name="home" size={20} color={colors.foreground} />
+    <SafeAreaView className="flex-1 bg-card">
+      <View className="flex-row items-center px-5 py-2.5">
+        <View className="flex-1" />
+        <View className="flex-row items-center bg-input rounded-full overflow-hidden">
+          <TouchableOpacity className="px-3 py-2" onPress={() => router.push('/home-address')}>
+            <Feather name="home" size={20} className="text-foreground" />
           </TouchableOpacity>
-          <View style={styles.headerIconDivider} />
-          <TouchableOpacity style={styles.headerIconBtn} onPress={() => router.push('/profile-settings')}>
-            <Feather name="user" size={20} color={colors.foreground} />
+          <View className="h-5 bg-muted" style={{ width: StyleSheet.hairlineWidth }} />
+          <TouchableOpacity className="px-3 py-2" onPress={() => router.push('/profile-settings')}>
+            <Feather name="user" size={20} className="text-foreground" />
           </TouchableOpacity>
         </View>
       </View>
 
-      <View style={styles.calendarArea} onLayout={onLayout}>
+      <View className="flex-1" onLayout={onLayout}>
         {containerHeight > 0 && (
           <FlatList
             ref={flatListRef}
@@ -246,47 +251,12 @@ export default function YearCalendarScreen() {
         )}
       </View>
 
-      <View style={styles.bottomBar}>
-        <TouchableOpacity style={styles.todayBtn} onPress={goToToday} activeOpacity={0.7}>
-          <Text style={styles.todayBtnNum}>{today.getDate()}</Text>
-          <Text style={styles.todayBtnLabel}>오늘</Text>
+      <View className="px-6 pt-3 border-t border-border bg-card ios:pb-7 android:pb-3" style={{ borderTopWidth: StyleSheet.hairlineWidth }}>
+        <TouchableOpacity className="items-center justify-center min-w-[44px] self-start" onPress={goToToday} activeOpacity={0.7}>
+          <Text className="text-xl font-light text-destructive leading-6">{today.getDate()}</Text>
+          <Text className="text-[11px] text-destructive font-medium">오늘</Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.card },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-  },
-  headerIconPill: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.input, borderRadius: 20, overflow: 'hidden' },
-  headerIconBtn: { paddingHorizontal: 12, paddingVertical: 8 },
-  headerIconDivider: { width: StyleSheet.hairlineWidth, height: 20, backgroundColor: colors.muted },
-  calendarArea: { flex: 1 },
-  yearTitle: { fontSize: 36, fontWeight: '800', color: colors.destructive },
-  miniMonth: { flex: 1 },
-  miniMonthTitle: { fontSize: 12, fontWeight: '700', color: colors.foreground, marginBottom: 3 },
-  currentMonthTitle: { color: colors.destructive },
-  miniWeekdayRow: { flexDirection: 'row', justifyContent: 'center', marginBottom: 1 },
-  sundayText: { color: colors.destructive },
-  saturdayText: { color: colors.personal },
-  todayCircle: { backgroundColor: colors.primary },
-  miniDayNum: { fontSize: 9, color: colors.foreground, fontWeight: '400' },
-  todayText: { color: colors.foreground, fontWeight: '700' },
-  bottomBar: {
-    paddingHorizontal: 24,
-    paddingTop: 12,
-    paddingBottom: Platform.OS === 'ios' ? 28 : 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  todayBtn: { alignItems: 'center', justifyContent: 'center', minWidth: 44, alignSelf: 'flex-start' },
-  todayBtnNum: { fontSize: 20, fontWeight: '300', color: colors.destructive, lineHeight: 24 },
-  todayBtnLabel: { fontSize: 11, color: colors.destructive, fontWeight: '500' },
-});

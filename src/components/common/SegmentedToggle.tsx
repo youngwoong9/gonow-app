@@ -1,6 +1,5 @@
-import { colors } from '@/src/config/theme';
 import { ReactNode } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 
 export type SegmentedToggleOption<T extends string> = {
   value: T;
@@ -19,28 +18,28 @@ type Props<T extends string> = {
 // 모드 폐기로 막차 전용이 되어 더 이상 이 토글을 쓰지 않음).
 export function SegmentedToggle<T extends string>({ options, value, onChange }: Props<T>) {
   return (
-    <View style={styles.track}>
+    <View className="flex-row bg-input rounded-2xl p-1 gap-1">
       {options.map((opt) => {
         const selected = opt.value === value;
         return (
           <TouchableOpacity
             key={opt.value}
-            style={[styles.btn, selected && styles.btnSelected]}
+            className={`flex-1 flex-row items-center justify-center gap-1.5 py-2.5 rounded-[11px] ${
+              selected ? 'bg-primary' : ''
+            }`}
             onPress={() => onChange(opt.value)}
           >
             {opt.icon?.(selected)}
-            <Text style={[styles.text, selected && styles.textSelected]}>{opt.label}</Text>
+            <Text
+              className={`text-[13px] ${
+                selected ? 'text-foreground font-bold' : 'text-mutedForeground font-semibold'
+              }`}
+            >
+              {opt.label}
+            </Text>
           </TouchableOpacity>
         );
       })}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  track: { flexDirection: 'row', backgroundColor: colors.input, borderRadius: 16, padding: 4, gap: 4 },
-  btn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 11 },
-  btnSelected: { backgroundColor: colors.primary },
-  text: { fontSize: 13, fontWeight: '600', color: colors.mutedForeground },
-  textSelected: { color: colors.foreground, fontWeight: '700' },
-});

@@ -1,11 +1,10 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Linking,
   Platform,
-  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -37,6 +36,7 @@ const LOCAL_VERIFIED_GRACE_MS = 10 * 60 * 1000;
 type Step = 'email' | 'code' | 'newPassword' | 'done';
 
 export default function PasswordResetScreen() {
+  const colors = useThemeColors();
   const { goBack, goToLogin } = useAppNavigation();
 
   const [step, setStep] = useState<Step>('email');
@@ -178,32 +178,32 @@ export default function PasswordResetScreen() {
   const isPasswordInvalid = newPassword.length > 0 && !PASSWORD_REGEX.test(newPassword);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView className="flex-1 bg-card">
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1 }}
+        className="flex-1"
       >
-        <View style={styles.content}>
+        <View className="flex-1 px-8">
           {/* 뒤로가기 — 완료 화면에선 로그인으로 명확히 이동시키는 버튼만 노출 */}
           {step !== 'done' && (
             <TouchableOpacity
-              style={styles.backButton}
+              className="mt-4 mb-2"
               onPress={step === 'email' ? goBack : step === 'code' ? restartFromEmail : backToCode}
               accessibilityRole="button"
               accessibilityLabel="뒤로"
             >
-              <Text style={styles.backArrow}>‹</Text>
+              <Text className="text-[32px] text-foreground leading-9">‹</Text>
             </TouchableOpacity>
           )}
 
-          <Text style={styles.title}>비밀번호 찾기</Text>
+          <Text className="text-[26px] font-bold text-foreground text-center mt-6 mb-3">비밀번호 찾기</Text>
 
           {step === 'email' && (
             <>
-              <Text style={styles.desc}>가입하신 이메일로 인증코드를 보내드려요.</Text>
-              <Text style={styles.label}>E-mail</Text>
+              <Text className="text-sm text-mutedForeground text-center leading-[22px] mb-8">가입하신 이메일로 인증코드를 보내드려요.</Text>
+              <Text className="text-sm font-medium text-foreground mb-1.5">E-mail</Text>
               <TextInput
-                style={styles.input}
+                className="w-full h-12 border-[1.5px] border-border rounded-lg px-4 text-sm text-foreground bg-card"
                 placeholder="email@email.com"
                 placeholderTextColor={colors.mutedForeground}
                 value={email}
@@ -212,21 +212,21 @@ export default function PasswordResetScreen() {
                 autoCapitalize="none"
                 autoFocus
               />
-              {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+              {errorMsg ? <Text className="text-xs text-destructive mt-2">{errorMsg}</Text> : null}
             </>
           )}
 
           {step === 'code' && alreadyVerified && (
-            <Text style={styles.desc}>
+            <Text className="text-sm text-mutedForeground text-center leading-[22px] mb-8">
               {email}은 이미 인증된 이메일이에요.{'\n'}바로 다음으로 진행할 수 있어요.
             </Text>
           )}
 
           {step === 'code' && !alreadyVerified && (
             <>
-              <Text style={styles.desc}>
+              <Text className="text-sm text-mutedForeground text-center leading-[22px] mb-8">
                 {webmailUrl ? (
-                  <Text style={styles.emailLink} onPress={() => Linking.openURL(webmailUrl)}>
+                  <Text className="text-foreground font-semibold underline" onPress={() => Linking.openURL(webmailUrl)}>
                     {email}
                   </Text>
                 ) : (
@@ -235,7 +235,7 @@ export default function PasswordResetScreen() {
                 로 인증코드를 보냈어요.{'\n'}5분 이내에 입력해주세요.
               </Text>
               <TextInput
-                style={styles.codeInput}
+                className="w-full h-[52px] border-[1.5px] border-border rounded-lg px-4 text-xl tracking-[8px] text-center text-foreground bg-card"
                 placeholder="6자리 코드 입력"
                 placeholderTextColor={colors.mutedForeground}
                 value={code}
@@ -245,18 +245,18 @@ export default function PasswordResetScreen() {
                 autoFocus
               />
               {errorMsg ? (
-                <Text style={[styles.errorText, styles.errorTextCenter]}>{errorMsg}</Text>
+                <Text className="text-xs text-destructive mt-2 text-center">{errorMsg}</Text>
               ) : null}
 
               <TouchableOpacity
-                style={styles.resendButton}
+                className="items-center mt-5 py-2"
                 onPress={handleResend}
                 disabled={cooldown > 0 || resending}
               >
                 {resending ? (
                   <ActivityIndicator size="small" color={colors.mutedForeground} />
                 ) : (
-                  <Text style={[styles.resendText, cooldown > 0 && styles.resendTextDisabled]}>
+                  <Text className={`text-sm font-medium ${cooldown > 0 ? 'text-mutedForeground' : 'text-foreground'}`}>
                     {cooldown > 0 ? `${cooldown}초 후 재전송 가능` : '인증코드 재전송'}
                   </Text>
                 )}
@@ -266,10 +266,12 @@ export default function PasswordResetScreen() {
 
           {step === 'newPassword' && (
             <>
-              <Text style={styles.desc}>새로 사용할 비밀번호를 입력해주세요.</Text>
-              <Text style={styles.label}>새 비밀번호</Text>
+              <Text className="text-sm text-mutedForeground text-center leading-[22px] mb-8">새로 사용할 비밀번호를 입력해주세요.</Text>
+              <Text className="text-sm font-medium text-foreground mb-1.5">새 비밀번호</Text>
               <TextInput
-                style={[styles.input, isPasswordInvalid && styles.inputError]}
+                className={`w-full h-12 border-[1.5px] rounded-lg px-4 text-sm text-foreground bg-card ${
+                  isPasswordInvalid ? 'border-destructive' : 'border-border'
+                }`}
                 placeholder="비밀번호"
                 placeholderTextColor={colors.mutedForeground}
                 value={newPassword}
@@ -277,17 +279,16 @@ export default function PasswordResetScreen() {
                 secureTextEntry
               />
               {isPasswordInvalid && (
-                <Text style={styles.errorText}>공백 없는 영문/숫자/특수문자로 8~64자여야 합니다.</Text>
+                <Text className="text-xs text-destructive mt-2">공백 없는 영문/숫자/특수문자로 8~64자여야 합니다.</Text>
               )}
 
-              <Text style={[styles.label, { marginTop: 16 }]}>새 비밀번호 확인</Text>
+              <Text className="text-sm font-medium text-foreground mb-1.5 mt-4">새 비밀번호 확인</Text>
               <TextInput
-                style={[
-                  styles.input,
+                className={`w-full h-12 border-[1.5px] rounded-lg px-4 text-sm text-foreground bg-card ${
                   newPasswordConfirm.length > 0 && newPassword !== newPasswordConfirm
-                    ? styles.inputError
-                    : null,
-                ]}
+                    ? 'border-destructive'
+                    : 'border-border'
+                }`}
                 placeholder="비밀번호 확인"
                 placeholderTextColor={colors.mutedForeground}
                 value={newPasswordConfirm}
@@ -295,70 +296,76 @@ export default function PasswordResetScreen() {
                 secureTextEntry
               />
               {newPasswordConfirm.length > 0 && newPassword !== newPasswordConfirm && (
-                <Text style={styles.errorText}>비밀번호가 일치하지 않습니다.</Text>
+                <Text className="text-xs text-destructive mt-2">비밀번호가 일치하지 않습니다.</Text>
               )}
-              {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+              {errorMsg ? <Text className="text-xs text-destructive mt-2">{errorMsg}</Text> : null}
             </>
           )}
 
           {step === 'done' && (
-            <Text style={styles.desc}>비밀번호가 재설정됐어요.{'\n'}새 비밀번호로 로그인해주세요.</Text>
+            <Text className="text-sm text-mutedForeground text-center leading-[22px] mb-8">비밀번호가 재설정됐어요.{'\n'}새 비밀번호로 로그인해주세요.</Text>
           )}
         </View>
 
         {/* 하단 버튼 — 단계별로 동작만 바뀜 */}
-        <View style={styles.footer}>
+        <View className="px-8 pb-10">
           {step === 'email' && (
             <TouchableOpacity
-              style={[styles.confirmButton, !EMAIL_REGEX.test(email) && styles.confirmButtonDisabled]}
+              className={`w-full h-[52px] rounded-[10px] items-center justify-center ${
+                !EMAIL_REGEX.test(email) ? 'bg-muted' : 'bg-inverseSurface'
+              }`}
               onPress={handleSendCode}
               disabled={!EMAIL_REGEX.test(email) || sending}
             >
               {sending ? (
                 <ActivityIndicator color={colors.inverseText} />
               ) : (
-                <Text style={styles.confirmButtonText}>인증코드 받기</Text>
+                <Text className="text-base font-semibold text-inverseText">인증코드 받기</Text>
               )}
             </TouchableOpacity>
           )}
 
           {step === 'code' && alreadyVerified && (
-            <TouchableOpacity style={styles.confirmButton} onPress={() => setStep('newPassword')}>
-              <Text style={styles.confirmButtonText}>다음</Text>
+            <TouchableOpacity className="w-full h-[52px] bg-inverseSurface rounded-[10px] items-center justify-center" onPress={() => setStep('newPassword')}>
+              <Text className="text-base font-semibold text-inverseText">다음</Text>
             </TouchableOpacity>
           )}
 
           {step === 'code' && !alreadyVerified && (
             <TouchableOpacity
-              style={[styles.confirmButton, code.length !== 6 && styles.confirmButtonDisabled]}
+              className={`w-full h-[52px] rounded-[10px] items-center justify-center ${
+                code.length !== 6 ? 'bg-muted' : 'bg-inverseSurface'
+              }`}
               onPress={handleConfirmCode}
               disabled={code.length !== 6 || confirming}
             >
               {confirming ? (
                 <ActivityIndicator color={colors.inverseText} />
               ) : (
-                <Text style={styles.confirmButtonText}>확인</Text>
+                <Text className="text-base font-semibold text-inverseText">확인</Text>
               )}
             </TouchableOpacity>
           )}
 
           {step === 'newPassword' && (
             <TouchableOpacity
-              style={[styles.confirmButton, !canReset && styles.confirmButtonDisabled]}
+              className={`w-full h-[52px] rounded-[10px] items-center justify-center ${
+                !canReset ? 'bg-muted' : 'bg-inverseSurface'
+              }`}
               onPress={handleReset}
               disabled={!canReset}
             >
               {resetting ? (
                 <ActivityIndicator color={colors.inverseText} />
               ) : (
-                <Text style={styles.confirmButtonText}>비밀번호 재설정</Text>
+                <Text className="text-base font-semibold text-inverseText">비밀번호 재설정</Text>
               )}
             </TouchableOpacity>
           )}
 
           {step === 'done' && (
-            <TouchableOpacity style={styles.confirmButton} onPress={goToLogin}>
-              <Text style={styles.confirmButtonText}>로그인하러 가기</Text>
+            <TouchableOpacity className="w-full h-[52px] bg-inverseSurface rounded-[10px] items-center justify-center" onPress={goToLogin}>
+              <Text className="text-base font-semibold text-inverseText">로그인하러 가기</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -366,117 +373,3 @@ export default function PasswordResetScreen() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.card,
-  },
-  content: {
-    flex: 1,
-    paddingHorizontal: 32,
-  },
-  backButton: {
-    marginTop: 16,
-    marginBottom: 8,
-  },
-  backArrow: {
-    fontSize: 32,
-    color: colors.foreground,
-    lineHeight: 36,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: colors.foreground,
-    textAlign: 'center',
-    marginTop: 24,
-    marginBottom: 12,
-  },
-  desc: {
-    fontSize: 14,
-    color: colors.mutedForeground,
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 32,
-  },
-  emailLink: {
-    color: colors.foreground,
-    fontWeight: '600',
-    textDecorationLine: 'underline',
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: colors.foreground,
-    marginBottom: 6,
-  },
-  input: {
-    width: '100%',
-    height: 48,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 16,
-    fontSize: 14,
-    color: colors.foreground,
-    backgroundColor: colors.card,
-  },
-  inputError: {
-    borderColor: colors.destructive,
-  },
-  codeInput: {
-    width: '100%',
-    height: 52,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 16,
-    fontSize: 20,
-    letterSpacing: 8,
-    textAlign: 'center',
-    color: colors.foreground,
-    backgroundColor: colors.card,
-  },
-  errorText: {
-    fontSize: 12,
-    color: colors.destructive,
-    marginTop: 8,
-  },
-  errorTextCenter: {
-    textAlign: 'center',
-  },
-  resendButton: {
-    alignItems: 'center',
-    marginTop: 20,
-    paddingVertical: 8,
-  },
-  resendText: {
-    fontSize: 14,
-    color: colors.foreground,
-    fontWeight: '500',
-  },
-  resendTextDisabled: {
-    color: colors.mutedForeground,
-  },
-  footer: {
-    paddingHorizontal: 32,
-    paddingBottom: 40,
-  },
-  confirmButton: {
-    width: '100%',
-    height: 52,
-    backgroundColor: colors.inverseSurface,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  confirmButtonDisabled: {
-    backgroundColor: colors.muted,
-  },
-  confirmButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: colors.inverseText,
-  },
-});

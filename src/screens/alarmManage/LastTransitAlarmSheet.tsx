@@ -1,10 +1,10 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
 import { createJourneysApi, ensureFutureDateTime, LastTransitJourneyPayload, JourneyDetail, maskToRepeatDays, repeatDaysToMask } from '@/src/api/journeys';
 import { alarmService } from '@/src/services/alarmService';
 import { extractApiErrorMessage } from '@/src/utils/notifications';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
-import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
+import { getAlarmTypeMeta } from '@/src/utils/alarmTypeMeta';
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { usePlaces } from '@/src/hooks/usePlaces';
 import { buildCurrentSelection, REGISTERED_HOME_ID, withRegisteredHome } from '@/src/utils/addressSearchHelpers';
@@ -18,7 +18,6 @@ import {
   Alert,
   BackHandler,
   Platform,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View
@@ -77,6 +76,8 @@ const DEFAULT_ALARM: LastTransitAlarm = {
 };
 
 export default function LastTransitAlarmSheet({ onClose, initialMode, editJourneyId, initialAlarm }: Props) {
+  const colors = useThemeColors();
+  const alarmTypeMeta = getAlarmTypeMeta(colors);
   const bottomSheetRef = useRef<BottomSheet>(null);
   const snapPoints = useMemo(() => ['88%'], []);
   const { selectedDate, bumpAlarmVersion, setSelectedDate } = useCalendarStore();
@@ -275,52 +276,64 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
       enablePanDownToClose
       enableDynamicSizing={false}
       animateOnMount={false}
-      handleIndicatorStyle={styles.indicator}
-      backgroundStyle={styles.background}
+      handleIndicatorStyle={{ backgroundColor: colors.border, width: 40 }}
+      backgroundStyle={{ backgroundColor: colors.card, borderRadius: 20 }}
     >
       {/* ── 수정/추가 화면 ── */}
       {view === 'edit' && (
         <>
-          <View style={styles.header}>
-            <TouchableOpacity style={styles.headerBtn} onPress={onClose}>
-              <Feather name="x" size={22} color={colors.foreground} />
+          <View className="flex-row items-center justify-between px-5 py-4">
+            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={onClose}>
+              <Feather name="x" size={22} className="text-foreground" />
             </TouchableOpacity>
-            <Text style={styles.title}>{isEditMode ? '막차 알람 수정' : '막차 알람 추가'}</Text>
-            <TouchableOpacity style={styles.saveBtn} onPress={handleSave} disabled={saving}>
+            <Text className="text-base font-semibold text-foreground">{isEditMode ? '막차 알람 수정' : '막차 알람 추가'}</Text>
+            <TouchableOpacity
+              className="w-9 h-9 rounded-full items-center justify-center"
+              style={{ backgroundColor: alarmTypeMeta.lastTransit.color }}
+              onPress={handleSave}
+              disabled={saving}
+            >
               {saving
                 ? <ActivityIndicator size="small" color={colors.inverseText} />
-                : <Feather name="check" size={20} color={colors.inverseText} />
+                : <Feather name="check" size={20} className="text-inverseText" />
               }
             </TouchableOpacity>
           </View>
 
-          <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-            <View style={styles.lastTransitInfo}>
-              <Text style={styles.lastTransitBig}>막차</Text>
-              <Text style={styles.lastTransitDesc}>설정한 귀가지까지의 막차를 기준으로 알람을 드립니다.</Text>
+          <BottomSheetScrollView
+            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 }}
+            showsVerticalScrollIndicator={false}
+          >
+            <View className="items-center py-6 bg-input rounded-2xl mb-4">
+              <Text className="text-[36px] font-bold text-foreground mb-[10px]">막차</Text>
+              <Text className="text-[13px] text-mutedForeground text-center leading-5 px-6">설정한 귀가지까지의 막차를 기준으로 알람을 드립니다.</Text>
             </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldGroupLabel}>귀가지</Text>
-              <TouchableOpacity style={styles.fieldRow} onPress={openHomePlace} activeOpacity={0.7}>
-                <Feather name="map-pin" size={17} color={ALARM_TYPE_META.lastTransit.color} />
-                <Text style={styles.fieldValue}>{editAlarm.home_name || '귀가지 선택'}</Text>
-                <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
+            <View className="mb-4">
+              <Text className="text-xs font-semibold text-mutedForeground mb-2">귀가지</Text>
+              <TouchableOpacity
+                className="flex-row items-center gap-[10px] bg-input rounded-2xl px-[14px] py-[14px]"
+                onPress={openHomePlace}
+                activeOpacity={0.7}
+              >
+                <Feather name="map-pin" size={17} color={alarmTypeMeta.lastTransit.color} />
+                <Text className="flex-1 text-[15px] font-semibold text-foreground">{editAlarm.home_name || '귀가지 선택'}</Text>
+                <Feather name="chevron-right" size={16} className="text-mutedForeground" />
               </TouchableOpacity>
             </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldGroupLabel}>반복</Text>
-              <View style={styles.dayPillRow}>
+            <View className="mb-4">
+              <Text className="text-xs font-semibold text-mutedForeground mb-2">반복</Text>
+              <View className="flex-row justify-between">
                 {REPEAT_DAYS.map(({ short, full }) => {
                   const selected = editAlarm.repeat.includes(full);
                   return (
                     <TouchableOpacity
                       key={full}
-                      style={[styles.dayPill, selected && styles.dayPillSelected]}
+                      className={`w-9 h-9 rounded-full items-center justify-center ${selected ? 'bg-primary' : 'bg-input'}`}
                       onPress={() => toggleRepeat(full)}
                     >
-                      <Text style={[styles.dayPillText, selected && styles.dayPillTextSelected]}>{short}</Text>
+                      <Text className={`text-[13px] font-bold ${selected ? 'text-foreground' : 'text-mutedForeground'}`}>{short}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -328,9 +341,9 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
             </View>
 
             {isEditMode && (
-              <View style={styles.deleteContainer}>
-                <TouchableOpacity style={styles.deleteButton} onPress={handleDelete}>
-                  <Text style={styles.deleteButtonText}>알람삭제</Text>
+              <View className="items-center mt-2">
+                <TouchableOpacity className="bg-destructive rounded-3xl py-3.5 px-12" onPress={handleDelete}>
+                  <Text className="text-base font-semibold text-inverseText">알람삭제</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -341,13 +354,17 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
       {/* ── 귀가지 선택 화면 ── */}
       {view === 'homePlace' && (
         <>
-          <View style={styles.header}>
-            <TouchableOpacity style={styles.headerBtn} onPress={() => setView('edit')}>
-              <Feather name="chevron-left" size={22} color={colors.foreground} />
+          <View className="flex-row items-center justify-between px-5 py-4">
+            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={() => setView('edit')}>
+              <Feather name="chevron-left" size={22} className="text-foreground" />
             </TouchableOpacity>
-            <Text style={styles.title}>귀가지</Text>
-            <TouchableOpacity style={styles.saveBtn} onPress={handleHomePlaceConfirm}>
-              <Feather name="check" size={20} color={colors.inverseText} />
+            <Text className="text-base font-semibold text-foreground">귀가지</Text>
+            <TouchableOpacity
+              className="w-9 h-9 rounded-full items-center justify-center"
+              style={{ backgroundColor: alarmTypeMeta.lastTransit.color }}
+              onPress={handleHomePlaceConfirm}
+            >
+              <Feather name="check" size={20} className="text-inverseText" />
             </TouchableOpacity>
           </View>
           <AddressSearchView
@@ -363,48 +380,3 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
     </BottomSheet>
   );
 }
-
-const styles = StyleSheet.create({
-  indicator: { backgroundColor: colors.border, width: 40 },
-  background: { backgroundColor: colors.card, borderRadius: 20 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-  },
-  headerBtn: {
-    width: 36, height: 36, borderRadius: 18,
-    backgroundColor: colors.border,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  title: { fontSize: 16, fontWeight: '600', color: colors.foreground },
-  saveBtn: {
-    width: 36, height: 36, borderRadius: 18,
-    backgroundColor: ALARM_TYPE_META.lastTransit.color,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  content: { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
-  lastTransitInfo: { alignItems: 'center', paddingVertical: 24, backgroundColor: colors.input, borderRadius: 16, marginBottom: 16 },
-  lastTransitBig: { fontSize: 36, fontWeight: '700', color: colors.foreground, marginBottom: 10 },
-  lastTransitDesc: { fontSize: 13, color: colors.mutedForeground, textAlign: 'center', lineHeight: 20, paddingHorizontal: 24 },
-  fieldGroup: { marginBottom: 16 },
-  fieldGroupLabel: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground, marginBottom: 8 },
-  fieldRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    backgroundColor: colors.input, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 14,
-  },
-  fieldValue: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.foreground },
-  dayPillRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  dayPill: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.input, alignItems: 'center', justifyContent: 'center' },
-  dayPillSelected: { backgroundColor: colors.primary },
-  dayPillText: { fontSize: 13, fontWeight: '700', color: colors.mutedForeground },
-  dayPillTextSelected: { color: colors.foreground },
-  deleteContainer: { alignItems: 'center', marginTop: 8 },
-  deleteButton: {
-    backgroundColor: colors.destructive, borderRadius: 24,
-    paddingVertical: 14, paddingHorizontal: 48,
-  },
-  deleteButtonText: { fontSize: 16, fontWeight: '600', color: colors.inverseText },
-});

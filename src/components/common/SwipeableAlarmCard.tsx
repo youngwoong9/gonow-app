@@ -1,7 +1,7 @@
-import { colors } from '@/src/config/theme';
+import type { ThemeColors } from '@/src/hooks/useThemeColors';
 import { Feather } from '@expo/vector-icons';
-import React, { useRef } from 'react';
-import { Animated, StyleSheet, TouchableOpacity, View } from 'react-native';
+import React, { memo, useRef } from 'react';
+import { Animated, TouchableOpacity, View } from 'react-native';
 import { PanGestureHandler, PanGestureHandlerGestureEvent, State } from 'react-native-gesture-handler';
 
 const DELETE_WIDTH = 70;
@@ -12,9 +12,14 @@ interface Props {
   onDelete: () => void;
   icon?: string;
   btnColor?: string;
+  colors: ThemeColors;
 }
 
-export default function SwipeableAlarmCard({ children, onDelete, icon = 'trash', btnColor = colors.destructive }: Props) {
+// colors는 호출부(알람 목록 화면)가 이미 구독한 값을 prop으로 내려받는다 — 리스트 항목마다
+// 각자 useThemeColors()를 구독하면 테마 토글 때 항목 수만큼 불필요한 리렌더가 겹친다
+// (MainCalendarScreen의 DayCell과 동일한 문제, 2026-11-13).
+const SwipeableAlarmCard = memo(function SwipeableAlarmCard({ children, onDelete, icon = 'trash', btnColor, colors }: Props) {
+  const resolvedBtnColor = btnColor ?? colors.destructive;
   const translateX = useRef(new Animated.Value(0)).current;
   const isOpen = useRef(false);
   const dragX = useRef(0);
@@ -71,22 +76,32 @@ export default function SwipeableAlarmCard({ children, onDelete, icon = 'trash',
   };
 
   return (
-    <View style={styles.container}>
+    <View className="mb-2 relative">
       {/* 삭제 버튼 - 오른쪽에 고정 */}
       <Animated.View
-        style={[
-          styles.deleteBackground,
-          {
-            opacity: translateX.interpolate({
-              inputRange: [-DELETE_WIDTH, 0],
-              outputRange: [1, 0],
-              extrapolate: 'clamp',
-            }),
-          },
-        ]}
+        className="absolute right-3 top-[50%] mt-[-28px] mr-[-11px] w-14 h-14 justify-center items-center"
+        style={{
+          opacity: translateX.interpolate({
+            inputRange: [-DELETE_WIDTH, 0],
+            outputRange: [1, 0],
+            extrapolate: 'clamp',
+          }),
+        }}
       >
-        <TouchableOpacity style={[styles.deleteBtn, { backgroundColor: btnColor, shadowColor: btnColor }]} onPress={handleDelete} activeOpacity={0.8}>
-          <Feather name={icon as any} size={22} color={colors.inverseText} />
+        <TouchableOpacity
+          className="w-14 h-14 rounded-full justify-center items-center"
+          style={{
+            backgroundColor: resolvedBtnColor,
+            shadowColor: resolvedBtnColor,
+            shadowOffset: { width: 0, height: 2 },
+            shadowOpacity: 0.3,
+            shadowRadius: 4,
+            elevation: 4,
+          }}
+          onPress={handleDelete}
+          activeOpacity={0.8}
+        >
+          <Feather name={icon as any} size={22} className="text-inverseText" />
         </TouchableOpacity>
       </Animated.View>
 
@@ -103,35 +118,6 @@ export default function SwipeableAlarmCard({ children, onDelete, icon = 'trash',
       </PanGestureHandler>
     </View>
   );
-}
-
-const styles = StyleSheet.create({
-  container: {
-    marginBottom: 8,
-    position: 'relative',
-  },
-  deleteBackground: {
-    position: 'absolute',
-    right: 12,
-    top: '50%',
-    marginTop: -28,
-    marginRight: -11,
-    width: 56,
-    height: 56,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  deleteBtn: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: colors.destructive,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: colors.destructive,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 4,
-  },
 });
+
+export default SwipeableAlarmCard;

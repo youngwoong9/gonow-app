@@ -1,9 +1,8 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -22,6 +21,7 @@ import * as Notifications from 'expo-notifications';
 const authApi = createAuthApi();
 
 export default function LeaveTimeSetupScreen() {
+  const colors = useThemeColors();
   const { goBack, goToEmailVerify, goToPermissionSetup } = useAppNavigation();
   const email = useSignUpStore((s) => s.email);
   const password = useSignUpStore((s) => s.password);
@@ -82,64 +82,70 @@ export default function LeaveTimeSetupScreen() {
     }
   };
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView className="flex-1 bg-card">
       {/* 뒤로가기 */}
       <TouchableOpacity
-        style={styles.backButton}
+        className="absolute top-[52px] left-5 z-10 p-1"
         onPress={goBack}
         accessibilityRole="button"
         accessibilityLabel="뒤로"
       >
-        <Text style={styles.backArrow}>‹</Text>
+        <Text className="text-[32px] text-foreground leading-9">‹</Text>
       </TouchableOpacity>
 
       {/* 타이틀 */}
-      <View style={styles.header}>
-        <Text style={styles.title}>여유시간 설정</Text>
+      <View className="items-center py-5 border-b border-input">
+        <Text className="text-[17px] font-semibold text-foreground">여유시간 설정</Text>
       </View>
 
       {/* 안내 텍스트 */}
-      <View style={styles.descContainer}>
-        <Text style={styles.descTitle}>여유시간을 설정해주세요.</Text>
-        <Text style={styles.descSub}>
+      <View className="mt-12 px-8 items-center">
+        <Text className="text-lg font-bold text-foreground mb-3 text-center">여유시간을 설정해주세요.</Text>
+        <Text className="text-sm text-mutedForeground text-center leading-[22px]">
           이 시간은 사용자가 실제로 나갈 준비를 하는{'\n'}
           준비시간 및 여유시간에 해당됩니다.
         </Text>
       </View>
 
       {/* 시간 선택 영역 */}
-      <View style={styles.timePickerContainer}>
+      <View className="flex-row items-center justify-center mt-14 gap-7">
         <TouchableOpacity
-          style={[styles.controlButton, minutes <= 5 && styles.controlButtonDisabled]}
+          className={`w-[52px] h-[52px] rounded-full border-[1.5px] items-center justify-center ${
+            minutes <= 5 ? 'border-border' : 'border-foreground'
+          }`}
           onPress={handleMinus}
           disabled={minutes <= 5}
         >
-          <Text style={[styles.controlButtonText, minutes <= 5 && styles.controlButtonTextDisabled]}>－</Text>
+          <Text className={`text-2xl leading-7 ${minutes <= 5 ? 'text-border' : 'text-foreground'}`}>－</Text>
         </TouchableOpacity>
 
-        <View style={styles.timeDisplay}>
-          <Text style={styles.timeNumber}>{minutes}</Text>
-          <Text style={styles.timeUnit}>분</Text>
+        <View className="flex-row items-end gap-1 min-w-[120px] justify-center">
+          <Text className="text-[64px] font-bold text-foreground leading-[72px]">{minutes}</Text>
+          <Text className="text-[22px] font-medium text-mutedForeground mb-2.5">분</Text>
         </View>
 
         <TouchableOpacity
-          style={[styles.controlButton, minutes >= 60 && styles.controlButtonDisabled]}
+          className={`w-[52px] h-[52px] rounded-full border-[1.5px] items-center justify-center ${
+            minutes >= 60 ? 'border-border' : 'border-foreground'
+          }`}
           onPress={handlePlus}
           disabled={minutes >= 60}
         >
-          <Text style={[styles.controlButtonText, minutes >= 60 && styles.controlButtonTextDisabled]}>＋</Text>
+          <Text className={`text-2xl leading-7 ${minutes >= 60 ? 'text-border' : 'text-foreground'}`}>＋</Text>
         </TouchableOpacity>
       </View>
 
       {/* 빠른 선택 칩 */}
-      <View style={styles.chipContainer}>
+      <View className="flex-row justify-center gap-2 mt-9 px-6 flex-wrap">
         {[5, 10, 15, 20, 30].map((min) => (
           <TouchableOpacity
             key={min}
-            style={[styles.chip, minutes === min && styles.chipSelected]}
+            className={`px-4 py-2 rounded-[20px] border-[1.5px] ${
+              minutes === min ? 'border-primary bg-primary' : 'border-border bg-card'
+            }`}
             onPress={() => setMinutes(min)}
           >
-            <Text style={[styles.chipText, minutes === min && styles.chipTextSelected]}>
+            <Text className={`text-sm font-medium ${minutes === min ? 'text-foreground font-bold' : 'text-mutedForeground'}`}>
               {min}분
             </Text>
           </TouchableOpacity>
@@ -147,164 +153,20 @@ export default function LeaveTimeSetupScreen() {
       </View>
 
       {/* 완료 버튼 */}
-      <View style={styles.footer}>
+      <View className="absolute bottom-10 left-0 right-0 items-center">
         <TouchableOpacity
-          style={[styles.completeButton, loading && styles.completeButtonDisabled]}
+          className={`rounded-3xl py-3.5 px-12 min-w-[140px] items-center ${
+            loading ? 'bg-mutedForeground' : 'bg-primary'
+          }`}
           onPress={handleComplete}
           disabled={loading}
         >
           {loading
             ? <ActivityIndicator color={colors.inverseText} />
-            : <Text style={styles.completeButtonText}>완료</Text>
+            : <Text className="text-base font-bold text-foreground">완료</Text>
           }
         </TouchableOpacity>
       </View>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.card,
-  },
-  backButton: {
-    position: 'absolute',
-    top: 52,
-    left: 20,
-    zIndex: 10,
-    padding: 4,
-  },
-  backArrow: {
-    fontSize: 32,
-    color: colors.foreground,
-    lineHeight: 36,
-  },
-  header: {
-    alignItems: 'center',
-    paddingVertical: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.input,
-  },
-  title: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: colors.foreground,
-  },
-  descContainer: {
-    marginTop: 48,
-    paddingHorizontal: 32,
-    alignItems: 'center',
-  },
-  descTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.foreground,
-    marginBottom: 12,
-    textAlign: 'center',
-  },
-  descSub: {
-    fontSize: 14,
-    color: colors.mutedForeground,
-    textAlign: 'center',
-    lineHeight: 22,
-  },
-  timePickerContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 56,
-    gap: 28,
-  },
-  controlButton: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    borderWidth: 1.5,
-    borderColor: colors.foreground,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  controlButtonDisabled: {
-    borderColor: colors.border,
-  },
-  controlButtonText: {
-    fontSize: 24,
-    color: colors.foreground,
-    lineHeight: 28,
-  },
-  controlButtonTextDisabled: {
-    color: colors.border,
-  },
-  timeDisplay: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 4,
-    minWidth: 120,
-    justifyContent: 'center',
-  },
-  timeNumber: {
-    fontSize: 64,
-    fontWeight: '700',
-    color: colors.foreground,
-    lineHeight: 72,
-  },
-  timeUnit: {
-    fontSize: 22,
-    fontWeight: '500',
-    color: colors.mutedForeground,
-    marginBottom: 10,
-  },
-  chipContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 36,
-    paddingHorizontal: 24,
-    flexWrap: 'wrap',
-  },
-  chip: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  chipSelected: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primary,
-  },
-  chipText: {
-    fontSize: 14,
-    color: colors.mutedForeground,
-    fontWeight: '500',
-  },
-  chipTextSelected: {
-    color: colors.foreground,
-    fontWeight: '700',
-  },
-  footer: {
-    position: 'absolute',
-    bottom: 40,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-  },
-  completeButton: {
-    backgroundColor: colors.primary,
-    borderRadius: 24,
-    paddingVertical: 14,
-    paddingHorizontal: 48,
-    minWidth: 140,
-    alignItems: 'center',
-  },
-  completeButtonDisabled: {
-    backgroundColor: colors.mutedForeground,
-  },
-  completeButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.foreground,
-  },
-});

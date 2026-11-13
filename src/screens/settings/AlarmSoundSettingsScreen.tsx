@@ -1,6 +1,5 @@
-import { colors } from '@/src/config/theme';
 import React, { useEffect, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
@@ -46,19 +45,19 @@ function ToggleAlarmCard({
   onSelect: (mode: ToggleMode) => void;
 }) {
   return (
-    <View style={styles.card}>
-      <Text style={styles.cardTitle}>{title}</Text>
-      <Text style={styles.cardDesc}>{desc}</Text>
+    <View className="bg-input rounded-2xl p-4">
+      <Text className="flex-1 text-[15px] font-bold text-foreground">{title}</Text>
+      <Text className="text-[13px] text-mutedForeground leading-[19px] mt-1.5">{desc}</Text>
       {Platform.OS === 'android' && Number(Platform.Version) >= 26 && (
-        <View style={styles.toggleRow}>
+        <View className="flex-row mt-2.5 gap-1 bg-input rounded-[14px] p-1">
           {(Object.keys(MODE_LABELS) as ToggleMode[]).map((m) => (
             <TouchableOpacity
               key={m}
               disabled={!loaded}
-              style={[styles.toggleButton, mode === m && styles.toggleButtonActive]}
+              className={`flex-1 items-center rounded-[11px] py-2 ${mode === m ? 'bg-primary' : ''}`}
               onPress={() => onSelect(m)}
             >
-              <Text style={[styles.toggleButtonText, mode === m && styles.toggleButtonTextActive]}>
+              <Text className={`text-[13px] ${mode === m ? 'text-foreground font-bold' : 'text-mutedForeground font-semibold'}`}>
                 {MODE_LABELS[m]}
               </Text>
             </TouchableOpacity>
@@ -66,7 +65,7 @@ function ToggleAlarmCard({
         </View>
       )}
       {Platform.OS === 'android' && Number(Platform.Version) < 26 && (
-        <Text style={styles.unsupportedText}>안드로이드 8.0 미만 지원 X</Text>
+        <Text className="mt-2.5 text-xs text-mutedForeground">안드로이드 8.0 미만 지원 X</Text>
       )}
     </View>
   );
@@ -226,74 +225,28 @@ export default function AlarmSoundSettingsScreen() {
   const router = useRouter();
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
+    <SafeAreaView className="flex-1 bg-card">
+      <View className="flex-row items-center justify-between px-5 pt-3 pb-2">
         <TouchableOpacity onPress={() => router.back()} hitSlop={12}>
-          <Feather name="chevron-left" size={26} color={colors.foreground} />
+          <Feather name="chevron-left" size={26} className="text-foreground" />
         </TouchableOpacity>
-        <Text style={styles.title}>알람 소리 설정</Text>
+        <Text className="text-[17px] font-bold text-foreground">알람 소리 설정</Text>
         <View style={{ width: 26 }} />
       </View>
 
-      <Text style={styles.subtitle}>
+      <Text className="text-[13px] text-mutedForeground leading-[19px] px-6 pb-3">
         1차/2차 알림마다 기본 소리가 이미 설정돼 있어요. 원하시면 각 항목의 소리/진동을 직접 바꿀 수 있어요.
       </Text>
 
-      <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
-        <Text style={styles.sectionTitle}>출발</Text>
+      <ScrollView contentContainerClassName="px-5 pb-6 gap-3" showsVerticalScrollIndicator={false}>
+        <Text className="text-[13px] font-bold text-mutedForeground mt-2 mb-0.5">출발</Text>
         <DepartureStageCard stage={1} />
         <DepartureStageCard stage={4} />
 
-        <Text style={styles.sectionTitle}>도착</Text>
+        <Text className="text-[13px] font-bold text-mutedForeground mt-2 mb-0.5">도착</Text>
         <ArrivalCheckCard />
         <ArrivalGroupCards />
       </ScrollView>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.card },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 8,
-  },
-  title: { fontSize: 17, fontWeight: '700', color: colors.foreground },
-  subtitle: {
-    fontSize: 13,
-    color: colors.mutedForeground,
-    lineHeight: 19,
-    paddingHorizontal: 24,
-    paddingBottom: 12,
-  },
-  list: { paddingHorizontal: 20, paddingBottom: 24, gap: 12 },
-  sectionTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.mutedForeground,
-    marginTop: 8,
-    marginBottom: 2,
-  },
-  card: {
-    backgroundColor: colors.input,
-    borderRadius: 16,
-    padding: 16,
-  },
-  cardTitle: { flex: 1, fontSize: 15, fontWeight: '700', color: colors.foreground },
-  cardDesc: { fontSize: 13, color: colors.mutedForeground, lineHeight: 19, marginTop: 6 },
-  unsupportedText: { marginTop: 10, fontSize: 12, color: colors.mutedForeground },
-  toggleRow: { flexDirection: 'row', marginTop: 10, gap: 4, backgroundColor: colors.input, borderRadius: 14, padding: 4 },
-  toggleButton: {
-    flex: 1,
-    alignItems: 'center',
-    borderRadius: 11,
-    paddingVertical: 8,
-  },
-  toggleButtonActive: { backgroundColor: colors.primary },
-  toggleButtonText: { color: colors.mutedForeground, fontSize: 13, fontWeight: '600' },
-  toggleButtonTextActive: { color: colors.foreground, fontWeight: '700' },
-});

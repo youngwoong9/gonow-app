@@ -1,4 +1,4 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -6,7 +6,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -29,6 +28,7 @@ import * as Notifications from 'expo-notifications';
 const authApi = createAuthApi();
 
 export default function LoginScreen() {
+  const colors = useThemeColors();
   const { goToMainTabs, goToSignUp, goToPasswordReset } = useAppNavigation();
   // 로그아웃/세션만료 시 dismissAll()로 스택을 비우고 나면 이 화면이 최상위(root)가 되어,
   // 캘린더 화면과 동일하게 뒤로가기를 눌러도 조용히 백그라운드로만 내려가는 게 기본 동작이다
@@ -116,33 +116,33 @@ export default function LoginScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView className="flex-1 bg-card">
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1 }}
+        className="flex-1"
       >
         {/* 다른 인증 화면(SignUpScreen 등)과 동일하게 ScrollView로 감싼다 — 키보드가 올라와
             KeyboardAvoidingView가 높이를 줄이면, 가운데 정렬된 콘텐츠를 억지로 좁은 영역에
             우겨넣는 대신 포커스된 입력창으로 자동 스크롤되게 한다(2026-08-25, 비밀번호
             입력창이 키보드에 가려지던 문제 수정). */}
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerClassName="flex-grow justify-center px-8"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {/* 로고 */}
-          <View style={styles.logoContainer}>
-            <Text style={styles.logoText}>
-              <Text style={styles.logoGo}>go</Text>
-              <Text style={styles.logoNow}>now</Text>
+          <View className="items-center bg-input rounded-[20px] py-6 px-8 mb-12 self-center min-w-[200px]">
+            <Text className="text-[52px] font-extrabold tracking-[-1.5px]">
+              <Text className="text-foreground">go</Text>
+              <Text className="text-personal">now</Text>
             </Text>
           </View>
 
           {/* 인풋 영역 */}
-          <View style={styles.formContainer}>
-            <Text style={styles.label}>E-mail</Text>
+          <View className="w-full">
+            <Text className="text-sm font-medium text-foreground mb-1.5">E-mail</Text>
             <TextInput
-              style={styles.input}
+              className="w-full h-12 border-[1.5px] border-border rounded-lg px-4 text-sm text-foreground bg-card"
               placeholder="email@email.com"
               placeholderTextColor={colors.mutedForeground}
               value={email}
@@ -151,9 +151,9 @@ export default function LoginScreen() {
               autoCapitalize="none"
             />
 
-            <Text style={[styles.label, { marginTop: 16 }]}>비밀번호</Text>
+            <Text className="text-sm font-medium text-foreground mb-1.5 mt-4">비밀번호</Text>
             <TextInput
-              style={styles.input}
+              className="w-full h-12 border-[1.5px] border-border rounded-lg px-4 text-sm text-foreground bg-card"
               placeholder="비밀번호"
               placeholderTextColor={colors.mutedForeground}
               value={password}
@@ -163,27 +163,29 @@ export default function LoginScreen() {
 
             {/* 로그인 버튼 */}
             <TouchableOpacity
-              style={[styles.loginButton, loading && { backgroundColor: colors.mutedForeground }]}
+              className={`w-full h-[52px] rounded-[28px] items-center justify-center mt-7 ${
+                loading ? 'bg-mutedForeground' : 'bg-primary'
+              }`}
               onPress={handleLogin}
               disabled={loading}
             >
               {loading
                 ? <ActivityIndicator color={colors.inverseText} />
-                : <Text style={styles.loginButtonText}>로그인</Text>
+                : <Text className="text-base font-bold text-foreground">로그인</Text>
               }
             </TouchableOpacity>
 
             {/* 비밀번호 찾기 */}
-            <TouchableOpacity style={styles.forgotPasswordButton} onPress={goToPasswordReset}>
-              <Text style={styles.forgotPasswordText}>비밀번호를 잊으셨나요?</Text>
+            <TouchableOpacity className="items-center mt-4 py-2" onPress={goToPasswordReset}>
+              <Text className="text-[13px] text-mutedForeground">비밀번호를 잊으셨나요?</Text>
             </TouchableOpacity>
           </View>
 
           {/* 하단 회원가입 링크 */}
-          <View style={styles.footer}>
-            <Text style={styles.footerText}>계정이 없으신가요? </Text>
+          <View className="flex-row justify-center items-center mt-10">
+            <Text className="text-sm text-mutedForeground">계정이 없으신가요? </Text>
             <TouchableOpacity onPress={goToSignUp}>
-              <Text style={styles.signUpText}>가입하기</Text>
+              <Text className="text-sm font-semibold text-personal">가입하기</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -191,94 +193,3 @@ export default function LoginScreen() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.card,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 32,
-  },
-  logoContainer: {
-    alignItems: 'center',
-    backgroundColor: colors.input,
-    borderRadius: 20,
-    paddingVertical: 24,
-    paddingHorizontal: 32,
-    marginBottom: 48,
-    alignSelf: 'center',
-    minWidth: 200,
-  },
-  logoText: {
-    fontSize: 52,
-    fontWeight: '800',
-    letterSpacing: -1.5,
-  },
-  logoGo: {
-    color: colors.foreground,
-  },
-  logoNow: {
-    color: colors.personal,
-  },
-  formContainer: {
-    width: '100%',
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: colors.foreground,
-    marginBottom: 6,
-  },
-  input: {
-    width: '100%',
-    height: 48,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 16,
-    fontSize: 14,
-    color: colors.foreground,
-    backgroundColor: colors.card,
-  },
-  loginButton: {
-    width: '100%',
-    height: 52,
-    backgroundColor: colors.primary,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 28,
-  },
-  loginButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.foreground,
-  },
-  forgotPasswordButton: {
-    alignItems: 'center',
-    marginTop: 16,
-    paddingVertical: 8,
-  },
-  forgotPasswordText: {
-    fontSize: 13,
-    color: colors.mutedForeground,
-  },
-  footer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 40,
-  },
-  footerText: {
-    fontSize: 14,
-    color: colors.mutedForeground,
-  },
-  signUpText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.personal,
-  },
-});

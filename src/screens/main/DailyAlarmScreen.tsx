@@ -1,9 +1,9 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { getErrorMessage } from '@/src/api/client';
 import { createAppointmentsApi } from '@/src/api/appointments';
 import { createJourneysApi, getRepeatLabel, maskToRepeatDays, targetTimeToAmpmHourMinute } from '@/src/api/journeys';
-import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
+import { getAlarmTypeMeta } from '@/src/utils/alarmTypeMeta';
 import { createMembersApi } from '@/src/api/members';
 import { alarmService } from '@/src/services/alarmService';
 import { subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
@@ -23,7 +23,6 @@ import {
   BackHandler,
   InteractionManager,
   Platform,
-  StyleSheet,
   Text,
   ToastAndroid,
   TouchableOpacity,
@@ -104,6 +103,8 @@ interface Props {
 }
 
 export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, onPersonalEdit, onGroupAdd, onGroupEdit, onLastTransitAdd, onLastTransitEdit, onArrivalPress, autoEditKind, autoEditId }: Props) {
+  const colors = useThemeColors();
+  const ALARM_TYPE_META = useMemo(() => getAlarmTypeMeta(colors), [colors]);
   const { selectedMonth, setSelectedDate, alarmVersion, bumpAlarmVersion } = useCalendarStore();
   // 최초 마운트 시점 값으로만 고정 — 이후 store의 selectedDate가 바뀌어도(InteractionManager로
   // 지연 갱신) 이 시트가 보여주는 날짜는 안 바뀐다(위 Props의 initialDate 주석 참고).
@@ -272,37 +273,37 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   return (
     <BottomSheet ref={bottomSheetRef} index={0} snapPoints={snapPoints} onChange={handleSheetChange}
       onClose={onClose} enablePanDownToClose enableDynamicSizing={false}
-      handleIndicatorStyle={styles.indicator} backgroundStyle={styles.background}>
+      handleIndicatorStyle={{ backgroundColor: colors.border, width: 40 }} backgroundStyle={{ backgroundColor: colors.card, borderRadius: 20 }}>
       {view === 'list' && (
       <>
       {/* 헤더 */}
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backButton} onPress={() => {
+      <View className="flex-row items-center justify-between px-4 py-3">
+        <TouchableOpacity className="flex-row items-center bg-input px-3 py-1.5 rounded-full gap-0.5" onPress={() => {
           // 오버레이를 먼저 닫고, 캘린더 쪽 selectedDate 갱신은 전환(오버레이 unmount)이 끝난
           // 뒤로 미룬다 — 라우트였던 시절 같은 틱에 실행하면 Fabric 크래시가 있었던 지점이라
           // (2026-08-24, "View already has a parent") 오버레이 전환으로 바뀐 뒤에도 보수적으로 유지.
           onClose();
           InteractionManager.runAfterInteractions(() => setSelectedDate(todayStr));
         }}>
-          <Feather name="chevron-left" size={20} color={colors.foreground} />
-          <Text style={styles.backMonth}>{selectedMonth}월</Text>
+          <Feather name="chevron-left" size={20} className="text-foreground" />
+          <Text className="text-[15px] font-medium text-foreground">{selectedMonth}월</Text>
         </TouchableOpacity>
       </View>
 
       {/* 날짜 */}
-      <Text style={styles.dateTitle}>{month}월 {date}일 {dayName}요일</Text>
+      <Text className="text-[13px] font-semibold text-destructive px-5 mb-5">{month}월 {date}일 {dayName}요일</Text>
 
-      <BottomSheetScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+      <BottomSheetScrollView className="flex-1" showsVerticalScrollIndicator={false}>
         {/* 개인 섹션 */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>개인</Text>
-            <TouchableOpacity style={[styles.sectionAddBtn, { backgroundColor: ALARM_TYPE_META.personal.bg }]} onPress={onPersonalAdd}>
+        <View className="px-5 mb-7">
+          <View className="flex-row items-center justify-between mb-2.5">
+            <Text className="text-xl font-bold text-foreground">개인</Text>
+            <TouchableOpacity className="w-8 h-8 rounded-full items-center justify-center" style={{ backgroundColor: ALARM_TYPE_META.personal.bg }} onPress={onPersonalAdd}>
               <Feather name="plus" size={18} color={ALARM_TYPE_META.personal.color} />
             </TouchableOpacity>
           </View>
           {!loaded ? <AlarmCardSkeleton /> : personal.map((alarm) => (
-            <SwipeableAlarmCard key={alarm.id} onDelete={async () => {
+            <SwipeableAlarmCard key={alarm.id} colors={colors} onDelete={async () => {
               if (!alarm.journeyId) return;
               try {
                 await journeysApi.deleteJourney(alarm.journeyId); // 후보 카드 캐시 정리는 deleteJourney가 처리
@@ -313,7 +314,8 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
               bumpAlarmVersion();
             }}>
               <AlarmListCard
-                type="personal"
+                colors={colors}
+                meta={ALARM_TYPE_META.personal}
                 place={alarm.place}
                 dimmed={viewDate < todayStr}
                 display={getAlarmTimeDisplay({
@@ -331,7 +333,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                     ? <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.personal.color} />
                     : <FontAwesome5 name="car-side" size={13} color={ALARM_TYPE_META.personal.color} />}
                   {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0)) !== '안함' && (
-                    <Text style={styles.repeatLabel}>· {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0))}</Text>
+                    <Text className="text-xs text-mutedForeground">· {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0))}</Text>
                   )}
                 </>}
                 onPress={() => {
@@ -359,10 +361,10 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
         </View>
 
         {/* 그룹 섹션 */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>그룹</Text>
-            <TouchableOpacity style={[styles.sectionAddBtn, { backgroundColor: ALARM_TYPE_META.group.bg }]} onPress={onGroupAdd}>
+        <View className="px-5 mb-7">
+          <View className="flex-row items-center justify-between mb-2.5">
+            <Text className="text-xl font-bold text-foreground">그룹</Text>
+            <TouchableOpacity className="w-8 h-8 rounded-full items-center justify-center" style={{ backgroundColor: ALARM_TYPE_META.group.bg }} onPress={onGroupAdd}>
               <Feather name="plus" size={18} color={ALARM_TYPE_META.group.color} />
             </TouchableOpacity>
           </View>
@@ -395,9 +397,10 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
               } catch (e) { Alert.alert('삭제 실패', getErrorMessage(e, '다시 시도해주세요.')); return; }
               setGroup(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
-            }} icon="trash">
+            }} icon="trash" colors={colors}>
               <AlarmListCard
-                type="group"
+                colors={colors}
+                meta={ALARM_TYPE_META.group}
                 place={alarm.place}
                 display={getAlarmTimeDisplay({
                   targetAmpm: alarm.ampm,
@@ -436,10 +439,10 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
         </View>
 
         {/* 막차 섹션 */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>막차</Text>
-            <TouchableOpacity style={[styles.sectionAddBtn, { backgroundColor: ALARM_TYPE_META.lastTransit.bg }]} onPress={onLastTransitAdd}>
+        <View className="px-5 mb-7">
+          <View className="flex-row items-center justify-between mb-2.5">
+            <Text className="text-xl font-bold text-foreground">막차</Text>
+            <TouchableOpacity className="w-8 h-8 rounded-full items-center justify-center" style={{ backgroundColor: ALARM_TYPE_META.lastTransit.bg }} onPress={onLastTransitAdd}>
               <Feather name="plus" size={18} color={ALARM_TYPE_META.lastTransit.color} />
             </TouchableOpacity>
           </View>
@@ -453,9 +456,10 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
               } catch (e) { Alert.alert('삭제 실패', getErrorMessage(e, '다시 시도해주세요.')); return; }
               setLastTransit(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
-            }}>
+            }} colors={colors}>
               <AlarmListCard
-                type="lastTransit"
+                colors={colors}
+                meta={ALARM_TYPE_META.lastTransit}
                 place={alarm.place}
                 dimmed={viewDate < todayStr}
                 display={getAlarmTimeDisplay({
@@ -474,7 +478,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 trailing={<>
                   <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.lastTransit.color} />
                   {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0)) !== '안함' && (
-                    <Text style={styles.repeatLabel}>· {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0))}</Text>
+                    <Text className="text-xs text-mutedForeground">· {getRepeatLabel(maskToRepeatDays(alarm.repeatDays ?? 0))}</Text>
                   )}
                 </>}
                 onPress={() => {
@@ -520,58 +524,3 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
     </BottomSheet>
   );
 }
-
-const styles = StyleSheet.create({
-  indicator: { backgroundColor: colors.border, width: 40 },
-  background: { backgroundColor: colors.card, borderRadius: 20 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  backButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.input,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-    gap: 2,
-  },
-  backMonth: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: colors.foreground,
-  },
-  dateTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.destructive,
-    paddingHorizontal: 20,
-    marginBottom: 20,
-  },
-  scrollView: { flex: 1 },
-  section: {
-    paddingHorizontal: 20,
-    marginBottom: 28,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-  },
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: colors.foreground,
-  },
-  sectionAddBtn: {
-    width: 32, height: 32, borderRadius: 16,
-    alignItems: 'center', justifyContent: 'center',
-  },
-
-  repeatLabel: { fontSize: 12, color: colors.mutedForeground },
-});

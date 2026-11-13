@@ -1,4 +1,4 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
 import { createMembersApi } from '@/src/api/members';
 import { usePlaces } from '@/src/hooks/usePlaces';
@@ -7,7 +7,7 @@ import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { Feather } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const membersApi = createMembersApi();
@@ -17,6 +17,7 @@ interface Props {
 }
 
 export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) {
+  const colors = useThemeColors();
   const router = useRouter();
   const setHomeInfo = useSignUpStore((s) => s.setHomeInfo);
 
@@ -102,21 +103,21 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
   const isDisabled = !selected || loading;
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView className="flex-1 bg-card">
       {/* 헤더 */}
-      <View style={styles.header}>
+      <View className="flex-row items-center justify-between py-4 px-4 border-b border-input">
         {/* space-between인 header에서 title이 항상 정중앙에 오려면 양쪽에 항상 같은 폭의
             요소가 있어야 한다 — onboarding 모드에서 뒤로가기 버튼을 아예 안 그리면 자리만
             빈 View로라도 채워서 3칸 구조(왼쪽/제목/오른쪽)를 유지한다. */}
         {!isOnboarding ? (
-          <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-            <Feather name="chevron-left" size={26} color={colors.foreground} />
+          <TouchableOpacity className="p-1" onPress={() => router.back()}>
+            <Feather name="chevron-left" size={26} className="text-foreground" />
           </TouchableOpacity>
         ) : (
-          <View style={{ width: 34 }} />
+          <View className="w-[34px]" />
         )}
-        <Text style={styles.title}>귀가지 설정</Text>
-        <View style={{ width: 34 }} />
+        <Text className="text-[17px] font-semibold text-foreground">귀가지 설정</Text>
+        <View className="w-[34px]" />
       </View>
 
       {/* 주소 검색 공통 컴포넌트 */}
@@ -130,48 +131,22 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
       />
 
       {/* 완료 버튼 */}
-      <View style={styles.footer}>
+      <View className="absolute bottom-10 left-0 right-0 items-center">
         <TouchableOpacity
-          style={[styles.completeButton, isDisabled && styles.completeButtonDisabled]}
+          className={`rounded-3xl py-3.5 px-12 min-w-[140px] items-center ${
+            isDisabled ? 'bg-muted' : 'bg-primary'
+          }`}
           onPress={handleComplete}
           disabled={isDisabled}
         >
           {loading
             ? <ActivityIndicator color={colors.inverseText} />
             : saved
-              ? <Feather name="check" size={20} color={colors.inverseText} />
-              : <Text style={styles.completeButtonText}>{isOnboarding ? '다음' : '완료'}</Text>
+              ? <Feather name="check" size={20} className="text-inverseText" />
+              : <Text className="text-base font-bold text-foreground">{isOnboarding ? '다음' : '완료'}</Text>
           }
         </TouchableOpacity>
       </View>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.card },
-  // space-between이어야 backButton이 왼쪽 끝에 고정되고, 양쪽 폭이 같은 backButton/스페이서
-  // 사이에서 title만 진짜 정중앙에 온다 — center로 두면 셋을 한 묶음으로 가운데 몰아버려서
-  // backButton까지 화면 중앙 쪽으로 끌려온다(2026-08-25, 앞선 수정에서 놓친 부분).
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 16,
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.input,
-  },
-  // absolute로 빼면 header의 justifyContent:'center' 계산에서 backButton이 빠져서, 제목이
-  // 오른쪽 스페이서(width:34) 폭만큼 왼쪽으로 치우쳐 보이는 버그가 있었다(2026-08-25 발견).
-  backButton: { padding: 4 },
-  title: { fontSize: 17, fontWeight: '600', color: colors.foreground },
-  footer: { position: 'absolute', bottom: 40, left: 0, right: 0, alignItems: 'center' },
-  completeButton: {
-    backgroundColor: colors.primary, borderRadius: 24,
-    paddingVertical: 14, paddingHorizontal: 48,
-    minWidth: 140, alignItems: 'center',
-  },
-  completeButtonDisabled: { backgroundColor: colors.muted },
-  completeButtonText: { fontSize: 16, fontWeight: '700', color: colors.foreground },
-});

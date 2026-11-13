@@ -1,7 +1,6 @@
-import { colors } from '@/src/config/theme';
 import { Feather } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 
 const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
@@ -59,51 +58,65 @@ export default function MiniCalendar({ selectedDate, onSelectDate }: Props) {
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.monthHeader}>
-        <TouchableOpacity onPress={prevMonth} style={styles.navBtn}>
-          <Feather name="chevron-left" size={22} color={colors.foreground} />
+    <View className="px-2 pt-1 pb-3">
+      <View className="flex-row items-center justify-between mb-3">
+        <TouchableOpacity onPress={prevMonth} className="p-2">
+          <Feather name="chevron-left" size={22} className="text-foreground" />
         </TouchableOpacity>
-        <Text style={styles.monthTitle}>{year}년 {month}월</Text>
-        <TouchableOpacity onPress={nextMonth} style={styles.navBtn}>
-          <Feather name="chevron-right" size={22} color={colors.foreground} />
+        <Text className="text-base font-bold text-foreground">{year}년 {month}월</Text>
+        <TouchableOpacity onPress={nextMonth} className="p-2">
+          <Feather name="chevron-right" size={22} className="text-foreground" />
         </TouchableOpacity>
       </View>
 
-      <View style={styles.weekdayRow}>
+      <View className="flex-row mb-1">
         {DAYS.map((d, i) => (
-          <Text key={d} style={[styles.weekdayText, i === 0 && styles.sundayText, i === 6 && styles.saturdayText]}>
+          <Text
+            key={d}
+            className={`flex-1 text-center text-xs font-medium ${
+              i === 0 ? 'text-destructive' : i === 6 ? 'text-personal' : 'text-mutedForeground'
+            }`}
+          >
             {d}
           </Text>
         ))}
       </View>
 
       {weeks.map((week, wi) => (
-        <View key={wi} style={styles.weekRow}>
+        <View key={wi} className="flex-row">
           {week.map((day, di) => {
             const isToday = day.fullDate === todayStr;
             const isSelected = day.fullDate === selectedDate;
             const isCur = day.kind === 'cur';
+            const isSunCol = di === 0 && isCur && !isToday && !isSelected;
+            const isSatCol = di === 6 && isCur && !isToday && !isSelected;
             return (
               <TouchableOpacity
                 key={di}
-                style={styles.dayCell}
+                className="flex-1 items-center py-[3px]"
                 onPress={() => { if (isCur) onSelectDate(day.fullDate); }}
                 activeOpacity={isCur ? 0.7 : 1}
               >
-                <View style={[
-                  styles.dayNumWrap,
-                  isToday && styles.todayCircle,
-                  isSelected && !isToday && styles.selectedCircle,
-                ]}>
-                  <Text style={[
-                    styles.dayNum,
-                    !isCur && styles.otherMonthDay,
-                    isToday && styles.todayDayText,
-                    isSelected && !isToday && styles.selectedDayText,
-                    di === 0 && isCur && !isToday && !isSelected && styles.sundayText,
-                    di === 6 && isCur && !isToday && !isSelected && styles.saturdayText,
-                  ]}>
+                <View
+                  className={`w-9 h-9 rounded-full items-center justify-center ${
+                    isToday ? 'bg-primary' : isSelected ? 'bg-inverseSurface' : ''
+                  }`}
+                >
+                  <Text
+                    className={`text-[15px] font-normal ${
+                      !isCur
+                        ? 'text-muted'
+                        : isToday
+                          ? 'text-foreground font-bold'
+                          : isSelected
+                            ? 'text-inverseText font-bold'
+                            : isSunCol
+                              ? 'text-destructive'
+                              : isSatCol
+                                ? 'text-personal'
+                                : 'text-foreground'
+                    }`}
+                  >
                     {day.date}
                   </Text>
                 </View>
@@ -115,26 +128,3 @@ export default function MiniCalendar({ selectedDate, onSelectDate }: Props) {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { paddingHorizontal: 8, paddingTop: 4, paddingBottom: 12 },
-  monthHeader: {
-    flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'space-between', marginBottom: 12,
-  },
-  navBtn: { padding: 8 },
-  monthTitle: { fontSize: 16, fontWeight: '700', color: colors.foreground },
-  weekdayRow: { flexDirection: 'row', marginBottom: 4 },
-  weekdayText: { flex: 1, textAlign: 'center', fontSize: 12, fontWeight: '500', color: colors.mutedForeground },
-  sundayText: { color: colors.destructive },
-  saturdayText: { color: colors.personal },
-  weekRow: { flexDirection: 'row' },
-  dayCell: { flex: 1, alignItems: 'center', paddingVertical: 3 },
-  dayNumWrap: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  todayCircle: { backgroundColor: colors.primary },
-  selectedCircle: { backgroundColor: colors.inverseSurface },
-  dayNum: { fontSize: 15, fontWeight: '400', color: colors.foreground },
-  todayDayText: { color: colors.foreground, fontWeight: '700' },
-  selectedDayText: { color: colors.inverseText, fontWeight: '700' },
-  otherMonthDay: { color: colors.muted },
-});

@@ -1,4 +1,4 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
 import MiniCalendar from '@/src/components/common/MiniCalendar';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
@@ -6,7 +6,7 @@ import AlarmListCard from '@/src/components/common/AlarmListCard';
 import AlarmCardSkeleton from '@/src/components/common/AlarmCardSkeleton';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { createJourneysApi, ensureFutureDateTime, getRepeatLabel, LastTransitJourneyPayload, JourneyDetail, maskToRepeatDays, nextOccurrenceDate, repeatDaysToMask, targetTimeToAmpmHourMinute } from '@/src/api/journeys';
-import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
+import { getAlarmTypeMeta } from '@/src/utils/alarmTypeMeta';
 import { alarmService } from '@/src/services/alarmService';
 import RouteCandidatesView from '@/src/screens/alarmManage/RouteCandidatesView';
 import { extractApiErrorMessage } from '@/src/utils/notifications';
@@ -22,7 +22,7 @@ import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Platform, StyleSheet, Text, ToastAndroid, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, Platform, Text, ToastAndroid, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const journeysApi = createJourneysApi();
@@ -128,7 +128,15 @@ const DEFAULT_ALARM: LastTransitAlarm = {
   departureAlarmTime: null, targetTime: null,
 };
 
+// className으로 못 옮기는 곳(서드파티 컴포넌트 전용 prop·Platform.OS 분기)에만 쓰는 정적 스타일.
+const contentStyle = { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 };
+
 export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Props) {
+  const colors = useThemeColors();
+  const alarmTypeMeta = useMemo(() => getAlarmTypeMeta(colors), [colors]);
+  // 라이트/다크에 따라 값이 바뀌어야 해서 모듈 상수가 아니라 렌더마다 계산한다.
+  const indicatorStyle = { backgroundColor: colors.border, width: 40 };
+  const backgroundStyle = { backgroundColor: colors.card, borderRadius: 20 };
   const bottomSheetRef = useRef<BottomSheet>(null);
   const insets = useSafeAreaInsets();
   const snapPoints = useMemo(() => ['88%'], []);
@@ -380,20 +388,20 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
   return (
     <BottomSheet ref={bottomSheetRef} index={0} snapPoints={snapPoints} onChange={handleSheetChange}
       onClose={onClose} enablePanDownToClose enableDynamicSizing={false}
-      handleIndicatorStyle={styles.indicator} backgroundStyle={styles.background}>
+      handleIndicatorStyle={indicatorStyle} backgroundStyle={backgroundStyle}>
 
       {/* ── 목록 ── */}
       {view === 'list' && (
-        <View style={{ flex: 1 }}>
-          <View style={styles.header}>
-            <TouchableOpacity style={styles.headerBtn} onPress={onClose}><Feather name="x" size={22} color={colors.foreground} /></TouchableOpacity>
-            <Text style={styles.title}>막차</Text>
-            <View style={{ width: 36 }} />
+        <View className="flex-1">
+          <View className="flex-row items-center justify-between px-5 py-4">
+            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={onClose}><Feather name="x" size={22} className="text-foreground" /></TouchableOpacity>
+            <Text className="text-base font-semibold text-foreground">막차</Text>
+            <View className="w-9" />
           </View>
-          <View style={styles.datePillContainer}>
-            <View style={styles.datePill}><Text style={styles.datePillText}>전체</Text></View>
+          <View className="items-center mb-3">
+            <View className="bg-border rounded-[20px] px-5 py-[7px]"><Text className="text-[13px] font-semibold text-destructive">전체</Text></View>
           </View>
-          <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <BottomSheetScrollView contentContainerStyle={contentStyle} showsVerticalScrollIndicator={false}>
             {!loaded ? <AlarmCardSkeleton /> : [...alarms].sort((a, b) => {
               if (!a.date) return 1; if (!b.date) return -1;
               return a.date.localeCompare(b.date);
@@ -416,7 +424,7 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
               // 않는다(언제든 편집 가능한 카드를 "비활성"처럼 보여주는 신호가 돼 오해를 줬음).
               const dimmed = alarm.isActive;
               return (
-              <SwipeableAlarmCard key={alarm.id} onDelete={async () => {
+              <SwipeableAlarmCard key={alarm.id} colors={colors} onDelete={async () => {
                 if (alarm.journeyId) {
                   try {
                     await journeysApi.deleteJourney(alarm.journeyId);
@@ -428,15 +436,16 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
                 bumpAlarmVersion();
               }}>
                 <AlarmListCard
-                  type="lastTransit"
+                  colors={colors}
+                  meta={alarmTypeMeta.lastTransit}
                   place={alarm.home_name}
                   dateLabel={alarm.date ? formatCardDate(alarm.date) : undefined}
                   dimmed={dimmed}
                   display={display}
                   trailing={<>
-                    <MaterialCommunityIcons name="bus-side" size={15} color={ALARM_TYPE_META.lastTransit.color} />
+                    <MaterialCommunityIcons name="bus-side" size={15} color={alarmTypeMeta.lastTransit.color} />
                     {getRepeatLabel(alarm.repeat) !== '안함' && (
-                      <Text style={styles.repeatLabel}>· {getRepeatLabel(alarm.repeat)}</Text>
+                      <Text className="text-xs text-mutedForeground">· {getRepeatLabel(alarm.repeat)}</Text>
                     )}
                   </>}
                   onPress={() => {
@@ -465,8 +474,13 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
               );
             })}
           </BottomSheetScrollView>
-          <TouchableOpacity style={[styles.fab, { bottom: 24 + insets.bottom }]} onPress={openAdd} activeOpacity={0.85}>
-            <Feather name="plus" size={24} color={colors.foreground} />
+          <TouchableOpacity
+            className="absolute right-5 w-14 h-14 rounded-[20px] bg-primary items-center justify-center"
+            style={{ bottom: 24 + insets.bottom, shadowColor: colors.shadow, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.2, shadowRadius: 6, elevation: 4 }}
+            onPress={openAdd}
+            activeOpacity={0.85}
+          >
+            <Feather name="plus" size={24} className="text-foreground" />
           </TouchableOpacity>
         </View>
       )}
@@ -474,47 +488,47 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
       {/* ── 수정/추가 ── */}
       {view === 'edit' && (
         <>
-          <View style={styles.header}>
-            <TouchableOpacity style={styles.headerBtn} onPress={() => setView('list')}><Feather name="x" size={22} color={colors.foreground} /></TouchableOpacity>
-            <Text style={styles.title}>{isEditMode ? '막차 알람 수정' : '막차 알람 추가'}</Text>
-            <TouchableOpacity style={styles.saveBtn} onPress={handleSave} disabled={saving}>
-              {saving ? <ActivityIndicator size="small" color={colors.inverseText} /> : <Feather name="check" size={20} color={colors.inverseText} />}
+          <View className="flex-row items-center justify-between px-5 py-4">
+            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={() => setView('list')}><Feather name="x" size={22} className="text-foreground" /></TouchableOpacity>
+            <Text className="text-base font-semibold text-foreground">{isEditMode ? '막차 알람 수정' : '막차 알람 추가'}</Text>
+            <TouchableOpacity className="w-9 h-9 rounded-full items-center justify-center" style={{ backgroundColor: alarmTypeMeta.lastTransit.color }} onPress={handleSave} disabled={saving}>
+              {saving ? <ActivityIndicator size="small" color={colors.inverseText} /> : <Feather name="check" size={20} className="text-inverseText" />}
             </TouchableOpacity>
           </View>
 
-          <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-            <TouchableOpacity style={styles.fieldRow} onPress={() => setView('date')} activeOpacity={0.7}>
-              <Feather name="calendar" size={17} color={ALARM_TYPE_META.lastTransit.color} />
-              <Text style={styles.fieldValue}>{editAlarm.date ? formatDateLabel(editAlarm.date) : '날짜 선택'}</Text>
-              <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
+          <BottomSheetScrollView contentContainerStyle={contentStyle} showsVerticalScrollIndicator={false}>
+            <TouchableOpacity className="flex-row items-center gap-2.5 bg-input rounded-2xl px-[14px] py-[14px] mb-4" onPress={() => setView('date')} activeOpacity={0.7}>
+              <Feather name="calendar" size={17} color={alarmTypeMeta.lastTransit.color} />
+              <Text className="flex-1 text-[15px] font-semibold text-foreground">{editAlarm.date ? formatDateLabel(editAlarm.date) : '날짜 선택'}</Text>
+              <Feather name="chevron-right" size={16} className="text-mutedForeground" />
             </TouchableOpacity>
 
-            <View style={styles.lastTransitInfo}>
-              <Text style={styles.lastTransitBig}>막차</Text>
-              <Text style={styles.lastTransitDesc}>설정한 귀가지까지의 막차를 기준으로 알람을 드립니다.</Text>
+            <View className="items-center py-6 bg-input rounded-2xl mb-4">
+              <Text className="text-[36px] font-bold text-foreground mb-[10px]">막차</Text>
+              <Text className="text-[13px] text-mutedForeground text-center leading-5 px-6">설정한 귀가지까지의 막차를 기준으로 알람을 드립니다.</Text>
             </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldGroupLabel}>귀가지</Text>
-              <TouchableOpacity style={styles.fieldRow} onPress={openHomePlace} activeOpacity={0.7}>
-                <Feather name="map-pin" size={17} color={ALARM_TYPE_META.lastTransit.color} />
-                <Text style={styles.fieldValue}>{editAlarm.home_name || '귀가지 선택'}</Text>
-                <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
+            <View className="mb-4">
+              <Text className="text-xs font-semibold text-mutedForeground mb-2">귀가지</Text>
+              <TouchableOpacity className="flex-row items-center gap-2.5 bg-input rounded-2xl px-[14px] py-[14px] mb-4" onPress={openHomePlace} activeOpacity={0.7}>
+                <Feather name="map-pin" size={17} color={alarmTypeMeta.lastTransit.color} />
+                <Text className="flex-1 text-[15px] font-semibold text-foreground">{editAlarm.home_name || '귀가지 선택'}</Text>
+                <Feather name="chevron-right" size={16} className="text-mutedForeground" />
               </TouchableOpacity>
             </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldGroupLabel}>반복</Text>
-              <View style={styles.dayPillRow}>
+            <View className="mb-4">
+              <Text className="text-xs font-semibold text-mutedForeground mb-2">반복</Text>
+              <View className="flex-row justify-between">
                 {REPEAT_DAYS.map(({ short, full }) => {
                   const selected = editAlarm.repeat.includes(full);
                   return (
                     <TouchableOpacity
                       key={full}
-                      style={[styles.dayPill, selected && styles.dayPillSelected]}
+                      className={`w-9 h-9 rounded-full items-center justify-center ${selected ? 'bg-primary' : 'bg-input'}`}
                       onPress={() => toggleRepeat(full)}
                     >
-                      <Text style={[styles.dayPillText, selected && styles.dayPillTextSelected]}>{short}</Text>
+                      <Text className={`text-[13px] font-bold ${selected ? 'text-foreground' : 'text-mutedForeground'}`}>{short}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -522,8 +536,8 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
             </View>
 
             {isEditMode && (
-              <View style={styles.deleteContainer}>
-                <TouchableOpacity style={styles.deleteButton} onPress={handleDelete}><Text style={styles.deleteButtonText}>알람삭제</Text></TouchableOpacity>
+              <View className="items-center mt-2">
+                <TouchableOpacity className="bg-destructive rounded-[24px] py-[14px] px-12" onPress={handleDelete}><Text className="text-base font-semibold text-inverseText">알람삭제</Text></TouchableOpacity>
               </View>
             )}
           </BottomSheetScrollView>
@@ -533,12 +547,12 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
       {/* ── 날짜 선택 ── */}
       {view === 'date' && (
         <>
-          <View style={styles.header}>
-            <TouchableOpacity style={styles.headerBtn} onPress={() => setView('edit')}><Feather name="chevron-left" size={22} color={colors.foreground} /></TouchableOpacity>
-            <Text style={styles.title}>날짜 선택</Text>
-            <TouchableOpacity style={styles.saveBtn} onPress={() => setView('edit')}><Feather name="check" size={20} color={colors.inverseText} /></TouchableOpacity>
+          <View className="flex-row items-center justify-between px-5 py-4">
+            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={() => setView('edit')}><Feather name="chevron-left" size={22} className="text-foreground" /></TouchableOpacity>
+            <Text className="text-base font-semibold text-foreground">날짜 선택</Text>
+            <TouchableOpacity className="w-9 h-9 rounded-full items-center justify-center" style={{ backgroundColor: alarmTypeMeta.lastTransit.color }} onPress={() => setView('edit')}><Feather name="check" size={20} className="text-inverseText" /></TouchableOpacity>
           </View>
-          <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <BottomSheetScrollView contentContainerStyle={contentStyle} showsVerticalScrollIndicator={false}>
             <MiniCalendar
               selectedDate={editAlarm.date}
               onSelectDate={(date) => { setEditAlarm((prev) => ({ ...prev, date })); setView('edit'); }}
@@ -550,10 +564,10 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
       {/* ── 귀가지 ── */}
       {view === 'homePlace' && (
         <>
-          <View style={styles.header}>
-            <TouchableOpacity style={styles.headerBtn} onPress={() => setView('edit')}><Feather name="chevron-left" size={22} color={colors.foreground} /></TouchableOpacity>
-            <Text style={styles.title}>귀가지</Text>
-            <TouchableOpacity style={styles.saveBtn} onPress={handleHomePlaceConfirm}><Feather name="check" size={20} color={colors.inverseText} /></TouchableOpacity>
+          <View className="flex-row items-center justify-between px-5 py-4">
+            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={() => setView('edit')}><Feather name="chevron-left" size={22} className="text-foreground" /></TouchableOpacity>
+            <Text className="text-base font-semibold text-foreground">귀가지</Text>
+            <TouchableOpacity className="w-9 h-9 rounded-full items-center justify-center" style={{ backgroundColor: alarmTypeMeta.lastTransit.color }} onPress={handleHomePlaceConfirm}><Feather name="check" size={20} className="text-inverseText" /></TouchableOpacity>
           </View>
           <AddressSearchView
             key={searchKey}
@@ -579,40 +593,3 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
     </BottomSheet>
   );
 }
-
-const styles = StyleSheet.create({
-  indicator: { backgroundColor: colors.border, width: 40 },
-  background: { backgroundColor: colors.card, borderRadius: 20 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16 },
-  headerBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 16, fontWeight: '600', color: colors.foreground },
-  fab: {
-    position: 'absolute', right: 20, bottom: 24, width: 56, height: 56, borderRadius: 20,
-    backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center',
-    shadowColor: colors.shadow, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.2, shadowRadius: 6, elevation: 4,
-  },
-  saveBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: ALARM_TYPE_META.lastTransit.color, alignItems: 'center', justifyContent: 'center' },
-  datePillContainer: { alignItems: 'center', marginBottom: 12 },
-  datePill: { backgroundColor: colors.border, borderRadius: 20, paddingHorizontal: 20, paddingVertical: 7 },
-  datePillText: { fontSize: 13, fontWeight: '600', color: colors.destructive },
-  content: { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
-  repeatLabel: { fontSize: 12, color: colors.mutedForeground },
-  lastTransitInfo: { alignItems: 'center', paddingVertical: 24, backgroundColor: colors.input, borderRadius: 16, marginBottom: 16 },
-  lastTransitBig: { fontSize: 36, fontWeight: '700', color: colors.foreground, marginBottom: 10 },
-  lastTransitDesc: { fontSize: 13, color: colors.mutedForeground, textAlign: 'center', lineHeight: 20, paddingHorizontal: 24 },
-  fieldGroup: { marginBottom: 16 },
-  fieldGroupLabel: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground, marginBottom: 8 },
-  fieldRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    backgroundColor: colors.input, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 14, marginBottom: 16,
-  },
-  fieldValue: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.foreground },
-  dayPillRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  dayPill: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.input, alignItems: 'center', justifyContent: 'center' },
-  dayPillSelected: { backgroundColor: colors.primary },
-  dayPillText: { fontSize: 13, fontWeight: '700', color: colors.mutedForeground },
-  dayPillTextSelected: { color: colors.foreground },
-  deleteContainer: { alignItems: 'center', marginTop: 8 },
-  deleteButton: { backgroundColor: colors.destructive, borderRadius: 24, paddingVertical: 14, paddingHorizontal: 48 },
-  deleteButtonText: { fontSize: 16, fontWeight: '600', color: colors.inverseText },
-});

@@ -1,17 +1,16 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import { createAppointmentsApi, DashboardParticipant } from '@/src/api/appointments';
 import { JourneyStatus } from '@/src/api/journeys';
-import { ALARM_TYPE_META } from '@/src/utils/alarmTypeMeta';
+import { getAlarmTypeMeta } from '@/src/utils/alarmTypeMeta';
 import { dlog } from '@/src/utils/deviceLogger';
 import { formatAmPmClock } from '@/src/utils/timeFormat';
 import { Feather, FontAwesome5, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
   Platform,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -32,12 +31,15 @@ const ACTIVE_PARTICIPANT_STATUSES: JourneyStatus[] = ['READY', 'DEPARTING', 'MOV
 const formatEstimatedArrival = formatAmPmClock;
 const formatTargetTime = formatAmPmClock;
 
-function TransportBadge({ transport }: { transport: 'TRANSIT' | 'DRIVING' }) {
+// groupColor는 호출부(참가자 목록)가 이미 구독·계산한 값을 prop으로 내려받는다 — 참가자
+// 수만큼 반복되는 컴포넌트가 각자 useThemeColors()를 구독하면 테마 토글 때 인원 수만큼
+// 불필요한 리렌더가 겹친다(MainCalendarScreen의 DayCell과 동일한 문제, 2026-11-13).
+const TransportBadge = memo(function TransportBadge({ transport, groupColor }: { transport: 'TRANSIT' | 'DRIVING'; groupColor: string }) {
   if (transport === 'TRANSIT') {
-    return <MaterialCommunityIcons name="bus-side" size={20} color={ALARM_TYPE_META.group.color} />;
+    return <MaterialCommunityIcons name="bus-side" size={20} color={groupColor} />;
   }
-  return <FontAwesome5 name="car-side" size={18} color={ALARM_TYPE_META.group.color} />;
-}
+  return <FontAwesome5 name="car-side" size={18} color={groupColor} />;
+});
 
 // SCHEDULED/READY/NEARDEST를 전부 "준비 중"으로 묶는다 — READY↔NEARDEST는 "스쳐 지나간
 // 케이스"로 서로 되돌아갈 수 있는데(departingGeofenceTask.ts류와 동일한 상태머신), 둘을 다른
@@ -66,6 +68,8 @@ interface Props {
 }
 
 export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props) {
+  const colors = useThemeColors();
+  const alarmTypeMeta = useMemo(() => getAlarmTypeMeta(colors), [colors]);
   const bottomSheetRef = useRef<BottomSheet>(null);
   const snapPoints = useMemo(() => ['88%'], []);
 
@@ -203,27 +207,38 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
       onClose={onClose}
       enablePanDownToClose
       enableDynamicSizing={false}
-      handleIndicatorStyle={styles.indicator}
-      backgroundStyle={styles.background}
+      handleIndicatorStyle={{ backgroundColor: colors.border, width: 40 }}
+      backgroundStyle={{ backgroundColor: colors.card, borderRadius: 20 }}
     >
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.headerBtn} onPress={onClose}>
-          <Feather name="x" size={22} color={colors.foreground} />
+      <View className="flex-row items-center justify-between px-5 py-4">
+        <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={onClose}>
+          <Feather name="x" size={22} className="text-foreground" />
         </TouchableOpacity>
-        <Text style={styles.title}>멤버 도착 현황</Text>
+        <Text className="text-base font-semibold text-foreground flex-1 text-center">멤버 도착 현황</Text>
         <TouchableOpacity
-          style={[styles.headerBtn, styles.refreshBtn]}
+          className="items-center justify-center w-[50px] h-[50px] rounded-full bg-groupTint"
           onPress={() => loadDashboard('manual')}
           disabled={refreshing || !hasActiveParticipant}
         >
           {refreshing ? (
-            <ActivityIndicator size="small" color={ALARM_TYPE_META.group.color} />
+            <ActivityIndicator size="small" color={alarmTypeMeta.group.color} />
           ) : (
             <>
-              <Ionicons name="reload-outline" size={36} color={!hasActiveParticipant ? colors.muted : ALARM_TYPE_META.group.color} />
+              <Ionicons name="reload-outline" size={36} color={!hasActiveParticipant ? colors.muted : alarmTypeMeta.group.color} />
               {secondsUntilRefresh != null && (
-                <View style={styles.refreshCountdownOverlay} pointerEvents="none">
-                  <Text style={styles.refreshCountdownText}>{secondsUntilRefresh}</Text>
+                // reload-outline 아이콘 글리프가 폰트 내부에서 완전히 중앙에 있지 않아(화살촉 때문에
+                // 좌우 여백이 비대칭) 박스 기준 중앙에 두면 링보다 오른쪽으로 밀려 보임 — 보정용 오프셋.
+                <View
+                  className="absolute inset-0 items-center justify-center"
+                  style={{ transform: [{ translateX: -1.5 }] }}
+                  pointerEvents="none"
+                >
+                  <Text
+                    className="text-[11px] font-bold text-center"
+                    style={{ color: alarmTypeMeta.group.color }}
+                  >
+                    {secondsUntilRefresh}
+                  </Text>
                 </View>
               )}
             </>
@@ -232,46 +247,64 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
       </View>
 
       {loading ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={ALARM_TYPE_META.group.color} />
+        <View className="flex-1 items-center justify-center">
+          <ActivityIndicator size="large" color={alarmTypeMeta.group.color} />
         </View>
       ) : (
-        <BottomSheetScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <View style={styles.datePillContainer}>
-            <View style={styles.datePill}>
-              <Text style={styles.datePillText}>
+        <BottomSheetScrollView
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 }}
+          showsVerticalScrollIndicator={false}
+        >
+          <View className="items-center mb-[10px]">
+            <View className="bg-input rounded-[20px] px-4 py-2">
+              <Text className="text-[13px] font-medium text-destructive">
                 {targetDate} {targetTime}
               </Text>
             </View>
           </View>
 
-          <View style={styles.destinationContainer}>
-            <View style={styles.destinationPill}>
-              <Text style={styles.destinationText} numberOfLines={1}>{destName}</Text>
+          <View className="items-center mb-6">
+            {/* 목적지 이름(카카오 검색 결과라 길 수 있음)에 maxWidth 없이 numberOfLines만 주면 텍스트
+                줄바꿈 없이 잘리기 전에 pill 자체가 화면 폭을 넘어 그대로 넓어질 수 있다(2026-08-25 발견) —
+                '90%'로 pill 폭 자체를 제한해야 말줄임(ellipsis)이 실제로 동작한다. */}
+            <View className="max-w-[90%] bg-input rounded-[20px] px-5 py-2">
+              <Text className="text-sm font-medium text-foreground" numberOfLines={1}>{destName}</Text>
             </View>
           </View>
 
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>멤버({participants.length})</Text>
+          <View className="mb-4">
+            <Text className="text-[15px] font-semibold text-foreground mb-2">멤버({participants.length})</Text>
             {participants.map((p, i) => (
-              <View key={i} style={[styles.memberCard, p.is_me && styles.memberCardMe]}>
-                <View style={styles.memberCardTop}>
-                  <Text style={styles.memberName}>
+              <View
+                key={i}
+                className="bg-input rounded-[14px] px-4 py-3.5 mb-2 items-center"
+                style={p.is_me ? { borderWidth: 1.5, borderColor: alarmTypeMeta.group.color } : undefined}
+              >
+                <View className="flex-row items-center justify-between w-full mb-[10px]">
+                  <Text className="text-[13px] text-mutedForeground">
                     {p.nickname}{p.is_me ? ' (나)' : ''}
                   </Text>
-                  <TransportBadge transport={p.transport_type} />
+                  <TransportBadge transport={p.transport_type} groupColor={alarmTypeMeta.group.color} />
                 </View>
-                <Text style={styles.arrivalTime}>
+                <Text className="text-[22px] font-bold text-foreground text-center">
                   {getStatusText(p.participant_status, p.estimated_arrival)}
                 </Text>
                 {/* MOVING일 때만 진행률 표시 — 서버가 동선 투영으로 계산한 값이라 100%여도
                     아직 "도착 완료"는 아닐 수 있다(지오펜스 반경 밖, 독립적인 신호). */}
                 {p.participant_status === 'MOVING' && p.progress_percent != null && (
                   <>
-                    <View style={styles.progressBarTrack}>
-                      <View style={[styles.progressBarFill, { width: `${p.progress_percent}%` }]} />
+                    <View className="w-full h-1.5 rounded-[3px] bg-border mt-[10px] overflow-hidden">
+                      <View
+                        className="h-full rounded-[3px]"
+                        style={{ width: `${p.progress_percent}%`, backgroundColor: alarmTypeMeta.group.color }}
+                      />
                     </View>
-                    <Text style={styles.progressPercentText}>{p.progress_percent}%</Text>
+                    <Text
+                      className="text-xs font-bold mt-1 text-right"
+                      style={{ color: alarmTypeMeta.group.color }}
+                    >
+                      {p.progress_percent}%
+                    </Text>
                   </>
                 )}
               </View>
@@ -282,58 +315,3 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
     </BottomSheet>
   );
 }
-
-const styles = StyleSheet.create({
-  indicator: { backgroundColor: colors.border, width: 40 },
-  background: { backgroundColor: colors.card, borderRadius: 20 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 20, paddingVertical: 16,
-  },
-  headerBtn: {
-    width: 36, height: 36, borderRadius: 18,
-    backgroundColor: colors.border, alignItems: 'center', justifyContent: 'center',
-  },
-  refreshBtn: { width: 50, height: 50, borderRadius: 25, backgroundColor: colors.groupTint },
-  // reload-outline 아이콘 글리프가 폰트 내부에서 완전히 중앙에 있지 않아(화살촉 때문에
-  // 좌우 여백이 비대칭) 박스 기준 중앙에 두면 링보다 오른쪽으로 밀려 보임 — 보정용 오프셋.
-  refreshCountdownOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', transform: [{ translateX: -1.5 }] },
-  refreshCountdownText: { fontSize: 11, fontWeight: '700', color: ALARM_TYPE_META.group.color, textAlign: 'center' },
-  title: { fontSize: 16, fontWeight: '600', color: colors.foreground, flex: 1, textAlign: 'center' },
-  loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  content: { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
-  datePillContainer: { alignItems: 'center', marginBottom: 10 },
-  datePill: { backgroundColor: colors.input, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8 },
-  datePillText: { fontSize: 13, fontWeight: '500', color: colors.destructive },
-  destinationContainer: { alignItems: 'center', marginBottom: 24 },
-  // 목적지 이름(카카오 검색 결과라 길 수 있음)에 maxWidth 없이 numberOfLines만 주면 텍스트
-  // 줄바꿈 없이 잘리기 전에 pill 자체가 화면 폭을 넘어 그대로 넓어질 수 있다(2026-08-25 발견) —
-  // '90%'로 pill 폭 자체를 제한해야 말줄임(ellipsis)이 실제로 동작한다.
-  destinationPill: { maxWidth: '90%', backgroundColor: colors.input, borderRadius: 20, paddingHorizontal: 20, paddingVertical: 8 },
-  destinationText: { fontSize: 14, fontWeight: '500', color: colors.foreground },
-  section: { marginBottom: 16 },
-  sectionTitle: { fontSize: 15, fontWeight: '600', color: colors.foreground, marginBottom: 8 },
-  memberCard: {
-    backgroundColor: colors.input, borderRadius: 14,
-    paddingHorizontal: 16, paddingVertical: 14,
-    marginBottom: 8, alignItems: 'center',
-  },
-  memberCardMe: { borderWidth: 1.5, borderColor: ALARM_TYPE_META.group.color },
-  memberCardTop: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    width: '100%', marginBottom: 10,
-  },
-  memberName: { fontSize: 13, color: colors.mutedForeground },
-  arrivalTime: { fontSize: 22, fontWeight: '700', color: colors.foreground, textAlign: 'center' },
-  progressBarTrack: {
-    width: '100%', height: 6, borderRadius: 3, backgroundColor: colors.border,
-    marginTop: 10, overflow: 'hidden',
-  },
-  progressBarFill: {
-    height: '100%', borderRadius: 3, backgroundColor: ALARM_TYPE_META.group.color,
-  },
-  progressPercentText: {
-    fontSize: 12, fontWeight: '700', color: ALARM_TYPE_META.group.color,
-    marginTop: 4, textAlign: 'right',
-  },
-});

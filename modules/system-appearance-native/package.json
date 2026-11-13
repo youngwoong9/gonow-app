@@ -1,0 +1,7 @@
+{
+  "name": "system-appearance-native",
+  "version": "1.0.0",
+  "description": "AppCompatDelegate의 Activity 단위 night mode 오버라이드를 거치지 않고, Application Context에서 디바이스의 실제 시스템 다크모드 설정을 즉시 읽는다. colorScheme.set('system') 직후 AppCompatDelegate의 전환이 실제로 적용되기까지 ~500ms가 걸려 그 사이엔 RN의 Appearance API가 전환 전 값을 돌려주는 문제를 우회하기 위함.",
+  "main": "index.ts",
+  "types": "index.ts"
+}

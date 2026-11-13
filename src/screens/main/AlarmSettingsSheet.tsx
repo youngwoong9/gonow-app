@@ -1,4 +1,4 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import { createMembersApi, TransitPriorityType, DrivingPriorityType, TransitType } from '@/src/api/members';
 import { getErrorMessage } from '@/src/api/client';
 import { useMemberSettingStore } from '@/src/store/memberSettingStore';
@@ -24,6 +24,7 @@ interface Props {
 }
 
 export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
+  const colors = useThemeColors();
   const bottomSheetRef = useRef<BottomSheet>(null);
   const snapPoints = useMemo(() => ['88%'], []);
 
@@ -79,51 +80,55 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
       onClose={onClose}
       enablePanDownToClose
       enableDynamicSizing={false}
-      handleIndicatorStyle={styles.indicator}
-      backgroundStyle={styles.background}
+      handleIndicatorStyle={{ backgroundColor: colors.border, width: 40 }}
+      backgroundStyle={{ backgroundColor: colors.card, borderRadius: 20 }}
     >
       <BottomSheetScrollView contentContainerStyle={styles.content}>
         {/* 헤더 */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={onClose} style={styles.headerBtn}>
-            <Feather name="x" size={22} color={colors.foreground} />
+        <View className="flex-row items-center justify-between px-5 py-4">
+          <TouchableOpacity onPress={onClose} className="p-1">
+            <Feather name="x" size={22} className="text-foreground" />
           </TouchableOpacity>
-          <Text style={styles.title}>개인설정</Text>
-          <TouchableOpacity onPress={handleSave} style={styles.saveBtn} disabled={saving || fetching}>
+          <Text className="text-base font-semibold text-foreground">개인설정</Text>
+          <TouchableOpacity onPress={handleSave} className="w-9 h-9 rounded-full bg-primary items-center justify-center" disabled={saving || fetching}>
             {saving
               ? <ActivityIndicator size="small" color={colors.foreground} />
-              : <Feather name="check" size={20} color={colors.foreground} />
+              : <Feather name="check" size={20} className="text-foreground" />
             }
           </TouchableOpacity>
         </View>
 
         {fetching ? (
-          <View style={styles.loadingContainer}>
+          <View className="flex-1 items-center pt-[60px]">
             <ActivityIndicator color={colors.mutedForeground} />
           </View>
         ) : (
           <>
             {/* 여유시간 */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>여유시간</Text>
-              <View style={styles.sectionBox}>
-                <View style={styles.row}>
-                  <Text style={styles.rowLabel}>준비 및 여유시간</Text>
-                  <View style={styles.timeControl}>
+            <View className="px-4 mb-5">
+              <Text className="text-[13px] font-medium text-mutedForeground mb-2 mt-1 pl-1">여유시간</Text>
+              <View className="bg-input rounded-xl px-4">
+                <View className="flex-row items-center justify-between py-3">
+                  <Text className="text-[15px] text-foreground font-normal">준비 및 여유시간</Text>
+                  <View className="flex-row items-center gap-3">
                     <TouchableOpacity
                       onPress={() => setLeaveTime((p) => Math.max(5, p - 5))}
-                      style={[styles.timeBtn, leaveTime <= 5 && styles.timeBtnDisabled]}
+                      className={`w-7 h-7 rounded-full border items-center justify-center ${
+                        leaveTime <= 5 ? 'border-border' : 'border-mutedForeground'
+                      }`}
                       disabled={leaveTime <= 5}
                     >
-                      <Feather name="minus" size={16} color={leaveTime <= 5 ? colors.muted : colors.mutedForeground} />
+                      <Feather name="minus" size={16} className={leaveTime <= 5 ? 'text-muted' : 'text-mutedForeground'} />
                     </TouchableOpacity>
-                    <Text style={styles.timeValue}>{leaveTime}분</Text>
+                    <Text className="text-[15px] font-medium text-mutedForeground min-w-[36px] text-center">{leaveTime}분</Text>
                     <TouchableOpacity
                       onPress={() => setLeaveTime((p) => Math.min(60, p + 5))}
-                      style={[styles.timeBtn, leaveTime >= 60 && styles.timeBtnDisabled]}
+                      className={`w-7 h-7 rounded-full border items-center justify-center ${
+                        leaveTime >= 60 ? 'border-border' : 'border-mutedForeground'
+                      }`}
                       disabled={leaveTime >= 60}
                     >
-                      <Feather name="plus" size={16} color={leaveTime >= 60 ? colors.muted : colors.mutedForeground} />
+                      <Feather name="plus" size={16} className={leaveTime >= 60 ? 'text-muted' : 'text-mutedForeground'} />
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -131,13 +136,13 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
             </View>
 
             {/* 선호 대중교통 */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>선호 대중교통</Text>
-              <View style={styles.sectionBox}>
+            <View className="px-4 mb-5">
+              <Text className="text-[13px] font-medium text-mutedForeground mb-2 mt-1 pl-1">선호 대중교통</Text>
+              <View className="bg-input rounded-xl px-4">
                 {(['ALL', 'SUBWAY', 'BUS'] as TransitType[]).map((type, i, arr) => (
                   <View key={type}>
-                    <View style={styles.row}>
-                      <Text style={styles.rowLabel}>
+                    <View className="flex-row items-center justify-between py-3">
+                      <Text className="text-[15px] text-foreground font-normal">
                         {type === 'SUBWAY' ? '지하철' : type === 'BUS' ? '버스' : '상관없음'}
                       </Text>
                       <Switch
@@ -147,20 +152,20 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
                         thumbColor={colors.inverseText}
                       />
                     </View>
-                    {i < arr.length - 1 && <View style={styles.separator} />}
+                    {i < arr.length - 1 && <View className="bg-border" style={{ height: StyleSheet.hairlineWidth }} />}
                   </View>
                 ))}
               </View>
             </View>
 
             {/* 대중교통 경로 옵션 */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>대중교통 경로 옵션</Text>
-              <View style={styles.sectionBox}>
+            <View className="px-4 mb-5">
+              <Text className="text-[13px] font-medium text-mutedForeground mb-2 mt-1 pl-1">대중교통 경로 옵션</Text>
+              <View className="bg-input rounded-xl px-4">
                 {(['MIN_TIME', 'MIN_TRANSFER', 'MIN_WALK'] as TransitPriorityType[]).map((type, i, arr) => (
                   <View key={type}>
-                    <View style={styles.row}>
-                      <Text style={styles.rowLabel}>
+                    <View className="flex-row items-center justify-between py-3">
+                      <Text className="text-[15px] text-foreground font-normal">
                         {type === 'MIN_TIME' ? '최단 시간' : type === 'MIN_TRANSFER' ? '최소 환승' : '최소 도보'}
                       </Text>
                       <Switch
@@ -170,7 +175,7 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
                         thumbColor={colors.inverseText}
                       />
                     </View>
-                    {i < arr.length - 1 && <View style={styles.separator} />}
+                    {i < arr.length - 1 && <View className="bg-border" style={{ height: StyleSheet.hairlineWidth }} />}
                   </View>
                 ))}
               </View>
@@ -180,13 +185,13 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
                 tmap_route.py 참고. 대중교통과 달리 "무엇을 최소화할지"가 아니라 "추천"이라는
                 자체 균형 알고리즘이 하나 더 있어(실측상 최단시간과 거의 겹침, 무료우선만 확실히
                 다른 트레이드오프) 세 옵션 모두 유지한다. */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>자가용 경로 옵션</Text>
-              <View style={styles.sectionBox}>
+            <View className="px-4 mb-5">
+              <Text className="text-[13px] font-medium text-mutedForeground mb-2 mt-1 pl-1">자가용 경로 옵션</Text>
+              <View className="bg-input rounded-xl px-4">
                 {(['RECOMMEND', 'MIN_TIME', 'MIN_TOLL'] as DrivingPriorityType[]).map((type, i, arr) => (
                   <View key={type}>
-                    <View style={styles.row}>
-                      <Text style={styles.rowLabel}>
+                    <View className="flex-row items-center justify-between py-3">
+                      <Text className="text-[15px] text-foreground font-normal">
                         {type === 'RECOMMEND' ? '추천' : type === 'MIN_TIME' ? '최단 시간' : '무료 우선'}
                       </Text>
                       <Switch
@@ -196,7 +201,7 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
                         thumbColor={colors.inverseText}
                       />
                     </View>
-                    {i < arr.length - 1 && <View style={styles.separator} />}
+                    {i < arr.length - 1 && <View className="bg-border" style={{ height: StyleSheet.hairlineWidth }} />}
                   </View>
                 ))}
               </View>
@@ -209,41 +214,7 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
 }
 
 const styles = StyleSheet.create({
-  indicator: { backgroundColor: colors.border, width: 40 },
-  background: { backgroundColor: colors.card, borderRadius: 20 },
+  // BottomSheetScrollView 전용 prop(className 미지원) — 그대로 유지. indicator/background는
+  // 라이트/다크에 따라 바뀌어야 해서 컴포넌트 안에서 colors로 계산한다(아래 참고).
   content: { paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
-  loadingContainer: { flex: 1, alignItems: 'center', paddingTop: 60 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 20, paddingVertical: 16,
-  },
-  headerBtn: { padding: 4 },
-  title: { fontSize: 16, fontWeight: '600', color: colors.foreground },
-  saveBtn: {
-    width: 36, height: 36, borderRadius: 18,
-    backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center',
-  },
-  section: { paddingHorizontal: 16, marginBottom: 20 },
-  sectionTitle: {
-    fontSize: 13, fontWeight: '500', color: colors.mutedForeground,
-    marginBottom: 8, marginTop: 4, paddingLeft: 4,
-  },
-  sectionBox: { backgroundColor: colors.input, borderRadius: 12, paddingHorizontal: 16 },
-  row: {
-    flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'space-between', paddingVertical: 12,
-  },
-  rowLabel: { fontSize: 15, color: colors.foreground, fontWeight: '400' },
-  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
-  timeControl: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  timeBtn: {
-    width: 28, height: 28, borderRadius: 14,
-    borderWidth: 1, borderColor: colors.mutedForeground,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  timeBtnDisabled: { borderColor: colors.border },
-  timeValue: {
-    fontSize: 15, fontWeight: '500', color: colors.mutedForeground,
-    minWidth: 36, textAlign: 'center',
-  },
 });

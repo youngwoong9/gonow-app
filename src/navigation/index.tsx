@@ -5,7 +5,3 @@
 export { ROUTES } from './routes';
 export type { AppHref } from './routes';
 export { useAppNavigation } from './useAppNavigation';
-
-export { AuthNavigator } from './AuthNavigator';
-export { MainNavigator } from './MainNavigator';
-export { BookingNavigator } from './BookingNavigator';

@@ -1,4 +1,5 @@
-import { colors } from '@/src/config/theme';
+import { useThemeStore, type ThemePreference } from '@/src/store/themeStore';
+import { darkColors, lightColors } from '@/src/config/theme';
 import { createMembersApi } from '@/src/api/members';
 import { createAuthApi } from '@/src/api/auth';
 import { alarmService } from '@/src/services/alarmService';
@@ -8,10 +9,10 @@ import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from 'expo-router';
+import { vars } from 'nativewind';
 import React, { useCallback, useState } from 'react';
 import {
   Alert,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -20,9 +21,29 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 const membersApi = createMembersApi();
 
+const THEME_OPTIONS: { key: ThemePreference; label: string }[] = [
+  { key: 'light', label: '라이트' },
+  { key: 'dark', label: '다크' },
+  { key: 'system', label: '시스템' },
+];
+
+// 이 화면만 global.css의 전역 캐스케이드(colorScheme.set() 후 네이티브 레벨에서 전파되는 데
+// 고정 지연이 있음 — 2026-11-13 재검증: MainCalendarScreen의 불필요한 리렌더를 없앤 뒤에도
+// 캐스케이드만 단독으로는 여전히 지연이 남아있어 로컬 오버라이드를 다시 채택)를 거치지 않고,
+// 로컬 vars()로 즉시 반영한다. isDark는 themeStore.systemSnapshot(지연 검증까지 거친 값,
+// themeStore.ts 상단 주석 참고)을 그대로 구독해서 계산한다.
+function resolveThemeVars(isDark: boolean) {
+  const colors = isDark ? darkColors : lightColors;
+  return vars(Object.fromEntries(Object.entries(colors).map(([key, value]) => [`--${key}`, value])));
+}
+
 export default function ProfileSettingsScreen() {
   const router = useRouter();
   const [nickname, setNickname] = useState('');
+  const themePreference = useThemeStore((s) => s.preference);
+  const systemSnapshot = useThemeStore((s) => s.systemSnapshot);
+  const setThemePreference = useThemeStore((s) => s.setPreference);
+  const isDark = themePreference === 'system' ? systemSnapshot : themePreference === 'dark';
 
   useFocusEffect(
     useCallback(() => {
@@ -76,139 +97,102 @@ export default function ProfileSettingsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView className="flex-1 bg-card" style={resolveThemeVars(isDark)}>
       {/* 닫기 버튼 */}
-      <TouchableOpacity style={styles.closeButton} onPress={() => router.back()}>
-        <Feather name="x" size={24} color={colors.foreground} />
+      <TouchableOpacity className="self-start p-4" onPress={() => router.back()}>
+        <Feather name="x" size={24} className="text-foreground" />
       </TouchableOpacity>
 
       {/* 닉네임 */}
-      <View style={styles.nicknameContainer}>
-        <Text style={styles.nickname}>{nickname || '...'}</Text>
+      <View className="items-center mt-4 mb-10">
+        <Text className="text-2xl font-bold text-foreground">{nickname || '...'}</Text>
       </View>
 
       {/* 상단 버튼 그룹 */}
-      <View style={styles.buttonGroup}>
+      <View className="px-6 mb-3 gap-2.5">
         <TouchableOpacity
-          style={styles.menuButton}
+          className="flex-row items-center gap-3 bg-input rounded-2xl py-4 px-4"
           onPress={() => router.push('/change-nickname')}
           activeOpacity={0.7}
         >
-          <Feather name="user" size={17} color={colors.personal} />
-          <Text style={styles.menuButtonText}>닉네임 변경</Text>
-          <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
+          <Feather name="user" size={17} className="text-personal" />
+          <Text className="flex-1 text-[15px] font-semibold text-foreground">닉네임 변경</Text>
+          <Feather name="chevron-right" size={16} className="text-mutedForeground" />
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.menuButton}
+          className="flex-row items-center gap-3 bg-input rounded-2xl py-4 px-4"
           onPress={() => router.push('/change-password')}
           activeOpacity={0.7}
         >
-          <Feather name="lock" size={17} color={colors.personal} />
-          <Text style={styles.menuButtonText}>비밀번호 변경</Text>
-          <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
+          <Feather name="lock" size={17} className="text-personal" />
+          <Text className="flex-1 text-[15px] font-semibold text-foreground">비밀번호 변경</Text>
+          <Feather name="chevron-right" size={16} className="text-mutedForeground" />
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.menuButton}
+          className="flex-row items-center gap-3 bg-input rounded-2xl py-4 px-4"
           onPress={() => router.push('/permission-setup')}
           activeOpacity={0.7}
         >
-          <Feather name="shield" size={17} color={colors.personal} />
-          <Text style={styles.menuButtonText}>필수 권한 설정 확인</Text>
-          <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
+          <Feather name="shield" size={17} className="text-personal" />
+          <Text className="flex-1 text-[15px] font-semibold text-foreground">필수 권한 설정 확인</Text>
+          <Feather name="chevron-right" size={16} className="text-mutedForeground" />
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.menuButton}
+          className="flex-row items-center gap-3 bg-input rounded-2xl py-4 px-4"
           onPress={() => router.push('/alarm-sound-setup')}
           activeOpacity={0.7}
         >
-          <Feather name="volume-2" size={17} color={colors.personal} />
-          <Text style={styles.menuButtonText}>알람 소리 설정</Text>
-          <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
+          <Feather name="volume-2" size={17} className="text-personal" />
+          <Text className="flex-1 text-[15px] font-semibold text-foreground">알람 소리 설정</Text>
+          <Feather name="chevron-right" size={16} className="text-mutedForeground" />
         </TouchableOpacity>
+
+        {/* 화면 테마 — 라이트/다크/시스템 수동 전환 */}
+        <View className="bg-input rounded-2xl py-4 px-4 gap-3">
+          <View className="flex-row items-center gap-3">
+            <Feather name="moon" size={17} className="text-personal" />
+            <Text className="flex-1 text-[15px] font-semibold text-foreground">화면 테마</Text>
+          </View>
+          <View className="flex-row bg-card rounded-xl p-1 gap-1">
+            {THEME_OPTIONS.map((opt) => {
+              const selected = opt.key === themePreference;
+              return (
+                <TouchableOpacity
+                  key={opt.key}
+                  className={`flex-1 items-center justify-center py-2 rounded-lg ${selected ? 'bg-primary' : ''}`}
+                  onPress={() => setThemePreference(opt.key)}
+                  activeOpacity={0.7}
+                >
+                  <Text className={`text-[13px] ${selected ? 'text-primaryForeground font-bold' : 'text-mutedForeground font-semibold'}`}>
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
       </View>
 
       {/* 하단 버튼들 */}
-      <View style={styles.deleteContainer}>
+      <View className="absolute bottom-12 left-6 right-6 gap-3">
         <TouchableOpacity
-          style={[styles.menuButton, styles.logoutButton]}
+          className="flex-row items-center gap-3 bg-input rounded-2xl py-4 px-4 justify-center"
           onPress={handleLogout}
           activeOpacity={0.7}
         >
-          <Text style={[styles.menuButtonText, styles.logoutButtonText]}>로그아웃</Text>
+          <Text className="text-[15px] font-medium text-mutedForeground text-center" style={{ flex: 0 }}>로그아웃</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={styles.deleteButton}
+          className="bg-destructive rounded-3xl py-3.5 px-12 self-center"
           onPress={handleDeleteAccount}
           activeOpacity={0.7}
         >
-          <Text style={styles.deleteButtonText}>회원탈퇴</Text>
+          <Text className="text-base font-semibold text-inverseText">회원탈퇴</Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.card,
-  },
-  closeButton: {
-    alignSelf: 'flex-start',
-    padding: 16,
-  },
-  nicknameContainer: {
-    alignItems: 'center',
-    marginTop: 16,
-    marginBottom: 40,
-  },
-  nickname: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: colors.foreground,
-  },
-  buttonGroup: {
-    paddingHorizontal: 24,
-    marginBottom: 12,
-    gap: 10,
-  },
-  menuButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: colors.input,
-    borderRadius: 16,
-    paddingVertical: 16,
-    paddingHorizontal: 16,
-  },
-  menuButtonText: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '600',
-    color: colors.foreground,
-  },
-  logoutButton: { justifyContent: 'center' },
-  logoutButtonText: { flex: 0, textAlign: 'center', color: colors.mutedForeground, fontWeight: '500' },
-  deleteContainer: {
-    position: 'absolute',
-    bottom: 48,
-    left: 24,
-    right: 24,
-    gap: 12,
-  },
-  deleteButton: {
-    backgroundColor: colors.destructive,
-    borderRadius: 24,
-    paddingVertical: 14,
-    paddingHorizontal: 48,
-    alignSelf: 'center',
-  },
-  deleteButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: colors.inverseText,
-  },
-});

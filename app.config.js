@@ -16,7 +16,7 @@ module.exports = {
         backgroundColor: "#000000"
       }
     },
-    userInterfaceStyle: "light",
+    userInterfaceStyle: "automatic",
     newArchEnabled: true,
     ios: {
       supportsTablet: true,

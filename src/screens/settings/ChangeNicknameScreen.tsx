@@ -1,4 +1,4 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import { createMembersApi } from '@/src/api/members';
 import { useAuthStore } from '@/src/store/authStore';
 import { Feather } from '@expo/vector-icons';
@@ -9,7 +9,6 @@ import {
     Alert,
     KeyboardAvoidingView,
     Platform,
-    StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
@@ -20,6 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 const membersApi = createMembersApi();
 
 export default function ChangeNicknameScreen() {
+  const colors = useThemeColors();
   const router = useRouter();
   const setStoredNickname = useAuthStore((s) => s.setNickname);
   const [nickname, setNickname] = useState('');
@@ -40,23 +40,29 @@ export default function ChangeNicknameScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView className="flex-1 bg-card">
       {/* 헤더 */}
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Feather name="chevron-left" size={26} color={colors.foreground} />
+      {/* space-between이어야 backButton이 왼쪽 끝에 고정되고, 양쪽 폭이 같은 backButton/스페이서
+          사이에서 title만 진짜 정중앙에 온다 — center로 두면 셋을 한 묶음으로 가운데 몰아버려서
+          backButton까지 화면 중앙 쪽으로 끌려온다(2026-08-25, 앞선 수정에서 놓친 부분). */}
+      <View className="flex-row items-center justify-between py-4 px-4 border-b border-input">
+        {/* absolute로 빼면 header의 justifyContent:'center' 계산에서 backButton이 빠져서, 제목이
+            오른쪽 스페이서(width:34) 폭만큼 왼쪽으로 치우쳐 보이는 버그가 있었다(2026-08-25 발견).
+            flex 흐름에 그대로 두고 폭을 스페이서와 맞춰야(둘 다 34px 안팎) 제목이 진짜 화면 중앙에 온다. */}
+        <TouchableOpacity className="p-1" onPress={() => router.back()}>
+          <Feather name="chevron-left" size={26} className="text-foreground" />
         </TouchableOpacity>
-        <Text style={styles.title}>닉네임 변경</Text>
+        <Text className="text-[17px] font-semibold text-foreground">닉네임 변경</Text>
         <View style={{ width: 34 }} />
       </View>
 
       {/* 입력 영역 — autoFocus로 화면 진입 즉시 키보드가 뜨는데, KeyboardAvoidingView가
           없으면 작은 화면 기기에서 입력창이 키보드에 가려질 수 있었다(2026-08-25 발견). */}
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <View style={styles.formContainer}>
-          <Text style={styles.label}>새로운 닉네임을 입력해주세요.</Text>
+        <View className="px-6 mt-8">
+          <Text className="text-[15px] font-medium text-foreground mb-4">새로운 닉네임을 입력해주세요.</Text>
           <TextInput
-            style={styles.input}
+            className="bg-input rounded-[10px] px-4 py-3.5 text-sm text-foreground"
             placeholder="새 닉네임"
             placeholderTextColor={colors.mutedForeground}
             value={nickname}
@@ -68,85 +74,19 @@ export default function ChangeNicknameScreen() {
       </KeyboardAvoidingView>
 
       {/* 저장 버튼 */}
-      <View style={styles.footer}>
+      <View className="absolute left-0 right-0 items-center ios:bottom-12 android:bottom-8">
         <TouchableOpacity
-          style={[styles.saveButton, (!nickname.trim() || loading) && styles.saveButtonDisabled]}
+          className={`rounded-3xl py-3.5 px-12 ${(!nickname.trim() || loading) ? 'bg-muted' : 'bg-primary'}`}
           onPress={handleSave}
           disabled={!nickname.trim() || loading}
           activeOpacity={0.7}
         >
           {loading
             ? <ActivityIndicator color={colors.inverseText} />
-            : <Text style={styles.saveButtonText}>저장</Text>
+            : <Text className="text-base font-bold text-foreground">저장</Text>
           }
         </TouchableOpacity>
       </View>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.card },
-  // space-between이어야 backButton이 왼쪽 끝에 고정되고, 양쪽 폭이 같은 backButton/스페이서
-  // 사이에서 title만 진짜 정중앙에 온다 — center로 두면 셋을 한 묶음으로 가운데 몰아버려서
-  // backButton까지 화면 중앙 쪽으로 끌려온다(2026-08-25, 앞선 수정에서 놓친 부분).
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 16,
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.input,
-  },
-  // absolute로 빼면 header의 justifyContent:'center' 계산에서 backButton이 빠져서, 제목이
-  // 오른쪽 스페이서(width:34) 폭만큼 왼쪽으로 치우쳐 보이는 버그가 있었다(2026-08-25 발견).
-  // flex 흐름에 그대로 두고 폭을 스페이서와 맞춰야(둘 다 34px 안팎) 제목이 진짜 화면 중앙에 온다.
-  backButton: {
-    padding: 4,
-  },
-  title: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: colors.foreground,
-  },
-  formContainer: {
-    paddingHorizontal: 24,
-    marginTop: 32,
-  },
-  label: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: colors.foreground,
-    marginBottom: 16,
-  },
-  input: {
-    backgroundColor: colors.input,
-    borderRadius: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    fontSize: 14,
-    color: colors.foreground,
-  },
-  footer: {
-    position: 'absolute',
-    bottom: Platform.OS === 'ios' ? 48 : 32,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-  },
-  saveButton: {
-    backgroundColor: colors.primary,
-    borderRadius: 24,
-    paddingVertical: 14,
-    paddingHorizontal: 48,
-  },
-  saveButtonDisabled: {
-    backgroundColor: colors.muted,
-  },
-  saveButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.foreground,
-  },
-});

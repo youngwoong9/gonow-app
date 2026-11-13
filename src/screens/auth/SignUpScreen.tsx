@@ -1,10 +1,9 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -27,6 +26,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 type FieldStatus = 'idle' | 'checking' | 'ok' | 'error';
 
 export default function SignUpScreen() {
+  const colors = useThemeColors();
   const { goBack, goToEmailVerify } = useAppNavigation();
   const setBasicInfo = useSignUpStore((s) => s.setBasicInfo);
 
@@ -99,34 +99,34 @@ export default function SignUpScreen() {
     goToEmailVerify();
   };
 
+  const baseInput = 'w-full h-12 border-[1.5px] border-border rounded-lg px-4 text-sm text-foreground bg-card';
+
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView className="flex-1 bg-card">
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1 }}
+        className="flex-1"
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerClassName="px-8 pb-10"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {/* 뒤로가기 */}
-          <TouchableOpacity style={styles.backButton} onPress={goBack} accessibilityRole="button" accessibilityLabel="뒤로">
-            <Text style={styles.backArrow}>‹</Text>
+          <TouchableOpacity className="mt-4 mb-2" onPress={goBack} accessibilityRole="button" accessibilityLabel="뒤로">
+            <Text className="text-[32px] text-foreground leading-9">‹</Text>
           </TouchableOpacity>
 
           {/* 타이틀 */}
-          <Text style={styles.title}>회원가입</Text>
+          <Text className="text-[26px] font-bold text-foreground text-center mb-8">회원가입</Text>
 
           {/* 폼 */}
-          <View style={styles.formContainer}>
-            <Text style={styles.label}>E-mail</Text>
+          <View className="w-full">
+            <Text className="text-sm font-medium text-foreground mb-1.5 mt-4">E-mail</Text>
             <TextInput
-              style={[
-                styles.input,
-                emailStatus === 'ok' && styles.inputOk,
-                emailStatus === 'error' && styles.inputError,
-              ]}
+              className={`${baseInput} ${
+                emailStatus === 'ok' ? 'border-success' : emailStatus === 'error' ? 'border-destructive' : ''
+              }`}
               placeholder="email@email.com"
               placeholderTextColor={colors.mutedForeground}
               value={email}
@@ -135,17 +135,17 @@ export default function SignUpScreen() {
               autoCapitalize="none"
             />
             {emailMsg ? (
-              <Text style={emailStatus === 'ok' ? styles.okText : styles.errorText}>
+              <Text className={`text-xs mt-1 ${emailStatus === 'ok' ? 'text-success' : 'text-destructive'}`}>
                 {emailStatus === 'checking' ? '확인 중...' : emailMsg}
               </Text>
             ) : null}
             {emailStatus === 'checking' && (
-              <Text style={styles.checkingText}>확인 중...</Text>
+              <Text className="text-xs text-mutedForeground mt-1">확인 중...</Text>
             )}
 
-            <Text style={styles.label}>비밀번호</Text>
+            <Text className="text-sm font-medium text-foreground mb-1.5 mt-4">비밀번호</Text>
             <TextInput
-              style={[styles.input, isPasswordInvalid && styles.inputError]}
+              className={`${baseInput} ${isPasswordInvalid ? 'border-destructive' : ''}`}
               placeholder="비밀번호"
               placeholderTextColor={colors.mutedForeground}
               value={password}
@@ -153,20 +153,18 @@ export default function SignUpScreen() {
               secureTextEntry
             />
             {isPasswordInvalid && (
-              <Text style={styles.errorText}>공백 없는 영문/숫자/특수문자로 8~64자여야 합니다.</Text>
+              <Text className="text-xs text-destructive mt-1">공백 없는 영문/숫자/특수문자로 8~64자여야 합니다.</Text>
             )}
 
-            <Text style={styles.label}>비밀번호 확인</Text>
+            <Text className="text-sm font-medium text-foreground mb-1.5 mt-4">비밀번호 확인</Text>
             <TextInput
-              style={[
-                styles.input,
+              className={`${baseInput} ${
                 passwordConfirm.length > 0 && password !== passwordConfirm
-                  ? styles.inputError
-                  : null,
-                passwordConfirm.length > 0 && password === passwordConfirm
-                  ? styles.inputOk
-                  : null,
-              ]}
+                  ? 'border-destructive'
+                  : passwordConfirm.length > 0 && password === passwordConfirm
+                    ? 'border-success'
+                    : ''
+              }`}
               placeholder="비밀번호 확인"
               placeholderTextColor={colors.mutedForeground}
               value={passwordConfirm}
@@ -174,16 +172,14 @@ export default function SignUpScreen() {
               secureTextEntry
             />
             {passwordConfirm.length > 0 && password !== passwordConfirm && (
-              <Text style={styles.errorText}>비밀번호가 일치하지 않습니다.</Text>
+              <Text className="text-xs text-destructive mt-1">비밀번호가 일치하지 않습니다.</Text>
             )}
 
-            <Text style={styles.label}>닉네임</Text>
+            <Text className="text-sm font-medium text-foreground mb-1.5 mt-4">닉네임</Text>
             <TextInput
-              style={[
-                styles.input,
-                nicknameStatus === 'ok' && styles.inputOk,
-                nicknameStatus === 'error' && styles.inputError,
-              ]}
+              className={`${baseInput} ${
+                nicknameStatus === 'ok' ? 'border-success' : nicknameStatus === 'error' ? 'border-destructive' : ''
+              }`}
               placeholder="12글자 이내로 입력하세요."
               placeholderTextColor={colors.mutedForeground}
               value={nickname}
@@ -191,111 +187,27 @@ export default function SignUpScreen() {
               maxLength={12}
             />
             {nicknameMsg ? (
-              <Text style={nicknameStatus === 'ok' ? styles.okText : styles.errorText}>
+              <Text className={`text-xs mt-1 ${nicknameStatus === 'ok' ? 'text-success' : 'text-destructive'}`}>
                 {nicknameMsg}
               </Text>
             ) : null}
             {nicknameStatus === 'checking' && (
-              <Text style={styles.checkingText}>확인 중...</Text>
+              <Text className="text-xs text-mutedForeground mt-1">확인 중...</Text>
             )}
           </View>
 
           {/* 다음 버튼 */}
           <TouchableOpacity
-            style={[styles.signUpButton, !canProceed && styles.signUpButtonDisabled]}
+            className={`w-full h-[52px] rounded-[28px] items-center justify-center mt-9 ${
+              !canProceed ? 'bg-muted' : 'bg-primary'
+            }`}
             onPress={handleNext}
             disabled={!canProceed}
           >
-            <Text style={styles.signUpButtonText}>다음</Text>
+            <Text className="text-base font-bold text-foreground">다음</Text>
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.card,
-  },
-  scrollContent: {
-    paddingHorizontal: 32,
-    paddingBottom: 40,
-  },
-  backButton: {
-    marginTop: 16,
-    marginBottom: 8,
-  },
-  backArrow: {
-    fontSize: 32,
-    color: colors.foreground,
-    lineHeight: 36,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: colors.foreground,
-    textAlign: 'center',
-    marginBottom: 32,
-  },
-  formContainer: {
-    width: '100%',
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: colors.foreground,
-    marginBottom: 6,
-    marginTop: 16,
-  },
-  input: {
-    width: '100%',
-    height: 48,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 16,
-    fontSize: 14,
-    color: colors.foreground,
-    backgroundColor: colors.card,
-  },
-  inputOk: {
-    borderColor: colors.success,
-  },
-  inputError: {
-    borderColor: colors.destructive,
-  },
-  okText: {
-    fontSize: 12,
-    color: colors.success,
-    marginTop: 4,
-  },
-  errorText: {
-    fontSize: 12,
-    color: colors.destructive,
-    marginTop: 4,
-  },
-  checkingText: {
-    fontSize: 12,
-    color: colors.mutedForeground,
-    marginTop: 4,
-  },
-  signUpButton: {
-    width: '100%',
-    height: 52,
-    backgroundColor: colors.primary,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 36,
-  },
-  signUpButtonDisabled: {
-    backgroundColor: colors.muted,
-  },
-  signUpButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.foreground,
-  },
-});

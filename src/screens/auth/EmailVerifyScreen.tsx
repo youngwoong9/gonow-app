@@ -1,4 +1,4 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import { useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -6,7 +6,6 @@ import {
   KeyboardAvoidingView,
   Linking,
   Platform,
-  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -32,6 +31,7 @@ const RESEND_COOLDOWN_SECONDS = 60;
 const LOCAL_VERIFIED_GRACE_MS = 10 * 60 * 1000;
 
 export default function EmailVerifyScreen() {
+  const colors = useThemeColors();
   const { goBack, goToHomeAddressSetup } = useAppNavigation();
   const email = useSignUpStore((s) => s.email);
   // 알려진 이메일 서비스면 문구의 이메일 부분을 탭해서 웹메일로 바로 이동시켜준다(모르는 도메인이면 null).
@@ -124,26 +124,26 @@ export default function EmailVerifyScreen() {
 
   if (alreadyVerified) {
     return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.content}>
+      <SafeAreaView className="flex-1 bg-card">
+        <View className="flex-1 px-8">
           <TouchableOpacity
-            style={styles.backButton}
+            className="mt-4 mb-2"
             onPress={goBack}
             accessibilityRole="button"
             accessibilityLabel="뒤로"
           >
-            <Text style={styles.backArrow}>‹</Text>
+            <Text className="text-[32px] text-foreground leading-9">‹</Text>
           </TouchableOpacity>
 
-          <Text style={styles.title}>이메일 인증</Text>
-          <Text style={styles.desc}>
+          <Text className="text-[26px] font-bold text-foreground text-center mt-6 mb-3">이메일 인증</Text>
+          <Text className="text-sm text-mutedForeground text-center leading-[22px] mb-8">
             {email}은 이미 인증된 이메일이에요.{'\n'}바로 다음으로 진행할 수 있어요.
           </Text>
         </View>
 
-        <View style={styles.footer}>
-          <TouchableOpacity style={styles.confirmButton} onPress={goToHomeAddressSetup}>
-            <Text style={styles.confirmButtonText}>다음</Text>
+        <View className="px-8 pb-10">
+          <TouchableOpacity className="w-full h-[52px] bg-inverseSurface rounded-[10px] items-center justify-center" onPress={goToHomeAddressSetup}>
+            <Text className="text-base font-semibold text-inverseText">다음</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -151,27 +151,27 @@ export default function EmailVerifyScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView className="flex-1 bg-card">
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1 }}
+        className="flex-1"
       >
-        <View style={styles.content}>
+        <View className="flex-1 px-8">
           {/* 뒤로가기 */}
           <TouchableOpacity
-            style={styles.backButton}
+            className="mt-4 mb-2"
             onPress={goBack}
             accessibilityRole="button"
             accessibilityLabel="뒤로"
           >
-            <Text style={styles.backArrow}>‹</Text>
+            <Text className="text-[32px] text-foreground leading-9">‹</Text>
           </TouchableOpacity>
 
           {/* 타이틀 */}
-          <Text style={styles.title}>이메일 인증</Text>
-          <Text style={styles.desc}>
+          <Text className="text-[26px] font-bold text-foreground text-center mt-6 mb-3">이메일 인증</Text>
+          <Text className="text-sm text-mutedForeground text-center leading-[22px] mb-8">
             {webmailUrl ? (
-              <Text style={styles.emailLink} onPress={() => Linking.openURL(webmailUrl)}>
+              <Text className="text-foreground font-semibold underline" onPress={() => Linking.openURL(webmailUrl)}>
                 {email}
               </Text>
             ) : (
@@ -182,7 +182,7 @@ export default function EmailVerifyScreen() {
 
           {/* 코드 입력 */}
           <TextInput
-            style={styles.codeInput}
+            className="w-full h-[52px] border-[1.5px] border-border rounded-lg px-4 text-xl tracking-[8px] text-center text-foreground bg-card"
             placeholder="6자리 코드 입력"
             placeholderTextColor={colors.mutedForeground}
             value={code}
@@ -191,18 +191,18 @@ export default function EmailVerifyScreen() {
             maxLength={6}
             autoFocus
           />
-          {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+          {errorMsg ? <Text className="text-xs text-destructive mt-2 text-center">{errorMsg}</Text> : null}
 
           {/* 재전송 */}
           <TouchableOpacity
-            style={styles.resendButton}
+            className="items-center mt-5 py-2"
             onPress={handleResend}
             disabled={cooldown > 0 || resending}
           >
             {resending ? (
               <ActivityIndicator size="small" color={colors.mutedForeground} />
             ) : (
-              <Text style={[styles.resendText, cooldown > 0 && styles.resendTextDisabled]}>
+              <Text className={`text-sm font-medium ${cooldown > 0 ? 'text-mutedForeground' : 'text-foreground'}`}>
                 {cooldown > 0 ? `${cooldown}초 후 재전송 가능` : '인증코드 재전송'}
               </Text>
             )}
@@ -210,16 +210,18 @@ export default function EmailVerifyScreen() {
         </View>
 
         {/* 확인 버튼 */}
-        <View style={styles.footer}>
+        <View className="px-8 pb-10">
           <TouchableOpacity
-            style={[styles.confirmButton, !canConfirm && styles.confirmButtonDisabled]}
+            className={`w-full h-[52px] rounded-[10px] items-center justify-center ${
+              !canConfirm ? 'bg-muted' : 'bg-inverseSurface'
+            }`}
             onPress={handleConfirm}
             disabled={!canConfirm}
           >
             {confirming ? (
               <ActivityIndicator color={colors.inverseText} />
             ) : (
-              <Text style={styles.confirmButtonText}>확인</Text>
+              <Text className="text-base font-semibold text-inverseText">확인</Text>
             )}
           </TouchableOpacity>
         </View>
@@ -227,95 +229,3 @@ export default function EmailVerifyScreen() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.card,
-  },
-  content: {
-    flex: 1,
-    paddingHorizontal: 32,
-  },
-  backButton: {
-    marginTop: 16,
-    marginBottom: 8,
-  },
-  backArrow: {
-    fontSize: 32,
-    color: colors.foreground,
-    lineHeight: 36,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: colors.foreground,
-    textAlign: 'center',
-    marginTop: 24,
-    marginBottom: 12,
-  },
-  desc: {
-    fontSize: 14,
-    color: colors.mutedForeground,
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 32,
-  },
-  emailLink: {
-    color: colors.foreground,
-    fontWeight: '600',
-    textDecorationLine: 'underline',
-  },
-  codeInput: {
-    width: '100%',
-    height: 52,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 16,
-    fontSize: 20,
-    letterSpacing: 8,
-    textAlign: 'center',
-    color: colors.foreground,
-    backgroundColor: colors.card,
-  },
-  errorText: {
-    fontSize: 12,
-    color: colors.destructive,
-    marginTop: 8,
-    textAlign: 'center',
-  },
-  resendButton: {
-    alignItems: 'center',
-    marginTop: 20,
-    paddingVertical: 8,
-  },
-  resendText: {
-    fontSize: 14,
-    color: colors.foreground,
-    fontWeight: '500',
-  },
-  resendTextDisabled: {
-    color: colors.mutedForeground,
-  },
-  footer: {
-    paddingHorizontal: 32,
-    paddingBottom: 40,
-  },
-  confirmButton: {
-    width: '100%',
-    height: 52,
-    backgroundColor: colors.inverseSurface,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  confirmButtonDisabled: {
-    backgroundColor: colors.muted,
-  },
-  confirmButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: colors.inverseText,
-  },
-});

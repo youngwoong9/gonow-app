@@ -1,4 +1,4 @@
-import { colors } from '@/src/config/theme';
+import { useThemeColors } from '@/src/hooks/useThemeColors';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -7,7 +7,6 @@ import {
   Linking,
   Platform,
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -40,6 +39,7 @@ import {
 } from '@/src/utils/notifications';
 
 export default function PermissionSetupScreen() {
+  const colors = useThemeColors();
   const { goBack, goToMainTabs } = useAppNavigation();
   const { fromOnboarding } = useLocalSearchParams<{ fromOnboarding?: string }>();
   const isOnboarding = fromOnboarding === '1';
@@ -235,129 +235,129 @@ export default function PermissionSetupScreen() {
     : '❌ 꺼져있음';
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.title}>필수 권한 설정</Text>
-        <Text style={styles.subtitle}>
+    <SafeAreaView className="flex-1 bg-card">
+      <View className="px-6 pt-6 pb-2">
+        <Text className="text-xl font-bold text-foreground mb-2">필수 권한 설정</Text>
+        <Text className="text-sm text-mutedForeground leading-5">
           아래 항목을 켜야 GoNow 알람이 정확한 시각에,{'\n'}백그라운드에서도 정상적으로 울려요.
         </Text>
       </View>
 
-      <ScrollView style={styles.cardScroll} contentContainerStyle={styles.cardList} showsVerticalScrollIndicator={false}>
-        <Text style={styles.sectionTitle}>앱 권한</Text>
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>🔔 알림 <Text style={styles.requiredLabel}>(필수)</Text></Text>
-          <Text style={styles.cardDesc}>
+      <ScrollView className="flex-1" contentContainerClassName="px-5 pt-3 pb-4 gap-3" showsVerticalScrollIndicator={false}>
+        <Text className="text-[13px] font-bold text-mutedForeground mt-2 mb-0.5">앱 권한</Text>
+        <View className="bg-input rounded-2xl p-4">
+          <Text className="text-[15px] font-bold text-foreground mb-1.5">🔔 알림 <Text className="text-xs font-bold text-destructive">(필수)</Text></Text>
+          <Text className="text-[13px] text-mutedForeground leading-[19px]">
             출발 시각을 알려주는 알람 자체가 이 권한 없이는 아예 안 보여요. GoNow의 가장 기본 기능이에요.
           </Text>
-          <Text style={styles.statusText}>{notificationBadge}</Text>
+          <Text className="text-[13px] font-semibold text-foreground mt-2.5">{notificationBadge}</Text>
           {notificationGranted !== true && (
-            <TouchableOpacity style={styles.actionButton} onPress={handleRequestNotification} disabled={requestingNotification}>
+            <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={handleRequestNotification} disabled={requestingNotification}>
               {requestingNotification
                 ? <ActivityIndicator color={colors.inverseText} size="small" />
-                : <Text style={styles.actionButtonText}>허용하기</Text>}
+                : <Text className="text-foreground text-[13px] font-bold">허용하기</Text>}
             </TouchableOpacity>
           )}
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>📍 위치 접근 — 항상 허용 <Text style={styles.requiredLabel}>(필수)</Text></Text>
-          <Text style={styles.cardDesc}>
+        <View className="bg-input rounded-2xl p-4">
+          <Text className="text-[15px] font-bold text-foreground mb-1.5">📍 위치 접근 — 항상 허용 <Text className="text-xs font-bold text-destructive">(필수)</Text></Text>
+          <Text className="text-[13px] text-mutedForeground leading-[19px]">
             앱을 꺼두거나 다른 화면을 보고 있어도 출발 시각을 계산하려면 위치를 계속 확인해야 해요.
             “앱 사용 중에만 허용”으로는 백그라운드에서 멈춰요.
           </Text>
-          <Text style={styles.statusText}>{locationBadge}</Text>
+          <Text className="text-[13px] font-semibold text-foreground mt-2.5">{locationBadge}</Text>
           {locationStatus !== 'granted' && (
-            <TouchableOpacity style={styles.actionButton} onPress={handleRequestLocation} disabled={requesting}>
+            <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={handleRequestLocation} disabled={requesting}>
               {requesting
                 ? <ActivityIndicator color={colors.inverseText} size="small" />
-                : <Text style={styles.actionButtonText}>허용하기</Text>}
+                : <Text className="text-foreground text-[13px] font-bold">허용하기</Text>}
             </TouchableOpacity>
           )}
         </View>
 
         {Platform.OS === 'android' && (
           <>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>⏰ 알람 및 리마인더 <Text style={styles.recommendedLabel}>(권장)</Text></Text>
-              <Text style={styles.cardDesc}>
+            <View className="bg-input rounded-2xl p-4">
+              <Text className="text-[15px] font-bold text-foreground mb-1.5">⏰ 알람 및 리마인더 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
+              <Text className="text-[13px] text-mutedForeground leading-[19px]">
                 이 설정이 꺼져있으면 출발 알람이 예정 시각보다 늦게 울릴 수 있어요.
                 열리는 화면에서 GoNow의 권한 허용을 켜주세요.
               </Text>
-              <Text style={styles.statusText}>{alarmBadge}</Text>
+              <Text className="text-[13px] font-semibold text-foreground mt-2.5">{alarmBadge}</Text>
               {alarmGranted !== true && (
-                <TouchableOpacity style={styles.actionButton} onPress={openExactAlarmSettings}>
-                  <Text style={styles.actionButtonText}>설정으로 이동</Text>
+                <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openExactAlarmSettings}>
+                  <Text className="text-foreground text-[13px] font-bold">설정으로 이동</Text>
                 </TouchableOpacity>
               )}
             </View>
 
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>🔋 배터리 사용량 제한 해제 <Text style={styles.recommendedLabel}>(권장)</Text></Text>
-              <Text style={styles.cardDesc}>
+            <View className="bg-input rounded-2xl p-4">
+              <Text className="text-[15px] font-bold text-foreground mb-1.5">🔋 배터리 사용량 제한 해제 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
+              <Text className="text-[13px] text-mutedForeground leading-[19px]">
                 목록에서 gonow를 찾아 “제한 없음”으로 바꿔주세요. 그래야 오랜 시간 뒤 알람도 끊기지 않아요.
               </Text>
-              <Text style={styles.statusText}>{batteryBadge}</Text>
+              <Text className="text-[13px] font-semibold text-foreground mt-2.5">{batteryBadge}</Text>
               {batteryIgnored !== true && (
-                <TouchableOpacity style={styles.actionButton} onPress={openBatteryOptimizationSettings}>
-                  <Text style={styles.actionButtonText}>설정으로 이동</Text>
+                <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openBatteryOptimizationSettings}>
+                  <Text className="text-foreground text-[13px] font-bold">설정으로 이동</Text>
                 </TouchableOpacity>
               )}
             </View>
 
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>🚨 전체 화면 알림 <Text style={styles.recommendedLabel}>(권장)</Text></Text>
-              <Text style={styles.cardDesc}>
+            <View className="bg-input rounded-2xl p-4">
+              <Text className="text-[15px] font-bold text-foreground mb-1.5">🚨 전체 화면 알림 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
+              <Text className="text-[13px] text-mutedForeground leading-[19px]">
                 이 설정이 꺼져있으면 출발 마감이 임박했을 때 뜨는 2차 알림(잠금화면 위로
                 뜨는 큰 화면)이 소리만 나고 화면은 안 떠요. 목록에서 gonow를 찾아 켜주세요.
               </Text>
-              <Text style={styles.statusText}>{fullScreenIntentBadge}</Text>
+              <Text className="text-[13px] font-semibold text-foreground mt-2.5">{fullScreenIntentBadge}</Text>
               {fullScreenIntentGranted !== true && (
-                <TouchableOpacity style={styles.actionButton} onPress={openFullScreenIntentSettings}>
-                  <Text style={styles.actionButtonText}>설정으로 이동</Text>
+                <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openFullScreenIntentSettings}>
+                  <Text className="text-foreground text-[13px] font-bold">설정으로 이동</Text>
                 </TouchableOpacity>
               )}
             </View>
 
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>🗑️ 사용하지 않는 앱 관리 <Text style={styles.recommendedLabel}>(권장)</Text></Text>
-              <Text style={styles.cardDesc}>
+            <View className="bg-input rounded-2xl p-4">
+              <Text className="text-[15px] font-bold text-foreground mb-1.5">🗑️ 사용하지 않는 앱 관리 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
+              <Text className="text-[13px] text-mutedForeground leading-[19px]">
                 이 옵션이 켜져 있으면 몇 달간 앱을 안 열었을 때 안드로이드가 알림·위치 권한을
                 자동으로 꺼버려요. 알람이 왜 안 울리는지 모른 채 방치되지 않으려면 꺼두는 게 좋아요.
               </Text>
-              <Text style={styles.statusText}>{unusedAppRestrictionsBadge}</Text>
+              <Text className="text-[13px] font-semibold text-foreground mt-2.5">{unusedAppRestrictionsBadge}</Text>
               {unusedAppRestrictionsDisabled !== true && (
-                <TouchableOpacity style={styles.actionButton} onPress={openUnusedAppRestrictionsSettings}>
-                  <Text style={styles.actionButtonText}>설정으로 이동</Text>
+                <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openUnusedAppRestrictionsSettings}>
+                  <Text className="text-foreground text-[13px] font-bold">설정으로 이동</Text>
                 </TouchableOpacity>
               )}
             </View>
 
-            <Text style={styles.sectionTitle}>기기 설정</Text>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>📡 위치 서비스(GPS) <Text style={styles.recommendedLabel}>(권장)</Text></Text>
-              <Text style={styles.cardDesc}>
+            <Text className="text-[13px] font-bold text-mutedForeground mt-2 mb-0.5">기기 설정</Text>
+            <View className="bg-input rounded-2xl p-4">
+              <Text className="text-[15px] font-bold text-foreground mb-1.5">📡 위치 서비스(GPS) <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
+              <Text className="text-[13px] text-mutedForeground leading-[19px]">
                 기기 자체의 위치(GPS)가 꺼져 있으면 GoNow 권한이 있어도 위치를 가져올 수 없어요.
               </Text>
-              <Text style={styles.statusText}>{locationServicesBadge}</Text>
+              <Text className="text-[13px] font-semibold text-foreground mt-2.5">{locationServicesBadge}</Text>
               {locationServicesEnabled !== true && (
-                <TouchableOpacity style={styles.actionButton} onPress={openLocationServiceSettings}>
-                  <Text style={styles.actionButtonText}>설정으로 이동</Text>
+                <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openLocationServiceSettings}>
+                  <Text className="text-foreground text-[13px] font-bold">설정으로 이동</Text>
                 </TouchableOpacity>
               )}
             </View>
 
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>📶 Wi-Fi 찾기 <Text style={styles.recommendedLabel}>(권장)</Text></Text>
-              <Text style={styles.cardDesc}>
+            <View className="bg-input rounded-2xl p-4">
+              <Text className="text-[15px] font-bold text-foreground mb-1.5">📶 Wi-Fi 찾기 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
+              <Text className="text-[13px] text-mutedForeground leading-[19px]">
                 Wi-Fi가 꺼져 있어도 위치 정확도를 높이기 위해 스캔하는 기능이에요. 실내(특히
                 새벽에 집에서 첫 위치를 잡을 때)에서는 GPS만으로 오차가 클 수 있어, 이 옵션이
                 켜져 있으면 더 정확해져요.
               </Text>
-              <Text style={styles.statusText}>{wifiScanBadge}</Text>
+              <Text className="text-[13px] font-semibold text-foreground mt-2.5">{wifiScanBadge}</Text>
               {wifiScanAvailable !== true && (
-                <TouchableOpacity style={styles.actionButton} onPress={openLocationScanningSettings}>
-                  <Text style={styles.actionButtonText}>설정으로 이동</Text>
+                <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openLocationScanningSettings}>
+                  <Text className="text-foreground text-[13px] font-bold">설정으로 이동</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -365,62 +365,16 @@ export default function PermissionSetupScreen() {
         )}
       </ScrollView>
 
-      <View style={styles.footer}>
-        <TouchableOpacity style={styles.completeButton} onPress={handleDone}>
-          <Text style={styles.completeButtonText}>확인</Text>
+      <View className="px-6 pt-3 pb-7 items-center">
+        <TouchableOpacity className="bg-primary rounded-[28px] py-3.5 w-full items-center" onPress={handleDone}>
+          <Text className="text-base font-bold text-foreground">확인</Text>
         </TouchableOpacity>
         {!requiredGranted ? (
-          <Text style={styles.footerNoteRequired}>알림과 위치 권한(항상 허용), 이 두 가지는 꼭 켜주세요 — 없으면 알람이 울리지 않아요.</Text>
+          <Text className="text-xs text-destructive mt-2.5 text-center px-6">알림과 위치 권한(항상 허용), 이 두 가지는 꼭 켜주세요 — 없으면 알람이 울리지 않아요.</Text>
         ) : (
-          <Text style={styles.footerNote}>나중에 설정 화면에서 다시 확인할 수 있어요.</Text>
+          <Text className="text-xs text-mutedForeground mt-2.5">나중에 설정 화면에서 다시 확인할 수 있어요.</Text>
         )}
       </View>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.card },
-  header: { paddingHorizontal: 24, paddingTop: 24, paddingBottom: 8 },
-  title: { fontSize: 20, fontWeight: '700', color: colors.foreground, marginBottom: 8 },
-  subtitle: { fontSize: 14, color: colors.mutedForeground, lineHeight: 20 },
-  cardScroll: { flex: 1 },
-  cardList: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16, gap: 12 },
-  sectionTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.mutedForeground,
-    marginTop: 8,
-    marginBottom: 2,
-  },
-  card: {
-    backgroundColor: colors.input,
-    borderRadius: 16,
-    padding: 16,
-  },
-  cardTitle: { fontSize: 15, fontWeight: '700', color: colors.foreground, marginBottom: 6 },
-  requiredLabel: { fontSize: 12, fontWeight: '700', color: colors.destructive },
-  recommendedLabel: { fontSize: 12, fontWeight: '600', color: colors.mutedForeground },
-  cardDesc: { fontSize: 13, color: colors.mutedForeground, lineHeight: 19 },
-  statusText: { fontSize: 13, fontWeight: '600', color: colors.foreground, marginTop: 10 },
-  actionButton: {
-    marginTop: 10,
-    alignSelf: 'flex-start',
-    backgroundColor: colors.primary,
-    borderRadius: 20,
-    paddingVertical: 8,
-    paddingHorizontal: 18,
-  },
-  actionButtonText: { color: colors.foreground, fontSize: 13, fontWeight: '700' },
-  footer: { paddingHorizontal: 24, paddingTop: 12, paddingBottom: 28, alignItems: 'center' },
-  completeButton: {
-    backgroundColor: colors.primary,
-    borderRadius: 28,
-    paddingVertical: 14,
-    width: '100%',
-    alignItems: 'center',
-  },
-  completeButtonText: { fontSize: 16, fontWeight: '700', color: colors.foreground },
-  footerNote: { fontSize: 12, color: colors.mutedForeground, marginTop: 10 },
-  footerNoteRequired: { fontSize: 12, color: colors.destructive, marginTop: 10, textAlign: 'center', paddingHorizontal: 24 },
-});
