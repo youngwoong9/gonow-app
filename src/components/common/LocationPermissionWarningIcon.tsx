@@ -37,7 +37,7 @@ export default function LocationPermissionWarningIcon() {
                 className="bg-primary rounded-[20px] py-2 px-4"
                 onPress={() => { setExpanded(false); Linking.openSettings(); }}
               >
-                <Text className="text-sm text-foreground font-bold">설정으로 이동</Text>
+                <Text className="text-sm text-primaryForeground font-bold">설정으로 이동</Text>
               </TouchableOpacity>
             </View>
           </View>

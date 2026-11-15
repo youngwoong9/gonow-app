@@ -41,12 +41,12 @@ const AlarmListCard = memo(function AlarmListCard({
 }: Props) {
   return (
     <TouchableOpacity
-      className="flex-row items-center justify-between py-3.5 px-3.5 bg-card rounded-[18px] mb-2.5"
+      className="flex-row items-center justify-between py-3.5 px-3.5 bg-card border border-border rounded-[18px] mb-2.5"
       style={{
         shadowColor: colors.foreground,
         shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.08,
-        shadowRadius: 6,
+        shadowOpacity: 0.06,
+        shadowRadius: 4,
         elevation: 2,
       }}
       activeOpacity={0.7}

@@ -86,7 +86,7 @@ const MiniMonth = memo(function MiniMonth({
                     <Text
                       className={`text-[9px] font-normal ${
                         isToday
-                          ? 'text-foreground font-bold'
+                          ? 'text-primaryForeground font-bold'
                           : di === 0
                             ? 'text-destructive'
                             : di === 6

@@ -107,7 +107,7 @@ export default function MiniCalendar({ selectedDate, onSelectDate }: Props) {
                       !isCur
                         ? 'text-muted'
                         : isToday
-                          ? 'text-foreground font-bold'
+                          ? 'text-primaryForeground font-bold'
                           : isSelected
                             ? 'text-inverseText font-bold'
                             : isSunCol

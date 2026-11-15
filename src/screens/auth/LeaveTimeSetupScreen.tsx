@@ -145,7 +145,7 @@ export default function LeaveTimeSetupScreen() {
             }`}
             onPress={() => setMinutes(min)}
           >
-            <Text className={`text-sm font-medium ${minutes === min ? 'text-foreground font-bold' : 'text-mutedForeground'}`}>
+            <Text className={`text-sm font-medium ${minutes === min ? 'text-primaryForeground font-bold' : 'text-mutedForeground'}`}>
               {min}분
             </Text>
           </TouchableOpacity>
@@ -163,7 +163,7 @@ export default function LeaveTimeSetupScreen() {
         >
           {loading
             ? <ActivityIndicator color={colors.inverseText} />
-            : <Text className="text-base font-bold text-foreground">완료</Text>
+            : <Text className="text-base font-bold text-primaryForeground">완료</Text>
           }
         </TouchableOpacity>
       </View>

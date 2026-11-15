@@ -32,7 +32,7 @@ export function SegmentedToggle<T extends string>({ options, value, onChange }: 
             {opt.icon?.(selected)}
             <Text
               className={`text-[13px] ${
-                selected ? 'text-foreground font-bold' : 'text-mutedForeground font-semibold'
+                selected ? 'text-primaryForeground font-bold' : 'text-mutedForeground font-semibold'
               }`}
             >
               {opt.label}

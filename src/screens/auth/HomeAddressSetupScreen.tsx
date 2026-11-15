@@ -143,7 +143,7 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
             ? <ActivityIndicator color={colors.inverseText} />
             : saved
               ? <Feather name="check" size={20} className="text-inverseText" />
-              : <Text className="text-base font-bold text-foreground">{isOnboarding ? '다음' : '완료'}</Text>
+              : <Text className={`text-base font-bold ${isDisabled ? 'text-foreground' : 'text-primaryForeground'}`}>{isOnboarding ? '다음' : '완료'}</Text>
           }
         </TouchableOpacity>
       </View>

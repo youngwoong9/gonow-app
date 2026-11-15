@@ -57,7 +57,7 @@ function ToggleAlarmCard({
               className={`flex-1 items-center rounded-[11px] py-2 ${mode === m ? 'bg-primary' : ''}`}
               onPress={() => onSelect(m)}
             >
-              <Text className={`text-[13px] ${mode === m ? 'text-foreground font-bold' : 'text-mutedForeground font-semibold'}`}>
+              <Text className={`text-[13px] ${mode === m ? 'text-primaryForeground font-bold' : 'text-mutedForeground font-semibold'}`}>
                 {MODE_LABELS[m]}
               </Text>
             </TouchableOpacity>

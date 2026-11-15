@@ -15,7 +15,7 @@ export default function AlarmCardSkeleton() {
   const animatedStyle = useAnimatedStyle(() => ({ opacity: pulse.value }));
 
   return (
-    <View className="flex-row items-center py-3.5 px-3.5 bg-card rounded-[18px] mb-2.5">
+    <View className="flex-row items-center py-3.5 px-3.5 bg-card border border-border rounded-[18px] mb-2.5">
       <Animated.View className="w-10 h-10 rounded-[14px] bg-border mr-3" style={animatedStyle} />
       <View className="flex-1 justify-center">
         <Animated.View className="h-4 w-[55%] rounded-md bg-border mb-2" style={animatedStyle} />

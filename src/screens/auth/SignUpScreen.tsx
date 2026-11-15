@@ -204,7 +204,7 @@ export default function SignUpScreen() {
             onPress={handleNext}
             disabled={!canProceed}
           >
-            <Text className="text-base font-bold text-foreground">다음</Text>
+            <Text className={`text-base font-bold ${!canProceed ? 'text-foreground' : 'text-primaryForeground'}`}>다음</Text>
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>

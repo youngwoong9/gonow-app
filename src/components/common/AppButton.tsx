@@ -22,7 +22,7 @@ export function AppButton({
       style={({ pressed }) => [pressed && { opacity: 0.85 }, style as ViewStyle]}
       {...rest}
     >
-      <Text className="text-base font-bold text-foreground">{title}</Text>
+      <Text className={`text-base font-bold ${variant === 'primary' ? 'text-primaryForeground' : 'text-foreground'}`}>{title}</Text>
     </Pressable>
   );
 }

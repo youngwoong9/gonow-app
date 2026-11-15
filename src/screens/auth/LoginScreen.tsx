@@ -108,7 +108,7 @@ export default function LoginScreen() {
       }
 
       goToMainTabs();
-    } catch (e: any) {
+    } catch {
       Alert.alert('로그인 실패', '이메일 또는 비밀번호를 확인해주세요.');
     } finally {
       setLoading(false);
@@ -171,7 +171,7 @@ export default function LoginScreen() {
             >
               {loading
                 ? <ActivityIndicator color={colors.inverseText} />
-                : <Text className="text-base font-bold text-foreground">로그인</Text>
+                : <Text className="text-base font-bold text-primaryForeground">로그인</Text>
               }
             </TouchableOpacity>
 

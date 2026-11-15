@@ -92,8 +92,8 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
           <Text className="text-base font-semibold text-foreground">개인설정</Text>
           <TouchableOpacity onPress={handleSave} className="w-9 h-9 rounded-full bg-primary items-center justify-center" disabled={saving || fetching}>
             {saving
-              ? <ActivityIndicator size="small" color={colors.foreground} />
-              : <Feather name="check" size={20} className="text-foreground" />
+              ? <ActivityIndicator size="small" color={colors.primaryForeground} />
+              : <Feather name="check" size={20} className="text-primaryForeground" />
             }
           </TouchableOpacity>
         </View>

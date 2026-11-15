@@ -130,7 +130,7 @@ export default function ChangePasswordScreen() {
         >
           {loading
             ? <ActivityIndicator color={colors.inverseText} />
-            : <Text className="text-base font-bold text-foreground">저장</Text>
+            : <Text className={`text-base font-bold ${(!isValid || isMismatch || isSamePassword) ? 'text-foreground' : 'text-primaryForeground'}`}>저장</Text>
           }
         </TouchableOpacity>
       </View>

@@ -254,8 +254,8 @@ export default function PermissionSetupScreen() {
           {notificationGranted !== true && (
             <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={handleRequestNotification} disabled={requestingNotification}>
               {requestingNotification
-                ? <ActivityIndicator color={colors.inverseText} size="small" />
-                : <Text className="text-foreground text-[13px] font-bold">허용하기</Text>}
+                ? <ActivityIndicator color={colors.primaryForeground} size="small" />
+                : <Text className="text-primaryForeground text-[13px] font-bold">허용하기</Text>}
             </TouchableOpacity>
           )}
         </View>
@@ -270,8 +270,8 @@ export default function PermissionSetupScreen() {
           {locationStatus !== 'granted' && (
             <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={handleRequestLocation} disabled={requesting}>
               {requesting
-                ? <ActivityIndicator color={colors.inverseText} size="small" />
-                : <Text className="text-foreground text-[13px] font-bold">허용하기</Text>}
+                ? <ActivityIndicator color={colors.primaryForeground} size="small" />
+                : <Text className="text-primaryForeground text-[13px] font-bold">허용하기</Text>}
             </TouchableOpacity>
           )}
         </View>
@@ -287,7 +287,7 @@ export default function PermissionSetupScreen() {
               <Text className="text-[13px] font-semibold text-foreground mt-2.5">{alarmBadge}</Text>
               {alarmGranted !== true && (
                 <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openExactAlarmSettings}>
-                  <Text className="text-foreground text-[13px] font-bold">설정으로 이동</Text>
+                  <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -300,7 +300,7 @@ export default function PermissionSetupScreen() {
               <Text className="text-[13px] font-semibold text-foreground mt-2.5">{batteryBadge}</Text>
               {batteryIgnored !== true && (
                 <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openBatteryOptimizationSettings}>
-                  <Text className="text-foreground text-[13px] font-bold">설정으로 이동</Text>
+                  <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -314,7 +314,7 @@ export default function PermissionSetupScreen() {
               <Text className="text-[13px] font-semibold text-foreground mt-2.5">{fullScreenIntentBadge}</Text>
               {fullScreenIntentGranted !== true && (
                 <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openFullScreenIntentSettings}>
-                  <Text className="text-foreground text-[13px] font-bold">설정으로 이동</Text>
+                  <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -328,7 +328,7 @@ export default function PermissionSetupScreen() {
               <Text className="text-[13px] font-semibold text-foreground mt-2.5">{unusedAppRestrictionsBadge}</Text>
               {unusedAppRestrictionsDisabled !== true && (
                 <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openUnusedAppRestrictionsSettings}>
-                  <Text className="text-foreground text-[13px] font-bold">설정으로 이동</Text>
+                  <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -342,7 +342,7 @@ export default function PermissionSetupScreen() {
               <Text className="text-[13px] font-semibold text-foreground mt-2.5">{locationServicesBadge}</Text>
               {locationServicesEnabled !== true && (
                 <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openLocationServiceSettings}>
-                  <Text className="text-foreground text-[13px] font-bold">설정으로 이동</Text>
+                  <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -357,7 +357,7 @@ export default function PermissionSetupScreen() {
               <Text className="text-[13px] font-semibold text-foreground mt-2.5">{wifiScanBadge}</Text>
               {wifiScanAvailable !== true && (
                 <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openLocationScanningSettings}>
-                  <Text className="text-foreground text-[13px] font-bold">설정으로 이동</Text>
+                  <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -367,7 +367,7 @@ export default function PermissionSetupScreen() {
 
       <View className="px-6 pt-3 pb-7 items-center">
         <TouchableOpacity className="bg-primary rounded-[28px] py-3.5 w-full items-center" onPress={handleDone}>
-          <Text className="text-base font-bold text-foreground">확인</Text>
+          <Text className="text-base font-bold text-primaryForeground">확인</Text>
         </TouchableOpacity>
         {!requiredGranted ? (
           <Text className="text-xs text-destructive mt-2.5 text-center px-6">알림과 위치 권한(항상 허용), 이 두 가지는 꼭 켜주세요 — 없으면 알람이 울리지 않아요.</Text>

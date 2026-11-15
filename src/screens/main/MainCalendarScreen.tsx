@@ -22,8 +22,6 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import {
   FlatList,
   LayoutChangeEvent,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
   ScrollView,
   StyleSheet,
   Text,
@@ -194,7 +192,7 @@ const DayCell = memo(function DayCell({ day, di, isToday, dayWidth, dayEvents, a
             isPressed
               ? 'text-inverseText font-bold'
               : isToday
-                ? 'text-foreground font-bold'
+                ? 'text-primaryForeground font-bold'
                 : !isCur
                   ? 'text-muted'
                   : di === 0
@@ -308,8 +306,8 @@ const UpcomingSection = memo(function UpcomingSection({ upcoming, onItemPress }:
             return (
               <TouchableOpacity
                 key={u.id}
-                className="flex-row items-center gap-3 bg-card rounded-2xl p-3 mb-2.5"
-                style={{ shadowColor: colors.foreground, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 2 }}
+                className="flex-row items-center gap-3 bg-card border border-border rounded-[18px] p-3 mb-3.5"
+                style={{ shadowColor: colors.foreground, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 2 }}
                 activeOpacity={0.7}
                 onPress={() => onItemPress(u)}
               >
@@ -764,23 +762,23 @@ export default function MainCalendarScreen() {
         <View className="flex-1 rounded-2xl px-3 py-2.5 justify-between bg-input">
           <View className="flex-row items-center gap-1.5">
             <View className="w-[7px] h-[7px] rounded" style={{ backgroundColor: KIND_META.personal.color }} />
-            <Text className="text-xs font-semibold">개인</Text>
+            <Text className="text-xs font-semibold text-foreground">개인</Text>
           </View>
-          <Text className="text-[19px] font-extrabold mt-1">{monthStats.personal}<Text className="text-xs font-medium"> 건</Text></Text>
+          <Text className="text-[19px] font-extrabold mt-1 text-foreground">{monthStats.personal}<Text className="text-xs font-medium text-mutedForeground"> 건</Text></Text>
         </View>
         <View className="flex-1 rounded-2xl px-3 py-2.5 justify-between bg-input">
           <View className="flex-row items-center gap-1.5">
             <View className="w-[7px] h-[7px] rounded" style={{ backgroundColor: KIND_META.group.color }} />
-            <Text className="text-xs font-semibold">그룹</Text>
+            <Text className="text-xs font-semibold text-foreground">그룹</Text>
           </View>
-          <Text className="text-[19px] font-extrabold mt-1">{monthStats.group}<Text className="text-xs font-medium"> 건</Text></Text>
+          <Text className="text-[19px] font-extrabold mt-1 text-foreground">{monthStats.group}<Text className="text-xs font-medium text-mutedForeground"> 건</Text></Text>
         </View>
         <View className="flex-1 rounded-2xl px-3 py-2.5 justify-between bg-input">
           <View className="flex-row items-center gap-1.5">
             <View className="w-[7px] h-[7px] rounded" style={{ backgroundColor: KIND_META.lastTransit.color }} />
-            <Text className="text-xs font-semibold">막차</Text>
+            <Text className="text-xs font-semibold text-foreground">막차</Text>
           </View>
-          <Text className="text-[19px] font-extrabold mt-1">{monthStats.lastTransit}<Text className="text-xs font-medium"> 건</Text></Text>
+          <Text className="text-[19px] font-extrabold mt-1 text-foreground">{monthStats.lastTransit}<Text className="text-xs font-medium text-mutedForeground"> 건</Text></Text>
         </View>
       </View>
 
