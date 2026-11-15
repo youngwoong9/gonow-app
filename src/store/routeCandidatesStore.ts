@@ -18,7 +18,7 @@ import { RouteCandidate } from '@/src/api/journeys';
 // 기존 값을 그대로 둔다 — "이번엔 후보가 없었다"가 "원래 후보가 없다"를 뜻하지 않는다.
 const CANDIDATES_STORAGE_KEY = 'gonow_route_candidates'; // Record<key, JourneyCandidates>
 
-interface JourneyCandidates {
+export interface JourneyCandidates {
   candidates: RouteCandidate[];
   // candidates가 빈 배열인 확정된 이유 — "WALK_ONLY" | "ALL_ROUTES_LATE" | "NO_ROUTE_EXISTS" | null
   noCandidatesReason: string | null;

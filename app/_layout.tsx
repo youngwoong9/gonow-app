@@ -643,6 +643,15 @@ export default function RootLayout() {
           <Stack.Screen name="change-password" />
           <Stack.Screen name="permission-setup" />
           <Stack.Screen name="alarm-test" options={{ animation: 'slide_from_bottom' }} />
+          <Stack.Screen name="personal-alarm-edit" />
+          <Stack.Screen name="group-alarm-edit" />
+          <Stack.Screen name="last-transit-alarm-edit" />
+          <Stack.Screen name="personal-all-alarm-edit" />
+          <Stack.Screen name="group-all-alarm-edit" />
+          <Stack.Screen name="last-transit-all-alarm-edit" />
+          <Stack.Screen name="route-candidates" />
+          <Stack.Screen name="route-driving-map" />
+          <Stack.Screen name="route-map-detail" />
         </Stack>
         <StatusBar style={isDarkMode ? 'light' : 'dark'} />
       </ThemeProvider>
