@@ -12,19 +12,16 @@ import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
 import AlarmListCard from '@/src/components/common/AlarmListCard';
 import AlarmCardSkeleton from '@/src/components/common/AlarmCardSkeleton';
-import RouteCandidatesView from '@/src/screens/alarmManage/RouteCandidatesView';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
+import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  BackHandler,
   InteractionManager,
-  Platform,
   Text,
-  ToastAndroid,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -103,9 +100,10 @@ interface Props {
 }
 
 export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, onPersonalEdit, onGroupAdd, onGroupEdit, onLastTransitAdd, onLastTransitEdit, onArrivalPress, autoEditKind, autoEditId }: Props) {
+  const router = useRouter();
   const colors = useThemeColors();
   const ALARM_TYPE_META = useMemo(() => getAlarmTypeMeta(colors), [colors]);
-  const { selectedMonth, setSelectedDate, alarmVersion, bumpAlarmVersion } = useCalendarStore();
+  const { setSelectedDate, alarmVersion, bumpAlarmVersion } = useCalendarStore();
   // 최초 마운트 시점 값으로만 고정 — 이후 store의 selectedDate가 바뀌어도(InteractionManager로
   // 지연 갱신) 이 시트가 보여주는 날짜는 안 바뀐다(위 Props의 initialDate 주석 참고).
   const [viewDate] = useState(initialDate);
@@ -121,28 +119,24 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   const snapPoints = useMemo(() => ['88%'], []);
   const handleSheetChange = useCallback((index: number) => { if (index === -1) onClose(); }, [onClose]);
 
-  // 후보 알림 카드(2026-09-02 착수) — 개인/막차/그룹 카드 메인 영역을 탭하면 수정화면 대신 이걸
-  // 연다(수정은 카드 우측의 별도 연필 아이콘으로 이동). 이중 바텀시트 방지(2026-09-05) —
-  // 별도 시트를 새로 띄우는 대신 이 시트 안에서 view만 'list'↔'candidates'로 전환한다.
-  type ViewType = 'list' | 'candidates';
-  const [view, setView] = useState<ViewType>('list');
-  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId?: number; appointmentId?: number; destination: string; myStatus?: string; isDrivingJourney?: boolean; destLat?: number | null; destLng?: number | null } | null>(null);
+  // 후보 알림 카드 — 개인/막차/그룹 카드 메인 영역을 탭하면 수정화면 대신 이걸 연다(수정은
+  // 카드 우측의 별도 연필 아이콘으로 이동). 경로 후보 확인은 전체 화면 라우트라 이 시트
+  // 안에서 view를 전환할 필요가 없다 — 호출부(개인/그룹/막차 탭 핸들러, 자동진입 effect)는
+  // 전부 이 헬퍼만 거치므로 그대로 둔다. 자가용은 대중교통 목록 화면(/route-candidates)을
+  // 거치지 않고 바로 지도 화면(/route-driving-map)으로 보낸다.
   const openCandidates = (target: { journeyId?: number; appointmentId?: number; destination: string; myStatus?: string; isDrivingJourney?: boolean; destLat?: number | null; destLng?: number | null }) => {
-    setCandidatesSheet(target);
-    setView('candidates');
-  };
-
-  // list에서 곧장 진입하는 뷰라 뒤로가기(스와이프 포함)는 항상 list로 한 단계만 되돌린다 —
-  // AllAlarmSheet류의 view 스택 되돌리기 패턴과 동일(2026-08-26).
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (view === 'list') return false;
-      setView('list');
-      return true;
+    router.push({
+      pathname: target.isDrivingJourney ? '/route-driving-map' : '/route-candidates',
+      params: {
+        ...(target.journeyId != null && { journeyId: String(target.journeyId) }),
+        ...(target.appointmentId != null && { appointmentId: String(target.appointmentId) }),
+        destination: target.destination,
+        ...(target.myStatus != null && { myStatus: target.myStatus }),
+        ...(target.destLat != null && { destLat: String(target.destLat) }),
+        ...(target.destLng != null && { destLng: String(target.destLng) }),
+      },
     });
-    return () => sub.remove();
-  }, [view]);
+  };
 
   const [personal, setPersonal] = useState<AlarmCard[]>([]);
   const [group, setGroup] = useState<AlarmCard[]>([]);
@@ -274,24 +268,20 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
     <BottomSheet ref={bottomSheetRef} index={0} snapPoints={snapPoints} onChange={handleSheetChange}
       onClose={onClose} enablePanDownToClose enableDynamicSizing={false}
       handleIndicatorStyle={{ backgroundColor: colors.border, width: 40 }} backgroundStyle={{ backgroundColor: colors.card, borderRadius: 20 }}>
-      {view === 'list' && (
-      <>
-      {/* 헤더 */}
-      <View className="flex-row items-center justify-between px-4 py-3">
-        <TouchableOpacity className="flex-row items-center bg-input px-3 py-1.5 rounded-full gap-0.5" onPress={() => {
+      {/* 헤더 — 뒤로가기(오늘로 복귀) 왼쪽 고정, 날짜 가운데 정렬, 월 중복 표기 없이 한 줄로 */}
+      <View className="flex-row items-center px-3 pt-3 pb-4">
+        <TouchableOpacity className="w-9 h-9 rounded-full items-center justify-center" onPress={() => {
           // 오버레이를 먼저 닫고, 캘린더 쪽 selectedDate 갱신은 전환(오버레이 unmount)이 끝난
           // 뒤로 미룬다 — 라우트였던 시절 같은 틱에 실행하면 Fabric 크래시가 있었던 지점이라
           // (2026-08-24, "View already has a parent") 오버레이 전환으로 바뀐 뒤에도 보수적으로 유지.
           onClose();
           InteractionManager.runAfterInteractions(() => setSelectedDate(todayStr));
         }}>
-          <Feather name="chevron-left" size={20} className="text-foreground" />
-          <Text className="text-[15px] font-medium text-foreground">{selectedMonth}월</Text>
+          <Feather name="chevron-left" size={22} className="text-foreground" />
         </TouchableOpacity>
+        <Text className="flex-1 text-[17px] font-bold text-foreground text-center">{month}월 {date}일 {dayName}요일</Text>
+        <View className="w-9" />
       </View>
-
-      {/* 날짜 */}
-      <Text className="text-[13px] font-semibold text-destructive px-5 mb-5">{month}월 {date}일 {dayName}요일</Text>
 
       <BottomSheetScrollView className="flex-1" showsVerticalScrollIndicator={false}>
         {/* 개인 섹션 */}
@@ -343,12 +333,6 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car', destLat: alarm.destLat, destLng: alarm.destLng });
                 }}
                 onEditPress={() => {
-                  if (alarm.myStatus === 'MOVING') {
-                    Platform.OS === 'android'
-                      ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
-                      : Alert.alert('', '이동 중에는 수정할 수 없어요.');
-                    return;
-                  }
                   alarm.journeyId && onPersonalEdit(alarm.journeyId, alarm);
                 }}
                 navigating={navigatingId === alarm.id}
@@ -488,12 +472,6 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, destLat: alarm.destLat, destLng: alarm.destLng });
                 }}
                 onEditPress={() => {
-                  if (alarm.myStatus === 'MOVING') {
-                    Platform.OS === 'android'
-                      ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
-                      : Alert.alert('', '이동 중에는 수정할 수 없어요.');
-                    return;
-                  }
                   alarm.journeyId && onLastTransitEdit(alarm.journeyId, alarm);
                 }}
                 navigating={navigatingId === alarm.id}
@@ -505,22 +483,6 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
           ))}
         </View>
       </BottomSheetScrollView>
-      </>
-      )}
-
-      {/* ── 경로 후보(2026-09-05, 이중 바텀시트 방지로 같은 시트 내부 view로 전환) ── */}
-      {view === 'candidates' && candidatesSheet && (
-        <RouteCandidatesView
-          onBack={() => setView('list')}
-          journeyId={candidatesSheet.journeyId}
-          appointmentId={candidatesSheet.appointmentId}
-          destination={candidatesSheet.destination}
-          myStatus={candidatesSheet.myStatus}
-          isDrivingJourney={candidatesSheet.isDrivingJourney}
-          destLat={candidatesSheet.destLat}
-          destLng={candidatesSheet.destLng}
-        />
-      )}
     </BottomSheet>
   );
 }

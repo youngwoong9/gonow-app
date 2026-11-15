@@ -12,8 +12,6 @@ import { getToken } from '@/src/store/authStore';
 import { formatAmPmClock } from '@/src/utils/timeFormat';
 import {
   syncStagedAlarms,
-  sendArrivalAlarm,
-  sendArrivalConfirmAlarm,
   cancelStagedAlarms,
   AlarmType,
   sendDebugNotification,

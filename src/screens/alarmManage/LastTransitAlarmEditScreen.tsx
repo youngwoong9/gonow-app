@@ -11,17 +11,19 @@ import { buildCurrentSelection, REGISTERED_HOME_ID, withRegisteredHome } from '@
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { Feather } from '@expo/vector-icons';
-import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   BackHandler,
   Platform,
+  ScrollView,
   Text,
   TouchableOpacity,
-  View
+  View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 const journeysApi = createJourneysApi();
 
@@ -63,31 +65,33 @@ interface LastTransitAlarm {
   date?: string;
 }
 
-interface Props {
-  onClose: () => void;
-  initialMode: 'add' | 'edit';
-  editJourneyId?: number;
-  initialAlarm?: any;
-}
-
 const DEFAULT_ALARM: LastTransitAlarm = {
   id: '', home_name: '', home_address: '', home_lat: undefined, home_lng: undefined,
   repeat: ['안함'], enabled: true,
 };
 
-export default function LastTransitAlarmSheet({ onClose, initialMode, editJourneyId, initialAlarm }: Props) {
+// BottomSheet가 아니라 일반 화면이다 — PersonalAlarmEditScreen.tsx 상단 주석 참고(WheelPicker가
+// BottomSheetScrollView 안에서 스와이프를 못 받던 문제의 근본 해결). 막차는 WheelPicker를 안 써서
+// 그 버그 자체는 없었지만, 개인/그룹과 구조를 통일하기 위해 동일하게 전체 화면으로 전환한다.
+export default function LastTransitAlarmEditScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{ mode: 'add' | 'edit'; journeyId?: string; place?: string }>();
+  const initialMode = params.mode === 'edit' ? 'edit' : 'add';
+  const editJourneyId = params.journeyId ? Number(params.journeyId) : undefined;
   const colors = useThemeColors();
   const alarmTypeMeta = getAlarmTypeMeta(colors);
-  const bottomSheetRef = useRef<BottomSheet>(null);
-  const snapPoints = useMemo(() => ['88%'], []);
-  const { selectedDate, bumpAlarmVersion, setSelectedDate } = useCalendarStore();
+  const { selectedDate, bumpAlarmVersion } = useCalendarStore();
 
   const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces();
 
   const [view, setView] = useState<ViewType>('edit');
+  const [tempPlace, setTempPlace] = useState<SearchResult | null>(null);
+  // 귀가지 검색 화면 진입 시점의 스냅샷 — tempPlace(탭할 때마다 바뀜)와 분리해서, 목록 순서/
+  // "현재 설정된 주소" 배지가 탭 중에 흔들리지 않게 한다(addressSearchHelpers.ts 참고).
+  const [initialSelection, setInitialSelection] = useState<SearchResult | null>(null);
   const [editAlarm, setEditAlarm] = useState<LastTransitAlarm>(() => {
-    if (initialMode === 'edit' && editJourneyId && initialAlarm) {
-      return { ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId, home_name: initialAlarm.place };
+    if (initialMode === 'edit' && editJourneyId && params.place) {
+      return { ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId, home_name: params.place };
     }
     // 새 막차 알람은 목적지가 거의 항상 "집"이라 등록된 귀가지로 기본값을 채운다(수정 가능) —
     // 개인/그룹 모드와 달리 유일하게 디폴트 자동 채움을 적용하는 이유.
@@ -97,22 +101,17 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
       ...(homeName ? { home_name: homeName, home_address: homeAddress ?? '', home_lat: homeLat ?? undefined, home_lng: homeLng ?? undefined } : {}),
     };
   });
-  const [tempPlace, setTempPlace] = useState<SearchResult | null>(null);
-  // 귀가지 검색 화면 진입 시점의 스냅샷 — tempPlace(탭할 때마다 바뀜)와 분리해서, 목록 순서/
-  // "현재 설정된 주소" 배지가 탭 중에 흔들리지 않게 한다(addressSearchHelpers.ts 참고).
-  const [initialSelection, setInitialSelection] = useState<SearchResult | null>(null);
   const [saving, setSaving] = useState(false);
   const isEditMode = !!editAlarm.id;
 
-  // homePlace 화면(귀가지 검색)에서 뒤로가기(스와이프 포함)를 하면 edit으로 안 돌아가고 이
-  // 시트 전체가 닫혀버리는 문제 방지(2026-08-26, DailyAlarmOverlay의 시트 전체 닫기 핸들러와
-  // 같은 유형) — homePlace에서는 이 핸들러가 먼저 소비해서 edit으로 한 단계만 되돌리고,
-  // edit에서 누르면 소비하지 않고 넘겨서 상위(DailyAlarmOverlay)가 시트 전체를 닫도록 한다.
+  // homePlace 화면(귀가지 검색)에서 뒤로가기(스와이프 포함)를 하면 edit으로 안 돌아가고 화면이
+  // 통째로 닫혀버리는 문제 방지 — homePlace에서는 이 핸들러가 먼저 소비해서 edit으로 한 단계만
+  // 되돌리고, edit에서는 등록하지 않아 기본 동작(router.back())에 맡긴다.
   useEffect(() => {
-    if (Platform.OS !== 'android') return;
+    if (Platform.OS !== 'android' || view !== 'homePlace') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (view !== 'edit') { setView('edit'); return true; }
-      return false;
+      setView('edit');
+      return true;
     });
     return () => sub.remove();
   }, [view]);
@@ -121,19 +120,28 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
     loadPlaces().catch(() => {});
   }, [loadPlaces]);
 
-  const handleSheetChange = useCallback((index: number) => {
-    if (index === -1) onClose();
-  }, [onClose]);
-
   useEffect(() => {
     if (initialMode === 'edit' && editJourneyId) {
-      const base = initialAlarm
-        ? { ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId, home_name: initialAlarm.place }
+      const base = params.place
+        ? { ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId, home_name: params.place }
         : { ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId };
       openEdit(base);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const openEdit = async (alarm: LastTransitAlarm) => {
+    if (alarm.journeyId) {
+      try {
+        const res = await journeysApi.getJourney(alarm.journeyId);
+        setEditAlarm(fromJourneyDetail(res.data));
+      } catch {
+        setEditAlarm(alarm);
+      }
+    } else {
+      setEditAlarm(alarm);
+    }
+  };
 
   const openHomePlace = () => {
     const current = buildCurrentSelection('current_home', editAlarm.home_name, editAlarm.home_address, editAlarm.home_lat, editAlarm.home_lng);
@@ -153,19 +161,6 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
       // 등록된 귀가지 칩은 Member.home에서 온 값이라 즐겨찾기(Place)로 다시 저장할 필요가
       // 없다 — 그대로 저장하면 같은 주소의 중복 즐겨찾기가 생긴다.
       if (tempPlace.id !== REGISTERED_HOME_ID) savePlace(tempPlace).catch(() => {});
-    }
-    setView('edit');
-  };
-  const openEdit = async (alarm: LastTransitAlarm) => {
-    if (alarm.journeyId) {
-      try {
-        const res = await journeysApi.getJourney(alarm.journeyId);
-        setEditAlarm(fromJourneyDetail(res.data));
-      } catch {
-        setEditAlarm(alarm);
-      }
-    } else {
-      setEditAlarm(alarm);
     }
     setView('edit');
   };
@@ -213,12 +208,7 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
         }
       }
       bumpAlarmVersion();
-      // 과거 날짜에 반복 알람을 만들면 서버는 그대로 저장하지 않고 앵커를 가장 가까운 미래
-      // 발생일로 전진시킨다(ensureFutureDateTime) — 화면(selectedDate)은 그대로 과거 날짜에
-      // 머물러 있어서, 저장했는데 리스트에 아무것도 안 뜨는 것처럼 보이는 문제가 있었다.
-      // 실제로 날짜가 바뀐 경우 화면도 그 날짜로 따라가서 방금 만든 알람을 바로 보여준다.
-      if (payload.plan_date !== selectedDate) setSelectedDate(payload.plan_date);
-      onClose();
+      router.back();
     } catch (e: any) {
       console.error('막차 알람 저장 실패:', e);
       Alert.alert('저장 실패', extractApiErrorMessage(e?.message ?? '', '다시 시도해주세요.'));
@@ -251,7 +241,7 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
       }
     }
     bumpAlarmVersion();
-    onClose();
+    router.back();
   };
 
   const toggleRepeat = (day: string) => {
@@ -267,26 +257,15 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
   };
 
   return (
-    <BottomSheet
-      ref={bottomSheetRef}
-      index={0}
-      snapPoints={snapPoints}
-      onChange={handleSheetChange}
-      onClose={onClose}
-      enablePanDownToClose
-      enableDynamicSizing={false}
-      animateOnMount={false}
-      handleIndicatorStyle={{ backgroundColor: colors.border, width: 40 }}
-      backgroundStyle={{ backgroundColor: colors.card, borderRadius: 20 }}
-    >
+    <SafeAreaView className="flex-1 bg-card" edges={['top', 'bottom']}>
       {/* ── 수정/추가 화면 ── */}
       {view === 'edit' && (
         <>
           <View className="flex-row items-center justify-between px-5 py-4">
-            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={onClose}>
+            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={() => router.back()}>
               <Feather name="x" size={22} className="text-foreground" />
             </TouchableOpacity>
-            <Text className="text-base font-semibold text-foreground">{isEditMode ? '막차 알람 수정' : '막차 알람 추가'}</Text>
+            <Text className="text-base font-semibold text-foreground" numberOfLines={1}>{isEditMode ? '막차 알람 수정' : '막차 알람 추가'}</Text>
             <TouchableOpacity
               className="w-9 h-9 rounded-full items-center justify-center"
               style={{ backgroundColor: alarmTypeMeta.lastTransit.color }}
@@ -300,7 +279,7 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
             </TouchableOpacity>
           </View>
 
-          <BottomSheetScrollView
+          <ScrollView
             contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 }}
             showsVerticalScrollIndicator={false}
           >
@@ -333,7 +312,7 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
                       className={`w-9 h-9 rounded-full items-center justify-center ${selected ? 'bg-primary' : 'bg-input'}`}
                       onPress={() => toggleRepeat(full)}
                     >
-                      <Text className={`text-[13px] font-bold ${selected ? 'text-foreground' : 'text-mutedForeground'}`}>{short}</Text>
+                      <Text className={`text-[13px] font-bold ${selected ? 'text-primaryForeground' : 'text-mutedForeground'}`}>{short}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -347,7 +326,7 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
                 </TouchableOpacity>
               </View>
             )}
-          </BottomSheetScrollView>
+          </ScrollView>
         </>
       )}
 
@@ -376,7 +355,6 @@ export default function LastTransitAlarmSheet({ onClose, initialMode, editJourne
           />
         </>
       )}
-
-    </BottomSheet>
+    </SafeAreaView>
   );
 }

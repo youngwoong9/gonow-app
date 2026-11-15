@@ -1,45 +1,29 @@
 import { useThemeColors } from '@/src/hooks/useThemeColors';
-import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
-import MiniCalendar from '@/src/components/common/MiniCalendar';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
 import AlarmListCard from '@/src/components/common/AlarmListCard';
 import AlarmCardSkeleton from '@/src/components/common/AlarmCardSkeleton';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
-import { createJourneysApi, ensureFutureDateTime, getRepeatLabel, LastTransitJourneyPayload, JourneyDetail, maskToRepeatDays, nextOccurrenceDate, repeatDaysToMask, targetTimeToAmpmHourMinute } from '@/src/api/journeys';
+import { createJourneysApi, getRepeatLabel, maskToRepeatDays, nextOccurrenceDate, repeatDaysToMask, targetTimeToAmpmHourMinute } from '@/src/api/journeys';
 import { getAlarmTypeMeta } from '@/src/utils/alarmTypeMeta';
 import { alarmService } from '@/src/services/alarmService';
-import RouteCandidatesView from '@/src/screens/alarmManage/RouteCandidatesView';
 import { extractApiErrorMessage } from '@/src/utils/notifications';
-import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
 import { toTransportMode, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
 import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
 import { subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
-import { usePlaces } from '@/src/hooks/usePlaces';
-import { buildCurrentSelection, REGISTERED_HOME_ID, withRegisteredHome } from '@/src/utils/addressSearchHelpers';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
-import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
+import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Platform, Text, ToastAndroid, TouchableOpacity, View } from 'react-native';
+import { Alert, Platform, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const journeysApi = createJourneysApi();
 const alarmsApi = createAlarmsApi();
 
 const DAY_LABEL = ['일', '월', '화', '수', '목', '금', '토'];
-const REPEAT_DAYS = [
-  { short: '월', full: '월요일마다' },
-  { short: '화', full: '화요일마다' },
-  { short: '수', full: '수요일마다' },
-  { short: '목', full: '목요일마다' },
-  { short: '금', full: '금요일마다' },
-  { short: '토', full: '토요일마다' },
-  { short: '일', full: '일요일마다' },
-];
 
-type ViewType = 'list' | 'edit' | 'homePlace' | 'date' | 'candidates';
 
 interface LastTransitAlarm {
   id: string;
@@ -82,56 +66,23 @@ function fromAlarmItem(item: AlarmItem): LastTransitAlarm {
   };
 }
 
-function fromJourneyDetail(d: JourneyDetail, planDate: string): LastTransitAlarm {
-  return {
-    id: String(d.journey_id),
-    journeyId: d.journey_id,
-    home_name: d.dest_name,
-    home_address: d.dest_address,
-    home_lat: d.dest_lat,
-    home_lng: d.dest_lng,
-    repeat: maskToRepeatDays(d.repeat_days),
-    enabled: d.is_active,
-    // target_time은 서버 재계산 결과일 뿐이라 plan_date(=어느 밤인지)를 그대로 쓴다.
-    date: planDate,
-    departureAlarmTime: null,
-    targetTime: d.target_time,
-    targetTimeKnown: d.target_time != null,
-  };
-}
-
-function formatDateLabel(dateStr: string): string {
-  const d = new Date(dateStr + 'T00:00:00');
-  return `${d.getFullYear()}년 ${String(d.getMonth() + 1).padStart(2, '0')}월 ${String(d.getDate()).padStart(2, '0')}일 ${DAY_LABEL[d.getDay()]}요일`;
-}
 function formatCardDate(dateStr: string): string {
   const d = new Date(dateStr + 'T00:00:00');
   return `${d.getMonth() + 1}월 ${d.getDate()}일 ${DAY_LABEL[d.getDay()]}요일`;
-}
-
-// 이 화면은 백그라운드 GPS 추적 때문에 자정을 넘겨서도 계속 떠 있을 수 있는 앱(모듈은 앱
-// 시작/마지막 리로드 시점에 딱 한 번만 평가됨)이라, 모듈 최상단 상수로 고정해두면 자정이
-// 지나도 값이 안 바뀌는 버그가 생긴다(2026-08-25 발견 — 막차 "이미 지남" 판정에 이 값을
-// 쓰는데, 날짜가 하루 밀려서 판정이 틀어질 수 있었음). 호출 시점마다 새로 계산한다.
-function getTodayStr(): string {
-  const t = new Date();
-  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
 }
 
 function isRepeatingAlarm(repeat: string[]): boolean {
   return !repeat.includes('안함') && repeat.length > 0;
 }
 
-const DEFAULT_ALARM: LastTransitAlarm = {
-  id: '', home_name: '', home_address: '', home_lat: undefined, home_lng: undefined,
-  repeat: ['안함'], enabled: true, date: '',
-  departureAlarmTime: null, targetTime: null,
-};
-
 // className으로 못 옮기는 곳(서드파티 컴포넌트 전용 prop·Platform.OS 분기)에만 쓰는 정적 스타일.
 const contentStyle = { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 };
 
+// 생성/수정은 전체 화면 라우트(LastTransitAllAlarmEditScreen)다 — 이 컴포넌트는
+// 'list'+'candidates'만 바텀시트로 남는다. 저장/삭제 후 그 화면이 bumpAlarmVersion()을
+// 부르면 아래 loadAlarms가 alarmVersion 구독으로 알아서 재조회한다.
 export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Props) {
+  const router = useRouter();
   const colors = useThemeColors();
   const alarmTypeMeta = useMemo(() => getAlarmTypeMeta(colors), [colors]);
   // 라이트/다크에 따라 값이 바뀌어야 해서 모듈 상수가 아니라 렌더마다 계산한다.
@@ -141,27 +92,13 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
   const insets = useSafeAreaInsets();
   const snapPoints = useMemo(() => ['88%'], []);
   const { bumpAlarmVersion, alarmVersion } = useCalendarStore();
-  const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces();
 
-  const [view, setView] = useState<ViewType>('list');
   const [alarms, setAlarms] = useState<LastTransitAlarm[]>([]);
   // 시트는 터치 즉시 열고, 카드 목록 API 응답을 기다리는 동안엔 AlarmCardSkeleton으로
   // 대체한다(응답 도착 시 그 자리에 실제 카드로 교체) — loaded는 그 전환 시점만 표시.
   const [loaded, setLoaded] = useState(false);
-  const [editAlarm, setEditAlarm] = useState<LastTransitAlarm>(DEFAULT_ALARM);
-  const [tempPlace, setTempPlace] = useState<SearchResult | null>(null);
-  // 귀가지 검색 화면 진입 시점의 스냅샷 — tempPlace(탭할 때마다 바뀜)와 분리해서, 목록 순서/
-  // "현재 설정된 주소" 배지가 탭 중에 흔들리지 않게 한다(addressSearchHelpers.ts 참고).
-  const [initialSelection, setInitialSelection] = useState<SearchResult | null>(null);
-  const [saving, setSaving] = useState(false);
-  // 후보 알림 카드(2026-09-04) — DailyAlarmScreen과 동일한 패턴을 여기(타입별 전체 목록
-  // 시트)에도 적용. 이 화면은 이번 세션 초반엔 빠져있었던 곳이라 뒤늦게 추가.
-  const [candidatesSheet, setCandidatesSheet] = useState<{ journeyId: number; destination: string; myStatus?: string; destLat?: number; destLng?: number } | null>(null);
   // DEPARTING 카드 문구 분기용
   const routeCandidatesByKey = useRouteCandidatesStore((s) => s.byKey);
-  const isEditMode = !!editAlarm.id;
-
-  useEffect(() => { loadPlaces().catch(() => {}); }, [loadPlaces]);
 
   // 재조회(loadAlarms)와 실시간 패치(subscribeAlarmLocationUpdate)가 거의 동시에 발생할 때,
   // 먼저 나간 재조회가 네트워크 지연으로 나중에 도착하면 이미 반영된 최신 패치를 덮어써버리는
@@ -199,23 +136,8 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
     });
   }, []);
 
-  // 이 시트는 새 화면(라우트)이 아니라 MainCalendarScreen 위에 얹힌 오버레이라, MainCalendarScreen
-  // 이 하단바 시트 전체를 닫는 뒤로가기 핸들러를 별도로 갖고 있다(2026-08-25). 그 핸들러가
-  // "시트가 열려 있으면 통째로 닫는다"는 식으로만 판단해서, 이 시트 안에서 카드를 눌러 수정
-  // 화면(edit)까지 들어간 상태로 뒤로가기(스와이프 포함)를 하면 목록(list)으로 안 돌아가고
-  // 시트 전체가 닫혀버렸다(2026-08-26 발견). view 스택 한 단계만 되돌리고, list에서 누르면
-  // 그제서야 상위 핸들러가 시트 전체를 닫도록 이번 이벤트를 소비하지 않고 넘긴다.
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (view === 'list') return false;
-      // candidates는 list에서 곧장 진입하므로 edit이 아니라 list로 되돌린다.
-      setView(view === 'edit' || view === 'candidates' ? 'list' : 'edit');
-      return true;
-    });
-    return () => sub.remove();
-  }, [view]);
-
+  // 알람 생성/수정과 경로 후보 확인(각각 전체 화면 라우트)은 이 목록 시트와 별도
+  // 컴포넌트다 — 이 시트는 이제 'list' 하나뿐이라 서브뷰 전환용 BackHandler가 필요 없다.
   const consumedEditIdRef = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!initialEditId || alarms.length === 0) return;
@@ -223,128 +145,12 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
     const match = alarms.find((a) => a.journeyId === initialEditId);
     if (match) {
       consumedEditIdRef.current = initialEditId;
-      openEdit(match);
+      router.push({ pathname: '/last-transit-all-alarm-edit', params: { journeyId: String(initialEditId) } });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialEditId, alarms]);
 
   const handleSheetChange = useCallback((index: number) => { if (index === -1) onClose(); }, [onClose]);
-
-  const openAdd = () => {
-    // 새 막차 알람은 목적지가 거의 항상 "집"이라 등록된 귀가지로 기본값을 채운다(수정 가능).
-    const { homeName, homeAddress, homeLat, homeLng } = useMemberSettingStore.getState();
-    setEditAlarm({
-      ...DEFAULT_ALARM,
-      date: getTodayStr(),
-      ...(homeName ? { home_name: homeName, home_address: homeAddress ?? '', home_lat: homeLat ?? undefined, home_lng: homeLng ?? undefined } : {}),
-    });
-    setView('edit');
-  };
-
-  const openEdit = async (alarm: LastTransitAlarm) => {
-    if (alarm.isActive) return;
-    if (alarm.journeyId) {
-      try {
-        const res = await journeysApi.getJourney(alarm.journeyId);
-        setEditAlarm(fromJourneyDetail(res.data, alarm.date));
-      } catch {
-        setEditAlarm(alarm);
-      }
-    } else {
-      setEditAlarm(alarm);
-    }
-    setView('edit');
-  };
-
-  const openHomePlace = () => {
-    const current = buildCurrentSelection('current_home', editAlarm.home_name, editAlarm.home_address, editAlarm.home_lat, editAlarm.home_lng);
-    setTempPlace(current);
-    setInitialSelection(current);
-    setView('homePlace');
-  };
-
-  const handleHomePlaceConfirm = () => {
-    if (tempPlace?.lat && tempPlace?.lng) {
-      setEditAlarm((prev) => ({ ...prev, home_name: tempPlace.name, home_address: tempPlace.address, home_lat: tempPlace.lat, home_lng: tempPlace.lng }));
-      // 등록된 귀가지 칩은 Member.home에서 온 값이라 즐겨찾기(Place)로 다시 저장할 필요가
-      // 없다 — 그대로 저장하면 같은 주소의 중복 즐겨찾기가 생긴다.
-      if (tempPlace.id !== REGISTERED_HOME_ID) savePlace(tempPlace).catch(() => {});
-    }
-    setView('edit');
-  };
-
-  const saveWithBaseDate = async (baseDate: string) => {
-    setSaving(true);
-    try {
-      // 막차 지남 여부는 서버가 실제 경로 조회로 판단(NO_ROUTE) — 여기선 과거 날짜만 막는다.
-      const todayStr = getTodayStr();
-      const hasRepeat = !editAlarm.repeat.includes('안함') && editAlarm.repeat.length > 0;
-      const repeatMask = repeatDaysToMask(editAlarm.repeat);
-      const isPastDate = baseDate < todayStr;
-      if (isPastDate && !hasRepeat) {
-        Alert.alert('시간 오류', '이미 지난 날짜입니다. 날짜를 다시 설정해주세요.');
-        setSaving(false);
-        return;
-      }
-      const plan_date = isPastDate && hasRepeat
-        ? ensureFutureDateTime(baseDate, `${baseDate}T00:00:00`, repeatMask).plan_date
-        : baseDate;
-      const payload: LastTransitJourneyPayload = {
-        plan_date,
-        dest_name: editAlarm.home_name,
-        dest_address: editAlarm.home_address,
-        dest_lat: editAlarm.home_lat!,
-        dest_lng: editAlarm.home_lng!,
-        repeat_days: repeatMask,
-      };
-
-      if (isEditMode && editAlarm.journeyId) {
-        // priority_override는 이제 서버(Journey 엔티티)가 수정 시점에 직접 리셋한다
-        // (JourneyService.updateLastTransitJourney 참고) — 프론트가 따로 지울 것 없음. 후보 카드
-        // 캐시 정리도 updateLastTransit이 처리한다.
-        const res = await journeysApi.updateLastTransit(editAlarm.journeyId, payload);
-        if (res.data.journey_status === 'READY') {
-          alarmService.start({ alarmType: 'lastTransit', destination: editAlarm.home_name, journeyId: editAlarm.journeyId, destLat: editAlarm.home_lat, destLng: editAlarm.home_lng, transportMode: toTransportMode(false), isLastMode: true, repeatDays: payload.repeat_days });
-        } else if (res.data.journey_status === 'SCHEDULED') {
-          alarmService.stop(editAlarm.journeyId);
-        }
-      } else {
-        const res = await journeysApi.createLastTransit(payload);
-        if (res.data.journey_status === 'READY') {
-          alarmService.start({ alarmType: 'lastTransit', destination: editAlarm.home_name, journeyId: res.data.journey_id, destLat: editAlarm.home_lat, destLng: editAlarm.home_lng, transportMode: toTransportMode(false), isLastMode: true, repeatDays: payload.repeat_days });
-        }
-      }
-      await loadAlarms();
-      bumpAlarmVersion();
-      setView('list');
-    } catch (e: any) {
-      Alert.alert('저장 실패', extractApiErrorMessage(e?.message ?? '', '다시 시도해주세요.'));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleSave = async () => {
-    if (!editAlarm.home_name) { Alert.alert('귀가지를 선택해주세요.'); return; }
-    if (!isEditMode && (!editAlarm.home_lat || !editAlarm.home_lng)) { Alert.alert('귀가지를 선택해주세요.'); return; }
-    if (!editAlarm.date) { Alert.alert('날짜를 선택해주세요.'); return; }
-    if (!(await checkCoreAlarmPermissions())) return;
-
-    await saveWithBaseDate(editAlarm.date);
-  };
-
-  const handleDelete = async () => {
-    if (editAlarm.journeyId) {
-      try {
-        await journeysApi.deleteJourney(editAlarm.journeyId);
-        // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
-        alarmService.stop(editAlarm.journeyId);
-      } catch (e: any) { Alert.alert('삭제 실패', extractApiErrorMessage(e?.message ?? '', '다시 시도해주세요.')); return; }
-    }
-    setAlarms((prev) => prev.filter((a) => a.id !== editAlarm.id));
-    bumpAlarmVersion();
-    setView('list');
-  };
 
   const toggleAlarm = (alarm: LastTransitAlarm) => {
     const newEnabled = !alarm.enabled;
@@ -375,24 +181,13 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
     }
   };
 
-  const toggleRepeat = (day: string) => {
-    setEditAlarm((prev) => {
-      if (day === '안함') return { ...prev, repeat: ['안함'] };
-      const has = prev.repeat.includes(day);
-      let next = has ? prev.repeat.filter((r) => r !== day) : prev.repeat.filter((r) => r !== '안함').concat(day);
-      if (next.length === 0) next = ['안함'];
-      return { ...prev, repeat: next };
-    });
-  };
-
   return (
     <BottomSheet ref={bottomSheetRef} index={0} snapPoints={snapPoints} onChange={handleSheetChange}
       onClose={onClose} enablePanDownToClose enableDynamicSizing={false}
       handleIndicatorStyle={indicatorStyle} backgroundStyle={backgroundStyle}>
 
       {/* ── 목록 ── */}
-      {view === 'list' && (
-        <View className="flex-1">
+      <View className="flex-1">
           <View className="flex-row items-center justify-between px-5 py-4">
             <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={onClose}><Feather name="x" size={22} className="text-foreground" /></TouchableOpacity>
             <Text className="text-base font-semibold text-foreground">막차</Text>
@@ -420,9 +215,9 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
                 myStatus: alarm.myStatus,
                 noCandidatesReason: alarm.journeyId != null ? routeCandidatesByKey[`j_${alarm.journeyId}`]?.noCandidatesReason : null,
               });
-              // MOVING은 편집 자체를 막는다(alarm.isActive) — 도착 완료는 더 이상 흐림 처리하지
-              // 않는다(언제든 편집 가능한 카드를 "비활성"처럼 보여주는 신호가 돼 오해를 줬음).
-              const dimmed = alarm.isActive;
+              // MOVING이어도 이제 수정 가능하므로(백엔드 UNMODIFIABLE_STATUSES 폐지) 더 이상
+              // 흐림 처리하지 않는다 — 언제든 편집 가능한 카드를 "비활성"처럼 보여주면 오해를 준다
+              // (그룹 약속이 이미 같은 이유로 dim을 제거한 전례와 동일).
               return (
               <SwipeableAlarmCard key={alarm.id} colors={colors} onDelete={async () => {
                 if (alarm.journeyId) {
@@ -440,7 +235,6 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
                   meta={alarmTypeMeta.lastTransit}
                   place={alarm.home_name}
                   dateLabel={alarm.date ? formatCardDate(alarm.date) : undefined}
-                  dimmed={dimmed}
                   display={display}
                   trailing={<>
                     <MaterialCommunityIcons name="bus-side" size={15} color={alarmTypeMeta.lastTransit.color} />
@@ -449,21 +243,24 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
                     )}
                   </>}
                   onPress={() => {
-                    // 후보 알림 카드(2026-09-04) — DailyAlarmScreen과 동일하게 메인 영역
-                    // 탭은 수정 대신 경로 후보 확인. 수정은 우측 연필 아이콘으로 이동. 이중
-                    // 바텀시트 방지(2026-09-05) — 별도 시트 대신 같은 시트 내부 view 전환.
+                    // 후보 알림 카드 — DailyAlarmScreen과 동일하게 메인 영역 탭은 수정 대신
+                    // 경로 후보 확인. 수정은 우측 연필 아이콘으로 이동. 막차는 항상
+                    // 대중교통이라 isDrivingJourney는 넘기지 않는다.
                     if (!alarm.journeyId) return;
-                    setCandidatesSheet({ journeyId: alarm.journeyId, destination: alarm.home_name, myStatus: alarm.myStatus, destLat: alarm.home_lat, destLng: alarm.home_lng });
-                    setView('candidates');
+                    router.push({
+                      pathname: '/route-candidates',
+                      params: {
+                        journeyId: String(alarm.journeyId),
+                        destination: alarm.home_name,
+                        ...(alarm.myStatus != null && { myStatus: alarm.myStatus }),
+                        ...(alarm.home_lat != null && { destLat: String(alarm.home_lat) }),
+                        ...(alarm.home_lng != null && { destLng: String(alarm.home_lng) }),
+                      },
+                    });
                   }}
                   onEditPress={() => {
-                    if (alarm.isActive) {
-                      Platform.OS === 'android'
-                        ? ToastAndroid.show('이동 중에는 수정할 수 없어요.', ToastAndroid.SHORT)
-                        : Alert.alert('', '이동 중에는 수정할 수 없어요.');
-                      return;
-                    }
-                    openEdit(alarm);
+                    if (!alarm.journeyId) return;
+                    router.push({ pathname: '/last-transit-all-alarm-edit', params: { journeyId: String(alarm.journeyId) } });
                   }}
                   navigating={navigatingId === alarm.id}
                   onNavigatePress={() => handleNavigate(alarm)}
@@ -477,119 +274,12 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
           <TouchableOpacity
             className="absolute right-5 w-14 h-14 rounded-[20px] bg-primary items-center justify-center"
             style={{ bottom: 24 + insets.bottom, shadowColor: colors.shadow, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.2, shadowRadius: 6, elevation: 4 }}
-            onPress={openAdd}
+            onPress={() => router.push({ pathname: '/last-transit-all-alarm-edit', params: {} })}
             activeOpacity={0.85}
           >
-            <Feather name="plus" size={24} className="text-foreground" />
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {/* ── 수정/추가 ── */}
-      {view === 'edit' && (
-        <>
-          <View className="flex-row items-center justify-between px-5 py-4">
-            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={() => setView('list')}><Feather name="x" size={22} className="text-foreground" /></TouchableOpacity>
-            <Text className="text-base font-semibold text-foreground">{isEditMode ? '막차 알람 수정' : '막차 알람 추가'}</Text>
-            <TouchableOpacity className="w-9 h-9 rounded-full items-center justify-center" style={{ backgroundColor: alarmTypeMeta.lastTransit.color }} onPress={handleSave} disabled={saving}>
-              {saving ? <ActivityIndicator size="small" color={colors.inverseText} /> : <Feather name="check" size={20} className="text-inverseText" />}
-            </TouchableOpacity>
-          </View>
-
-          <BottomSheetScrollView contentContainerStyle={contentStyle} showsVerticalScrollIndicator={false}>
-            <TouchableOpacity className="flex-row items-center gap-2.5 bg-input rounded-2xl px-[14px] py-[14px] mb-4" onPress={() => setView('date')} activeOpacity={0.7}>
-              <Feather name="calendar" size={17} color={alarmTypeMeta.lastTransit.color} />
-              <Text className="flex-1 text-[15px] font-semibold text-foreground">{editAlarm.date ? formatDateLabel(editAlarm.date) : '날짜 선택'}</Text>
-              <Feather name="chevron-right" size={16} className="text-mutedForeground" />
-            </TouchableOpacity>
-
-            <View className="items-center py-6 bg-input rounded-2xl mb-4">
-              <Text className="text-[36px] font-bold text-foreground mb-[10px]">막차</Text>
-              <Text className="text-[13px] text-mutedForeground text-center leading-5 px-6">설정한 귀가지까지의 막차를 기준으로 알람을 드립니다.</Text>
-            </View>
-
-            <View className="mb-4">
-              <Text className="text-xs font-semibold text-mutedForeground mb-2">귀가지</Text>
-              <TouchableOpacity className="flex-row items-center gap-2.5 bg-input rounded-2xl px-[14px] py-[14px] mb-4" onPress={openHomePlace} activeOpacity={0.7}>
-                <Feather name="map-pin" size={17} color={alarmTypeMeta.lastTransit.color} />
-                <Text className="flex-1 text-[15px] font-semibold text-foreground">{editAlarm.home_name || '귀가지 선택'}</Text>
-                <Feather name="chevron-right" size={16} className="text-mutedForeground" />
-              </TouchableOpacity>
-            </View>
-
-            <View className="mb-4">
-              <Text className="text-xs font-semibold text-mutedForeground mb-2">반복</Text>
-              <View className="flex-row justify-between">
-                {REPEAT_DAYS.map(({ short, full }) => {
-                  const selected = editAlarm.repeat.includes(full);
-                  return (
-                    <TouchableOpacity
-                      key={full}
-                      className={`w-9 h-9 rounded-full items-center justify-center ${selected ? 'bg-primary' : 'bg-input'}`}
-                      onPress={() => toggleRepeat(full)}
-                    >
-                      <Text className={`text-[13px] font-bold ${selected ? 'text-foreground' : 'text-mutedForeground'}`}>{short}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-
-            {isEditMode && (
-              <View className="items-center mt-2">
-                <TouchableOpacity className="bg-destructive rounded-[24px] py-[14px] px-12" onPress={handleDelete}><Text className="text-base font-semibold text-inverseText">알람삭제</Text></TouchableOpacity>
-              </View>
-            )}
-          </BottomSheetScrollView>
-        </>
-      )}
-
-      {/* ── 날짜 선택 ── */}
-      {view === 'date' && (
-        <>
-          <View className="flex-row items-center justify-between px-5 py-4">
-            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={() => setView('edit')}><Feather name="chevron-left" size={22} className="text-foreground" /></TouchableOpacity>
-            <Text className="text-base font-semibold text-foreground">날짜 선택</Text>
-            <TouchableOpacity className="w-9 h-9 rounded-full items-center justify-center" style={{ backgroundColor: alarmTypeMeta.lastTransit.color }} onPress={() => setView('edit')}><Feather name="check" size={20} className="text-inverseText" /></TouchableOpacity>
-          </View>
-          <BottomSheetScrollView contentContainerStyle={contentStyle} showsVerticalScrollIndicator={false}>
-            <MiniCalendar
-              selectedDate={editAlarm.date}
-              onSelectDate={(date) => { setEditAlarm((prev) => ({ ...prev, date })); setView('edit'); }}
-            />
-          </BottomSheetScrollView>
-        </>
-      )}
-
-      {/* ── 귀가지 ── */}
-      {view === 'homePlace' && (
-        <>
-          <View className="flex-row items-center justify-between px-5 py-4">
-            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={() => setView('edit')}><Feather name="chevron-left" size={22} className="text-foreground" /></TouchableOpacity>
-            <Text className="text-base font-semibold text-foreground">귀가지</Text>
-            <TouchableOpacity className="w-9 h-9 rounded-full items-center justify-center" style={{ backgroundColor: alarmTypeMeta.lastTransit.color }} onPress={handleHomePlaceConfirm}><Feather name="check" size={20} className="text-inverseText" /></TouchableOpacity>
-          </View>
-          <AddressSearchView
-            key={searchKey}
-            initialResults={withRegisteredHome(places, initialSelection)}
-            selectedId={tempPlace?.id}
-            onSelect={(item) => setTempPlace(item)}
-            onDeleteServerPlace={deletePlace}
-          />
-        </>
-      )}
-
-      {/* ── 경로 후보(2026-09-05, 이중 바텀시트 방지로 같은 시트 내부 view로 전환) ── */}
-      {view === 'candidates' && candidatesSheet && (
-        <RouteCandidatesView
-          onBack={() => setView('list')}
-          journeyId={candidatesSheet.journeyId}
-          destination={candidatesSheet.destination}
-          myStatus={candidatesSheet.myStatus}
-          destLat={candidatesSheet.destLat}
-          destLng={candidatesSheet.destLng}
-        />
-      )}
+            <Feather name="plus" size={24} className="text-primaryForeground" />
+        </TouchableOpacity>
+      </View>
     </BottomSheet>
   );
 }

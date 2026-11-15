@@ -1,0 +1,494 @@
+import { useThemeColors } from '@/src/hooks/useThemeColors';
+import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
+import { dedupeCurrentAgainstPlaces } from '@/src/utils/addressSearchHelpers';
+import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
+import { WheelPicker } from '@/src/components/common/WheelPicker';
+import { createAppointmentsApi } from '@/src/api/appointments';
+import { defaultBaseUrl, getErrorMessage } from '@/src/api/client';
+import { alarmService } from '@/src/services/alarmService';
+import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
+import { getAlarmTypeMeta } from '@/src/utils/alarmTypeMeta';
+import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
+import { targetTimeToAmpmHourMinute } from '@/src/api/journeys';
+import { createMembersApi } from '@/src/api/members';
+import { usePlaces } from '@/src/hooks/usePlaces';
+import { useCalendarStore } from '@/src/store/calendarStore';
+import { useAppointmentStatusStore } from '@/src/store/appointmentStatusStore';
+import { useAppointmentDeletionGuard } from '@/src/hooks/useAppointmentDeletionGuard';
+import { Entypo, Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, BackHandler, Platform, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+const AMPM = ['오전', '오후'];
+const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
+// 5분 단위(캐시 적중률 — subway_schedule.py의 MODE_DEADLINE 캐시 키가 분 단위까지 포함함)
+const MINUTES = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
+
+type MemberTransport = 'public' | 'car';
+interface Member { id: string; name: string; isMe: boolean; isHost?: boolean; transport?: MemberTransport; }
+type Transport = 'public' | 'car';
+
+interface GroupAlarm {
+  id: string;
+  appointmentId?: number;
+  ampm: string; hour: string; minute: string;
+  dest_name: string; dest_address: string; dest_lat?: number; dest_lng?: number;
+  members: Member[]; inviteCode: string;
+  transport: Transport;
+  isCurrentUserHost?: boolean;
+  date?: string;
+}
+
+const appointmentsApi = createAppointmentsApi();
+const membersApi = createMembersApi();
+
+function toTargetTime(date: string, ampm: string, hour: string, minute: string): string {
+  let h = parseInt(hour, 10);
+  if (ampm === '오후' && h !== 12) h += 12;
+  if (ampm === '오전' && h === 12) h = 0;
+  return `${date}T${String(h).padStart(2, '0')}:${minute}:00`;
+}
+
+const DEFAULT_ALARM: GroupAlarm = {
+  id: '', ampm: '오전', hour: '7', minute: '00',
+  dest_name: '', dest_address: '', dest_lat: undefined, dest_lng: undefined,
+  members: [{ id: 'me', name: '가가가(본인)', isMe: true }], inviteCode: '',
+  transport: 'public' as Transport,
+};
+
+type ViewType = 'edit' | 'place';
+
+// BottomSheet가 아니라 일반 화면이다 — PersonalAlarmEditScreen.tsx 상단 주석 참고(WheelPicker가
+// BottomSheetScrollView 안에서 스와이프 제스처를 못 받던 문제의 근본 해결).
+export default function GroupAlarmEditScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{ mode: 'create' | 'edit'; appointmentId?: string; place?: string; ampm?: string; time?: string; transport?: Transport }>();
+  const initialMode = params.mode === 'edit' ? 'edit' : 'create';
+  const editAppointmentId = params.appointmentId ? Number(params.appointmentId) : undefined;
+  const colors = useThemeColors();
+  const alarmTypeMeta = getAlarmTypeMeta(colors);
+  const { selectedDate, bumpAlarmVersion } = useCalendarStore();
+  const { participantsVersion } = useAppointmentStatusStore();
+
+  const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces();
+
+  const [view, setView] = useState<ViewType>('edit');
+  const [editAlarm, setEditAlarm] = useState<GroupAlarm>(() => {
+    if (initialMode === 'edit' && editAppointmentId && params.place) {
+      return { ...DEFAULT_ALARM, id: String(editAppointmentId), appointmentId: editAppointmentId, dest_name: params.place, ampm: params.ampm ?? '오전', hour: params.time?.split(':')[0] ?? '7', minute: params.time?.split(':')[1] ?? '00', transport: params.transport ?? 'public' };
+    }
+    return { ...DEFAULT_ALARM, ...targetTimeToAmpmHourMinute(new Date().toISOString()), minute: '00' };
+  });
+  // 멤버 실제 이름/방장 여부·초대코드는 getAppointment() 상세 조회로만 정확해진다(목록/이전
+  // 화면이 넘겨준 값엔 없음) — 그 전엔 DEFAULT_ALARM의 placeholder("가가가(본인)" 등)가 잠깐
+  // 보이는 깜빡임이 실기기에서 발견됐다(2026-09-11). 회원 설정과 달리 이 값은 그룹마다 다르고
+  // 다른 참가자 행동으로 계속 바뀌므로 미리 캐싱하지 않고, 로딩 중엔 그 섹션만 로딩 표시로
+  // 대체한다(아래 렌더 참고).
+  const [memberDetailLoading, setMemberDetailLoading] = useState(false);
+  const [tempPlace, setTempPlace] = useState<SearchResult | null>(null);
+  const isEditMode = !!editAlarm.id;
+
+  // place 화면에서 뒤로가기(스와이프 포함)를 하면 edit으로 안 돌아가고 화면이 통째로 닫혀버리는
+  // 문제 방지 — place에서는 이 핸들러가 먼저 소비해서 한 단계만 되돌리고, edit에서는 등록하지
+  // 않아 기본 동작(router.back())에 맡긴다.
+  useEffect(() => {
+    if (Platform.OS !== 'android' || view !== 'place') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setView('edit');
+      return true;
+    });
+    return () => sub.remove();
+  }, [view]);
+
+  useEffect(() => {
+    loadPlaces().catch(() => {});
+  }, [loadPlaces]);
+
+  useEffect(() => {
+    if (initialMode === 'edit' && editAppointmentId) {
+      const base = params.place
+        ? { ...DEFAULT_ALARM, id: String(editAppointmentId), appointmentId: editAppointmentId, dest_name: params.place, ampm: params.ampm ?? '오전', hour: params.time?.split(':')[0] ?? '7', minute: params.time?.split(':')[1] ?? '00', transport: params.transport ?? 'public' }
+        : { ...DEFAULT_ALARM, id: String(editAppointmentId), appointmentId: editAppointmentId };
+      openEdit(base);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const openEdit = async (alarm: GroupAlarm) => {
+    setEditAlarm(alarm);
+    setView('edit');
+    if (!alarm.appointmentId) return;
+    setMemberDetailLoading(true);
+    try {
+      const [detailRes, profileRes] = await Promise.all([
+        appointmentsApi.getAppointment(alarm.appointmentId),
+        membersApi.getMyProfile(),
+      ]);
+      if (detailRes.data) {
+        const d = detailRes.data;
+        const myMemberId = profileRes.data?.member_id;
+        const isCurrentUserHost = myMemberId != null
+          ? d.participants.some((p) => p.member_id === myMemberId && p.is_host)
+          : true;
+        const { ampm, hour, minute } = targetTimeToAmpmHourMinute(d.target_time);
+        setEditAlarm({
+          ...alarm,
+          ampm, hour, minute,
+          dest_name: d.dest_name,
+          dest_address: d.dest_address,
+          dest_lat: d.dest_lat,
+          dest_lng: d.dest_lng,
+          inviteCode: d.invite_code,
+          // plan_date는 서비스데이로 정규화돼 target_time 날짜와 다를 수 있다 — 실제 날짜는
+          // target_time 기준으로 보존해야 재저장 시 값이 밀리지 않는다.
+          date: d.target_time.slice(0, 10),
+          isCurrentUserHost,
+          members: d.participants.map((p) => ({
+            id: String(p.member_id),
+            name: p.nickname,
+            isMe: p.member_id === myMemberId,
+            isHost: p.is_host,
+            transport: p.transport_type === 'TRANSIT' ? 'public' : 'car',
+          })),
+        });
+      }
+    } catch {} finally {
+      setMemberDetailLoading(false);
+    }
+  };
+
+  // 참가자 참여/탈퇴/추방/이동수단변경/방장수정 FCM 수신 시 상세정보 다시 불러오기
+  // (마운트 시 최초 1회는 건너뜀 — 상세화면 진입 시 이미 openEdit이 직접 호출되므로 중복 호출 방지)
+  const skipFirstParticipantsSync = useRef(true);
+  useEffect(() => {
+    if (skipFirstParticipantsSync.current) { skipFirstParticipantsSync.current = false; return; }
+    // view가 'edit'이 아닐 때(예: 목적지 검색 중) openEdit()을 부르면 내부에서 setView('edit')
+    // 까지 강제로 호출돼 유저가 하던 작업(주소 검색 중이던 화면)이 날아간다.
+    if (view !== 'edit' || editAlarm.appointmentId == null) return;
+    openEdit(editAlarm);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [participantsVersion[editAlarm.appointmentId ?? -1]]);
+
+  // 약속 삭제/추방 FCM 수신 시 강제 종료 — useAppointmentDeletionGuard()로 공용화됨.
+  useAppointmentDeletionGuard(editAlarm.appointmentId);
+
+  const openPlace = () => {
+    setTempPlace(
+      editAlarm.dest_name
+        ? { id: 'current_dest', name: editAlarm.dest_name, address: editAlarm.dest_address, lat: editAlarm.dest_lat, lng: editAlarm.dest_lng, isCurrent: true }
+        : null
+    );
+    setView('place');
+  };
+  const handleSave = async () => {
+    if (isEditMode) {
+      if (!editAlarm.appointmentId) { Alert.alert('수정 실패', '약속 정보를 찾을 수 없습니다.'); return; }
+      try {
+        const transportType = editAlarm.transport === 'public' ? 'TRANSIT' : 'DRIVING';
+        if (editAlarm.isCurrentUserHost === false) {
+          // 실패하면 request()가 throw해서 아래 catch가 알림을 띄운다(성공 플래그는 2xx에서
+          // 항상 true라 다시 확인할 필요 없음, 아래 동일 패턴 전부 동일 이유).
+          await appointmentsApi.updateParticipantTransport(editAlarm.appointmentId, transportType); // 후보 카드 캐시 정리는 updateParticipantTransport가 처리
+          alarmService.start({ alarmType: 'group', destination: editAlarm.dest_name, appointmentId: editAlarm.appointmentId, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
+          bumpAlarmVersion();
+          router.back();
+        } else {
+          if (!(await checkCoreAlarmPermissions())) return;
+          // 원래 날짜(editAlarm.date)를 유지 — selectedDate(현재 보고 있는 달력 탭)로
+          // 덮어쓰면 자정 넘긴 목표시각의 실제 날짜가 밀린다.
+          const baseDate = editAlarm.date ?? selectedDate;
+          const res = await appointmentsApi.updateAppointment(editAlarm.appointmentId, {
+            plan_date: baseDate,
+            target_time: toTargetTime(baseDate, editAlarm.ampm, editAlarm.hour, editAlarm.minute),
+            dest_name: editAlarm.dest_name,
+            dest_address: editAlarm.dest_address,
+            dest_lat: editAlarm.dest_lat ?? 0,
+            dest_lng: editAlarm.dest_lng ?? 0,
+            transport_type: transportType,
+          });
+          // 후보 카드 캐시 정리는 updateAppointment가 처리
+          if (res.data?.participant_status === 'READY') {
+            alarmService.start({ alarmType: 'group', destination: editAlarm.dest_name, appointmentId: editAlarm.appointmentId, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
+          } else if (res.data?.participant_status === 'SCHEDULED' && editAlarm.appointmentId != null) {
+            alarmService.stop(undefined, editAlarm.appointmentId);
+          }
+          bumpAlarmVersion();
+          router.back();
+        }
+      } catch (e) {
+        Alert.alert('수정 실패', getErrorMessage(e, '네트워크 오류가 발생했습니다.'));
+      }
+      return;
+    }
+    if (!editAlarm.dest_name) { Alert.alert('목적지를 선택해주세요.'); return; }
+    if (!editAlarm.dest_lat || !editAlarm.dest_lng) { Alert.alert('목적지를 다시 선택해주세요.'); return; }
+    if (!(await checkCoreAlarmPermissions())) return;
+    try {
+      const res = await appointmentsApi.createAppointment({
+        plan_date: selectedDate,
+        target_time: toTargetTime(selectedDate, editAlarm.ampm, editAlarm.hour, editAlarm.minute),
+        dest_name: editAlarm.dest_name,
+        dest_address: editAlarm.dest_address,
+        dest_lat: editAlarm.dest_lat,
+        dest_lng: editAlarm.dest_lng,
+        transport_type: editAlarm.transport === 'public' ? 'TRANSIT' : 'DRIVING',
+      });
+      if (res.data) {
+        if (res.data.participant_status === 'READY') {
+          alarmService.start({ alarmType: 'group', destination: editAlarm.dest_name, appointmentId: res.data.appointment_id, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car') });
+        }
+        bumpAlarmVersion();
+        router.back();
+      } else {
+        Alert.alert('저장 실패', '다시 시도해주세요.');
+      }
+    } catch (e) {
+      Alert.alert('저장 실패', getErrorMessage(e, '네트워크 오류가 발생했습니다.'));
+    }
+  };
+  const handleKickMember = async (member: Member) => {
+    if (!editAlarm.appointmentId) return;
+    Alert.alert('참가자 추방', `${member.name}님을 추방하시겠습니까?`, [
+      { text: '취소', style: 'cancel' },
+      {
+        text: '추방', style: 'destructive', onPress: async () => {
+          try {
+            await appointmentsApi.removeParticipant(editAlarm.appointmentId!, parseInt(member.id));
+            bumpAlarmVersion();
+            await openEdit(editAlarm);
+            Alert.alert('추방 완료', `${member.name}님을 추방했습니다.`);
+          } catch (e) {
+            Alert.alert('추방 실패', getErrorMessage(e, '네트워크 오류가 발생했습니다.'));
+          }
+        },
+      },
+    ]);
+  };
+  const handleLeave = async () => {
+    if (!editAlarm.appointmentId) return;
+    const myMember = editAlarm.members.find((m) => m.isMe);
+    if (!myMember) return;
+    Alert.alert('그룹 탈퇴', '그룹에서 탈퇴하시겠습니까?', [
+      { text: '취소', style: 'cancel' },
+      {
+        text: '탈퇴', style: 'destructive', onPress: async () => {
+          try {
+            await appointmentsApi.removeParticipant(editAlarm.appointmentId!, parseInt(myMember.id));
+            bumpAlarmVersion();
+            Alert.alert('탈퇴 완료', '그룹에서 탈퇴했습니다.', [
+              { text: '확인', onPress: () => router.back() },
+            ]);
+          } catch (e) {
+            Alert.alert('탈퇴 실패', getErrorMessage(e, '네트워크 오류가 발생했습니다.'));
+          }
+        },
+      },
+    ]);
+  };
+  const handleDelete = async () => {
+    if (!editAlarm.appointmentId) return;
+    try {
+      await appointmentsApi.deleteAppointment(editAlarm.appointmentId); // 후보 카드 캐시 정리는 deleteAppointment가 처리
+      // alarmService.stop()이 내부적으로 ACTIVE_APPOINTMENTS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
+      alarmService.stop(undefined, editAlarm.appointmentId);
+      bumpAlarmVersion();
+      router.back();
+    } catch (e) {
+      Alert.alert('삭제 실패', getErrorMessage(e, '네트워크 오류가 발생했습니다.'));
+    }
+  };
+  const shareInviteCode = async () => {
+    try {
+      await Share.share({
+        // https 유니버설 링크 — 앱이 설치돼 있으면 탭 한 번에 앱이 열리고 초대코드가 자동 입력된다
+        // (app.json의 Android App Links + app/_layout.tsx의 딥링크 리스너 참고).
+        message:
+          '[GoNow] 모임에 초대되었습니다!\n' +
+          '아래 링크를 누르면 그룹에 바로 참여할 수 있어요.\n' +
+          `${defaultBaseUrl}/join?code=${editAlarm.inviteCode}`,
+      });
+    } catch {}
+  };
+  const handlePlaceConfirm = () => {
+    if (tempPlace?.lat && tempPlace?.lng) {
+      setEditAlarm((prev) => ({
+        ...prev,
+        dest_name: tempPlace.name,
+        dest_address: tempPlace.address,
+        dest_lat: tempPlace.lat,
+        dest_lng: tempPlace.lng,
+      }));
+      savePlace(tempPlace).catch(() => {});
+    }
+    setView('edit');
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-card" edges={['top', 'bottom']}>
+      {/* ── 수정/추가 화면 ── */}
+      {view === 'edit' && (
+        <>
+          <View className="flex-row items-center justify-between px-5 py-4">
+            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={() => router.back()}>
+              <Feather name="x" size={22} className="text-foreground" />
+            </TouchableOpacity>
+            <Text className="text-base font-semibold text-foreground" numberOfLines={1}>
+              {isEditMode
+                ? editAlarm.isCurrentUserHost === false ? '그룹 알람 (참여)' : '그룹 알람 수정'
+                : '그룹 알람 추가'}
+            </Text>
+            <TouchableOpacity
+              className="w-9 h-9 rounded-full items-center justify-center"
+              style={{ backgroundColor: alarmTypeMeta.group.color }}
+              onPress={handleSave}
+            ><Feather name="check" size={20} className="text-inverseText" /></TouchableOpacity>
+          </View>
+          <ScrollView
+            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 }}
+            showsVerticalScrollIndicator={false}
+          >
+            <View
+              className={`bg-input rounded-[18px] p-3 mb-4 ${editAlarm.isCurrentUserHost === false ? 'opacity-40' : ''}`}
+              pointerEvents={editAlarm.isCurrentUserHost === false ? 'none' : 'auto'}
+            >
+              <Text className="text-xs font-semibold text-mutedForeground text-center">목표 시각</Text>
+              <View className="flex-row bg-input rounded-[14px] overflow-hidden mt-2">
+                <View className="flex-1">
+                  <WheelPicker items={AMPM} value={editAlarm.ampm} onChange={(v) => setEditAlarm((prev) => ({ ...prev, ampm: v }))} loop={false} />
+                </View>
+                <View className="flex-1">
+                  <WheelPicker items={HOURS} value={editAlarm.hour} onChange={(v) => setEditAlarm((prev) => ({ ...prev, hour: v }))} />
+                </View>
+                <View className="w-3 items-center justify-center">
+                  <Text className="text-xl font-extrabold text-foreground">:</Text>
+                </View>
+                <View className="flex-1">
+                  <WheelPicker items={MINUTES} value={editAlarm.minute} onChange={(v) => setEditAlarm((prev) => ({ ...prev, minute: v }))} />
+                </View>
+              </View>
+            </View>
+            <View className="mb-4">
+              <Text className="text-[15px] font-semibold text-foreground mb-2">멤버{!memberDetailLoading && `(${editAlarm.members.length})`}</Text>
+              {memberDetailLoading ? (
+                <View className="bg-input rounded-xl px-4 py-4 items-center justify-center">
+                  <ActivityIndicator />
+                </View>
+              ) : (
+              <View className="bg-input rounded-xl px-4">
+                {editAlarm.members.map((member, index) => (
+                  <View key={member.id}>
+                    <View className="h-[50px] flex-row items-center justify-between">
+                      <View className="flex-row items-center">
+                        <Text className="text-[15px] text-foreground">{member.name}</Text>
+                        {member.isHost && (
+                          <MaterialCommunityIcons name="crown" size={14} color={alarmTypeMeta.group.color} style={{ marginLeft: 5 }} />
+                        )}
+                      </View>
+                      <View className="flex-row items-center gap-2">
+                        {member.transport === 'public' && (
+                          <MaterialCommunityIcons name="bus-side" size={20} color={alarmTypeMeta.group.color} />
+                        )}
+                        {member.transport === 'car' && (
+                          <FontAwesome5 name="car-side" size={18} color={alarmTypeMeta.group.color} />
+                        )}
+                        {editAlarm.isCurrentUserHost && !member.isHost && (
+                          <TouchableOpacity onPress={() => handleKickMember(member)} style={{ marginLeft: 16 }}>
+                            <Entypo name="block" size={22} className="text-destructive" />
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
+                    {index < editAlarm.members.length - 1 && (
+                      <View className="bg-border" style={{ height: StyleSheet.hairlineWidth }} />
+                    )}
+                  </View>
+                ))}
+              </View>
+              )}
+            </View>
+            <View className="mb-4">
+              <Text className="text-xs font-semibold text-mutedForeground mb-2">어디로 가시나요?</Text>
+              <TouchableOpacity
+                className={`flex-row items-center gap-[10px] bg-input rounded-2xl px-[14px] py-[14px] ${
+                  editAlarm.isCurrentUserHost === false ? 'opacity-50' : ''
+                }`}
+                onPress={openPlace}
+                disabled={editAlarm.isCurrentUserHost === false}
+                activeOpacity={0.7}
+              >
+                <Feather name="map-pin" size={17} color={alarmTypeMeta.group.color} />
+                <Text className="flex-1 text-[15px] font-semibold text-foreground" numberOfLines={1}>{editAlarm.dest_name || '목적지 선택'}</Text>
+                {editAlarm.isCurrentUserHost !== false && <Feather name="chevron-right" size={16} className="text-mutedForeground" />}
+              </TouchableOpacity>
+            </View>
+
+            <View className="mb-4">
+              <Text className="text-xs font-semibold text-mutedForeground mb-2">이동 수단</Text>
+              <SegmentedToggle
+                value={editAlarm.transport}
+                onChange={(v) => setEditAlarm((prev) => ({ ...prev, transport: v }))}
+                options={[
+                  { value: 'public', label: '대중교통', icon: (sel) => <MaterialCommunityIcons name="bus-side" size={16} className={sel ? 'text-primaryForeground' : 'text-mutedForeground'} /> },
+                  { value: 'car', label: '자가용', icon: (sel) => <FontAwesome5 name="car-side" size={14} className={sel ? 'text-primaryForeground' : 'text-mutedForeground'} /> },
+                ]}
+              />
+            </View>
+
+            {isEditMode && (
+              <View className="mb-4">
+                <Text className="text-xs font-semibold text-mutedForeground mb-2">초대코드</Text>
+                <View className="flex-row items-center gap-[10px] bg-input rounded-2xl px-[14px] py-[14px]">
+                  <Feather name="key" size={17} color={alarmTypeMeta.group.color} />
+                  {memberDetailLoading ? (
+                    <ActivityIndicator size="small" />
+                  ) : (
+                    <>
+                      <Text className="flex-1 text-[15px] font-semibold text-foreground">{editAlarm.inviteCode}</Text>
+                      <TouchableOpacity onPress={shareInviteCode}>
+                        <Feather name="share" size={17} className="text-mutedForeground" />
+                      </TouchableOpacity>
+                    </>
+                  )}
+                </View>
+              </View>
+            )}
+            {isEditMode && editAlarm.isCurrentUserHost === true && (
+              <View className="items-center mt-2">
+                <TouchableOpacity className="bg-destructive rounded-3xl py-3.5 px-12" onPress={handleDelete}><Text className="text-base font-semibold text-inverseText">그룹 삭제</Text></TouchableOpacity>
+              </View>
+            )}
+            {isEditMode && editAlarm.isCurrentUserHost === false && (
+              <View className="items-center mt-2">
+                <TouchableOpacity className="bg-destructive rounded-3xl py-3.5 px-12" onPress={handleLeave}><Text className="text-base font-semibold text-inverseText">그룹 탈퇴</Text></TouchableOpacity>
+              </View>
+            )}
+          </ScrollView>
+        </>
+      )}
+
+      {/* ── 목적지 선택 화면 ── */}
+      {view === 'place' && (
+        <>
+          <View className="flex-row items-center justify-between px-5 py-4">
+            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={() => setView('edit')}><Feather name="chevron-left" size={22} className="text-foreground" /></TouchableOpacity>
+            <Text className="text-base font-semibold text-foreground">목적지</Text>
+            <TouchableOpacity
+              className="w-9 h-9 rounded-full items-center justify-center"
+              style={{ backgroundColor: alarmTypeMeta.group.color }}
+              onPress={handlePlaceConfirm}
+            ><Feather name="check" size={20} className="text-inverseText" /></TouchableOpacity>
+          </View>
+          <AddressSearchView
+            key={searchKey}
+            initialResults={tempPlace?.id === 'current_dest' ? dedupeCurrentAgainstPlaces(tempPlace, places) : places}
+            selectedId={tempPlace?.id}
+            onSelect={(item) => setTempPlace(item)}
+            onDeleteServerPlace={deletePlace}
+          />
+        </>
+      )}
+    </SafeAreaView>
+  );
+}

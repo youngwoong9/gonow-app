@@ -1,6 +1,7 @@
 import { useThemeColors } from '@/src/hooks/useThemeColors';
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
 import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
+import { WheelPicker } from '@/src/components/common/WheelPicker';
 import { createJourneysApi, ensureFutureDateTime, JourneyDetail, maskToRepeatDays, PersonalJourneyPayload, repeatDaysToMask, targetTimeToAmpmHourMinute, toTargetTime } from '@/src/api/journeys';
 import { getErrorMessage } from '@/src/api/client';
 import { alarmService } from '@/src/services/alarmService';
@@ -11,18 +12,19 @@ import { usePlaces } from '@/src/hooks/usePlaces';
 import { buildCurrentSelection, REGISTERED_HOME_ID, withRegisteredHome } from '@/src/utils/addressSearchHelpers';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
-import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
-import { Picker } from '@react-native-picker/picker';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   BackHandler,
   Platform,
+  ScrollView,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 const journeysApi = createJourneysApi();
 
@@ -54,8 +56,10 @@ const REPEAT_DAYS = [
   { short: '토', full: '토요일마다' },
   { short: '일', full: '일요일마다' },
 ];
+const AMPM = ['오전', '오후'];
 const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1));
-const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+// 5분 단위(캐시 적중률 — subway_schedule.py의 MODE_DEADLINE 캐시 키가 분 단위까지 포함함)
+const MINUTES = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
 
 type Transport = 'public' | 'car';
 
@@ -75,13 +79,6 @@ interface Alarm {
   date?: string;
 }
 
-interface Props {
-  onClose: () => void;
-  initialMode: 'add' | 'edit';
-  editJourneyId?: number;
-  initialAlarm?: any;
-}
-
 const DEFAULT_ALARM: Alarm = {
   id: '', ampm: '오전', hour: '7', minute: '00',
   dest_name: '', dest_address: '', dest_lat: undefined, dest_lng: undefined,
@@ -90,11 +87,17 @@ const DEFAULT_ALARM: Alarm = {
 
 type ViewType = 'edit' | 'place';
 
-export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId, initialAlarm }: Props) {
+// BottomSheet가 아니라 일반 화면(Expo Router 라우트)이다 — 알람 생성/수정 화면을 바텀시트
+// 안에 넣으면 그 안의 WheelPicker(시/분 휠)가 바텀시트 자체의 제스처 인식기랑 드래그 제스처를
+// 경합하다 아예 안 움직이는 문제가 있었다(2026-11-13~14 실기기로 재현·확인, docs/theming.md와
+// 무관한 별개 이슈). 평범한 화면으로 빼면 그 경합 자체가 사라진다.
+export default function PersonalAlarmEditScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{ mode: 'add' | 'edit'; journeyId?: string; place?: string; ampm?: string; time?: string; transport?: Transport }>();
+  const initialMode = params.mode === 'edit' ? 'edit' : 'add';
+  const editJourneyId = params.journeyId ? Number(params.journeyId) : undefined;
   const colors = useThemeColors();
   const alarmTypeMeta = getAlarmTypeMeta(colors);
-  const bottomSheetRef = useRef<BottomSheet>(null);
-  const snapPoints = useMemo(() => ['88%'], []);
   const { selectedDate, bumpAlarmVersion, setSelectedDate } = useCalendarStore();
 
   const { places, searchKey, loadPlaces, savePlace, deletePlace } = usePlaces();
@@ -105,23 +108,22 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
   // "현재 설정된 주소" 배지가 탭 중에 흔들리지 않게 한다(addressSearchHelpers.ts 참고).
   const [initialSelection, setInitialSelection] = useState<SearchResult | null>(null);
   const [editAlarm, setEditAlarm] = useState<Alarm>(() => {
-    if (initialMode === 'edit' && editJourneyId && initialAlarm) {
-      return { ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId, dest_name: initialAlarm.place, ampm: initialAlarm.ampm, hour: initialAlarm.time?.split(':')[0] ?? '7', minute: initialAlarm.time?.split(':')[1] ?? '00', transport: initialAlarm.transport };
+    if (initialMode === 'edit' && editJourneyId && params.place) {
+      return { ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId, dest_name: params.place, ampm: params.ampm ?? '오전', hour: params.time?.split(':')[0] ?? '7', minute: params.time?.split(':')[1] ?? '00', transport: params.transport ?? 'public' };
     }
     return { ...DEFAULT_ALARM, ...targetTimeToAmpmHourMinute(new Date().toISOString()), minute: '00' };
   });
   const [saving, setSaving] = useState(false);
   const isEditMode = !!editAlarm.id;
 
-  // place 화면(장소 검색)에서 뒤로가기(스와이프 포함)를 하면 edit으로 안 돌아가고 이 시트
-  // 전체가 닫혀버리는 문제 방지(2026-08-26, DailyAlarmOverlay의 시트 전체 닫기 핸들러와 같은
-  // 유형) — place에서는 이 핸들러가 먼저 소비해서 edit으로 한 단계만 되돌리고, edit에서
-  // 누르면 소비하지 않고 넘겨서 상위(DailyAlarmOverlay)가 시트 전체를 닫도록 한다.
+  // place 화면(장소 검색)에서 뒤로가기(스와이프 포함)를 하면 edit으로 안 돌아가고 화면이
+  // 통째로 닫혀버리는 문제 방지 — place에서는 이 핸들러가 먼저 소비해서 edit으로 한 단계만
+  // 되돌리고, edit에서는 등록하지 않아 기본 동작(router.back())에 맡긴다.
   useEffect(() => {
-    if (Platform.OS !== 'android') return;
+    if (Platform.OS !== 'android' || view !== 'place') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (view !== 'edit') { setView('edit'); return true; }
-      return false;
+      setView('edit');
+      return true;
     });
     return () => sub.remove();
   }, [view]);
@@ -130,18 +132,14 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
     loadPlaces().catch(() => {});
   }, [loadPlaces]);
 
-  const handleSheetChange = useCallback((index: number) => {
-    if (index === -1) onClose();
-  }, [onClose]);
-
   useEffect(() => {
     if (initialMode === 'edit' && editJourneyId) {
-      const base = initialAlarm
-        ? { ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId, dest_name: initialAlarm.place, ampm: initialAlarm.ampm, hour: initialAlarm.time?.split(':')[0] ?? '7', minute: initialAlarm.time?.split(':')[1] ?? '00', transport: initialAlarm.transport }
+      const base = params.place
+        ? { ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId, dest_name: params.place, ampm: params.ampm ?? '오전', hour: params.time?.split(':')[0] ?? '7', minute: params.time?.split(':')[1] ?? '00', transport: params.transport ?? 'public' }
         : { ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId };
       openEdit(base);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const openEdit = async (alarm: Alarm) => {
@@ -225,7 +223,7 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
       // 머물러 있어서, 저장했는데 리스트에 아무것도 안 뜨는 것처럼 보이는 문제가 있었다.
       // 실제로 날짜가 바뀐 경우 화면도 그 날짜로 따라가서 방금 만든 알람을 바로 보여준다.
       if (plan_date !== selectedDate) setSelectedDate(plan_date);
-      onClose();
+      router.back();
     } catch (e) {
       Alert.alert('저장 실패', getErrorMessage(e, '다시 시도해주세요.'));
     } finally {
@@ -245,7 +243,7 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
       }
     }
     bumpAlarmVersion();
-    onClose();
+    router.back();
   };
 
   const handlePlaceConfirm = () => {
@@ -277,26 +275,15 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
   };
 
   return (
-    <BottomSheet
-      ref={bottomSheetRef}
-      index={0}
-      snapPoints={snapPoints}
-      onChange={handleSheetChange}
-      onClose={onClose}
-      enablePanDownToClose
-      enableDynamicSizing={false}
-      animateOnMount={false}
-      handleIndicatorStyle={{ backgroundColor: colors.border, width: 40 }}
-      backgroundStyle={{ backgroundColor: colors.card, borderRadius: 20 }}
-    >
+    <SafeAreaView className="flex-1 bg-card" edges={['top', 'bottom']}>
       {/* ── 수정/추가 화면 ── */}
       {view === 'edit' && (
         <>
           <View className="flex-row items-center justify-between px-5 py-4">
-            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={onClose}>
+            <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={() => router.back()}>
               <Feather name="x" size={22} className="text-foreground" />
             </TouchableOpacity>
-            <Text className="text-base font-semibold text-foreground">{isEditMode ? '개인 알람 수정' : '개인 알람 추가'}</Text>
+            <Text className="text-base font-semibold text-foreground" numberOfLines={1}>{isEditMode ? '개인 알람 수정' : '개인 알람 추가'}</Text>
             <TouchableOpacity
               className="w-9 h-9 rounded-full items-center justify-center"
               style={{ backgroundColor: alarmTypeMeta.personal.color }}
@@ -310,7 +297,7 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
             </TouchableOpacity>
           </View>
 
-          <BottomSheetScrollView
+          <ScrollView
             contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 }}
             showsVerticalScrollIndicator={false}
           >
@@ -329,35 +316,19 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
 
             <View className="bg-input rounded-[18px] p-3 mb-4">
               <Text className="text-xs font-semibold text-mutedForeground text-center">목표 시각</Text>
-              <View
-                className="flex-row bg-input rounded-[14px] overflow-hidden mt-2"
-                style={{ height: Platform.OS === 'ios' ? 200 : 56 }}
-              >
-                <Picker
-                  selectedValue={editAlarm.ampm}
-                  onValueChange={(v) => setEditAlarm((prev) => ({ ...prev, ampm: v }))}
-                  style={{ flex: 1 }}
-                  itemStyle={{ fontSize: 20, color: colors.foreground, height: 200 }}
-                >
-                  <Picker.Item label="오전" value="오전" color={colors.foreground} />
-                  <Picker.Item label="오후" value="오후" color={colors.foreground} />
-                </Picker>
-                <Picker
-                  selectedValue={editAlarm.hour}
-                  onValueChange={(v) => setEditAlarm((prev) => ({ ...prev, hour: v }))}
-                  style={{ flex: 1 }}
-                  itemStyle={{ fontSize: 20, color: colors.foreground, height: 200 }}
-                >
-                  {HOURS.map((h) => <Picker.Item key={h} label={h} value={h} color={colors.foreground} />)}
-                </Picker>
-                <Picker
-                  selectedValue={editAlarm.minute}
-                  onValueChange={(v) => setEditAlarm((prev) => ({ ...prev, minute: v }))}
-                  style={{ flex: 1 }}
-                  itemStyle={{ fontSize: 20, color: colors.foreground, height: 200 }}
-                >
-                  {MINUTES.map((m) => <Picker.Item key={m} label={m} value={m} color={colors.foreground} />)}
-                </Picker>
+              <View className="flex-row bg-input rounded-[14px] overflow-hidden mt-2">
+                <View className="flex-1">
+                  <WheelPicker items={AMPM} value={editAlarm.ampm} onChange={(v) => setEditAlarm((prev) => ({ ...prev, ampm: v }))} loop={false} />
+                </View>
+                <View className="flex-1">
+                  <WheelPicker items={HOURS} value={editAlarm.hour} onChange={(v) => setEditAlarm((prev) => ({ ...prev, hour: v }))} />
+                </View>
+                <View className="w-3 items-center justify-center">
+                  <Text className="text-xl font-extrabold text-foreground">:</Text>
+                </View>
+                <View className="flex-1">
+                  <WheelPicker items={MINUTES} value={editAlarm.minute} onChange={(v) => setEditAlarm((prev) => ({ ...prev, minute: v }))} />
+                </View>
               </View>
             </View>
 
@@ -372,7 +343,7 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
                       className={`w-9 h-9 rounded-full items-center justify-center ${selected ? 'bg-primary' : 'bg-input'}`}
                       onPress={() => toggleRepeat(full)}
                     >
-                      <Text className={`text-[13px] font-bold ${selected ? 'text-foreground' : 'text-mutedForeground'}`}>{short}</Text>
+                      <Text className={`text-[13px] font-bold ${selected ? 'text-primaryForeground' : 'text-mutedForeground'}`}>{short}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -385,8 +356,8 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
                 value={editAlarm.transport}
                 onChange={(v) => setEditAlarm((prev) => ({ ...prev, transport: v }))}
                 options={[
-                  { value: 'public', label: '대중교통', icon: (sel) => <MaterialCommunityIcons name="bus-side" size={16} className={sel ? 'text-foreground' : 'text-mutedForeground'} /> },
-                  { value: 'car', label: '자가용', icon: (sel) => <FontAwesome5 name="car-side" size={14} className={sel ? 'text-foreground' : 'text-mutedForeground'} /> },
+                  { value: 'public', label: '대중교통', icon: (sel) => <MaterialCommunityIcons name="bus-side" size={16} className={sel ? 'text-primaryForeground' : 'text-mutedForeground'} /> },
+                  { value: 'car', label: '자가용', icon: (sel) => <FontAwesome5 name="car-side" size={14} className={sel ? 'text-primaryForeground' : 'text-mutedForeground'} /> },
                 ]}
               />
             </View>
@@ -398,7 +369,7 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
                 </TouchableOpacity>
               </View>
             )}
-          </BottomSheetScrollView>
+          </ScrollView>
         </>
       )}
 
@@ -427,6 +398,6 @@ export default function PersonalAlarmSheet({ onClose, initialMode, editJourneyId
           />
         </>
       )}
-    </BottomSheet>
+    </SafeAreaView>
   );
 }
