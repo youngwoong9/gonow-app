@@ -112,17 +112,17 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
                   <Text className="text-[15px] text-foreground font-normal">준비 및 여유시간</Text>
                   <View className="flex-row items-center gap-3">
                     <TouchableOpacity
-                      onPress={() => setLeaveTime((p) => Math.max(5, p - 5))}
+                      onPress={() => setLeaveTime((p) => Math.max(10, p - 10))}
                       className={`w-7 h-7 rounded-full border items-center justify-center ${
-                        leaveTime <= 5 ? 'border-border' : 'border-mutedForeground'
+                        leaveTime <= 10 ? 'border-border' : 'border-mutedForeground'
                       }`}
-                      disabled={leaveTime <= 5}
+                      disabled={leaveTime <= 10}
                     >
-                      <Feather name="minus" size={16} className={leaveTime <= 5 ? 'text-muted' : 'text-mutedForeground'} />
+                      <Feather name="minus" size={16} className={leaveTime <= 10 ? 'text-muted' : 'text-mutedForeground'} />
                     </TouchableOpacity>
                     <Text className="text-[15px] font-medium text-mutedForeground min-w-[36px] text-center">{leaveTime}분</Text>
                     <TouchableOpacity
-                      onPress={() => setLeaveTime((p) => Math.min(60, p + 5))}
+                      onPress={() => setLeaveTime((p) => Math.min(60, p + 10))}
                       className={`w-7 h-7 rounded-full border items-center justify-center ${
                         leaveTime >= 60 ? 'border-border' : 'border-mutedForeground'
                       }`}

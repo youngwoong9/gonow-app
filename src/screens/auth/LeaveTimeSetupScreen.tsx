@@ -28,11 +28,11 @@ export default function LeaveTimeSetupScreen() {
   const [loading, setLoading] = useState(false);
 
   const handleMinus = () => {
-    if (minutes > 5) setMinutes(minutes - 5);
+    if (minutes > 10) setMinutes(minutes - 10);
   };
 
   const handlePlus = () => {
-    if (minutes < 60) setMinutes(minutes + 5);
+    if (minutes < 60) setMinutes(minutes + 10);
   };
 
   // 입력값은 남기고 가입 토큰만 버린다 — 재로그인하면 같은 값이 채워진 채로 온보딩을 다시 지난다
@@ -107,12 +107,12 @@ export default function LeaveTimeSetupScreen() {
       <View className="flex-row items-center justify-center mt-14 gap-7">
         <TouchableOpacity
           className={`w-[52px] h-[52px] rounded-full border-[1.5px] items-center justify-center ${
-            minutes <= 5 ? 'border-border' : 'border-foreground'
+            minutes <= 10 ? 'border-border' : 'border-foreground'
           }`}
           onPress={handleMinus}
-          disabled={minutes <= 5}
+          disabled={minutes <= 10}
         >
-          <Text className={`text-2xl leading-7 ${minutes <= 5 ? 'text-border' : 'text-foreground'}`}>－</Text>
+          <Text className={`text-2xl leading-7 ${minutes <= 10 ? 'text-border' : 'text-foreground'}`}>－</Text>
         </TouchableOpacity>
 
         <View className="flex-row items-end gap-1 min-w-[120px] justify-center">
@@ -132,19 +132,23 @@ export default function LeaveTimeSetupScreen() {
       </View>
 
       {/* 빠른 선택 칩 */}
-      <View className="flex-row justify-center gap-2 mt-9 px-6 flex-wrap">
-        {[5, 10, 15, 20, 30].map((min) => (
-          <TouchableOpacity
-            key={min}
-            className={`px-4 py-2 rounded-[20px] border-[1.5px] ${
-              minutes === min ? 'border-primary bg-primary' : 'border-border bg-card'
-            }`}
-            onPress={() => setMinutes(min)}
-          >
-            <Text className={`text-sm font-medium ${minutes === min ? 'text-primaryForeground font-bold' : 'text-mutedForeground'}`}>
-              {min}분
-            </Text>
-          </TouchableOpacity>
+      <View className="gap-3 mt-9 px-6">
+        {[[10, 20, 30], [40, 50, 60]].map((row) => (
+          <View key={row[0]} className="flex-row justify-center gap-3">
+            {row.map((min) => (
+              <TouchableOpacity
+                key={min}
+                className={`w-[88px] py-3 items-center rounded-3xl border-[1.5px] ${
+                  minutes === min ? 'border-primary bg-primary' : 'border-border bg-card'
+                }`}
+                onPress={() => setMinutes(min)}
+              >
+                <Text className={`text-base font-medium ${minutes === min ? 'text-primaryForeground font-bold' : 'text-mutedForeground'}`}>
+                  {min}분
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         ))}
       </View>
 
