@@ -73,6 +73,10 @@ module.exports = {
       "expo-secure-store",
       "./plugins/withNotifeeMavenRepo.js",
       "./plugins/withNaverMapMavenRepo.js",
+      "./plugins/withKakaoMavenRepo.js",
+      // 카카오 네이티브 앱 키는 시크릿이 아닌 공개 식별자(APK에 포함, 카카오가 패키지명+키 해시로 보호)라 직접 커밋한다.
+      // 서버 application.yml의 kakao.native-app-key와 반드시 같은 값이어야 ID 토큰 aud 검증을 통과한다.
+      ["@react-native-seoul/kakao-login", { kakaoAppKey: "32210107a2ce23d949bf6cfec4c77590" }],
       "./plugins/withBundleCacheInput.js",
       [
         "expo-location",

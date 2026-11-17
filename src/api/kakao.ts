@@ -1,10 +1,10 @@
-import { getToken } from '@/src/store/authStore';
 import { createApiClient } from './client';
 
 // 카카오 REST API 키는 APK 디컴파일로 추출될 수 있어(버그50) 프론트가 직접 들고 있지 않는다.
 // 스프링 프록시(GET /api/places/search/address, /search/keyword)를 대신 호출한다 — 회원가입 중
 // 로그인 전 단계(HomeAddressSetupScreen)에서도 호출되므로 이 두 엔드포인트는 인증 없이 허용됨.
-const { request } = createApiClient({ getToken });
+// 공개 엔드포인트라 토큰을 싣지 않는다 — 기기에 남은 만료 토큰이 실리면 401 → 강제 로그아웃된다
+const { request } = createApiClient();
 
 type KakaoProxyResponse<T> = {
   message: string;

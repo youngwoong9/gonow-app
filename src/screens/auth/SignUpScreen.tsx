@@ -1,6 +1,8 @@
 import { useThemeColors } from '@/src/hooks/useThemeColors';
-import React, { useEffect, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BackHandler,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -17,89 +19,72 @@ import { useSignUpStore } from '@/src/store/signUpStore';
 
 const authApi = createAuthApi();
 
-// 서버(SignupRequest.password)와 동일한 규칙: 공백 없는 영문/숫자/특수문자 8~64자
-const PASSWORD_REGEX = /^[\x21-\x7E]{8,64}$/;
-
-// 형식이 틀린 채로 중복확인 API를 호출하지 않도록 하는 사전 체크(정밀한 검증은 서버 @Email이 최종 담당)
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 type FieldStatus = 'idle' | 'checking' | 'ok' | 'error';
 
+// 온보딩 1단계: 닉네임
 export default function SignUpScreen() {
   const colors = useThemeColors();
-  const { goBack, goToEmailVerify } = useAppNavigation();
-  const setBasicInfo = useSignUpStore((s) => s.setBasicInfo);
+  const { goBack, goToHomeAddressSetup } = useAppNavigation();
+  const setStoredNickname = useSignUpStore((s) => s.setNickname);
+  const resetSignUp = useSignUpStore((s) => s.reset);
 
-  const [email, setEmail] = useState('');
-  const [emailStatus, setEmailStatus] = useState<FieldStatus>('idle');
-  const [emailMsg, setEmailMsg] = useState('');
-
-  const [password, setPassword] = useState('');
-  const [passwordConfirm, setPasswordConfirm] = useState('');
-
-  const [nickname, setNickname] = useState('');
+  // 가입 토큰 만료 후 재로그인으로 돌아와도 입력값이 유지되도록 store에서 초기화 — 중복확인은 다시 돈다
+  const [nickname, setNickname] = useState(() => useSignUpStore.getState().nickname);
   const [nicknameStatus, setNicknameStatus] = useState<FieldStatus>('idle');
   const [nicknameMsg, setNicknameMsg] = useState('');
-
-  const emailDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    if (emailDebounceRef.current) clearTimeout(emailDebounceRef.current);
-    if (!email) { setEmailStatus('idle'); setEmailMsg(''); return; }
-    if (!EMAIL_REGEX.test(email)) {
-      setEmailStatus('error');
-      setEmailMsg('올바른 이메일 형식이 아닙니다.');
-      return;
-    }
-    setEmailStatus('idle'); setEmailMsg('');
-    emailDebounceRef.current = setTimeout(async () => {
-      setEmailStatus('checking');
-      try {
-        const res = await authApi.checkEmail(email);
-        setEmailStatus(res.data.exists ? 'error' : 'ok');
-        setEmailMsg(res.message);
-      } catch {
-        setEmailStatus('error');
-        setEmailMsg('이메일 확인에 실패했습니다.');
-      }
-    }, 500);
-    return () => { if (emailDebounceRef.current) clearTimeout(emailDebounceRef.current); };
-  }, [email]);
 
   const nicknameDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (!nickname) { setNicknameStatus('idle'); setNicknameMsg(''); return; }
-    if (nicknameDebounceRef.current) clearTimeout(nicknameDebounceRef.current);
+    // 입력이 바뀌는 즉시 이전 결과를 버린다 — 디바운스 동안 옛 'ok'로 다음 단계에 넘어가지 않게
+    setNicknameStatus('idle');
+    setNicknameMsg('');
+    if (!nickname) return;
+
+    // 늦게 도착한 이전 입력의 응답이 현재 결과를 덮어쓰지 않게 한다
+    let stale = false;
     nicknameDebounceRef.current = setTimeout(async () => {
       setNicknameStatus('checking');
       try {
         const res = await authApi.checkNickname(nickname);
+        if (stale) return;
         setNicknameStatus(res.data.exists ? 'error' : 'ok');
         setNicknameMsg(res.message);
       } catch {
+        if (stale) return;
         setNicknameStatus('error');
         setNicknameMsg('닉네임 확인에 실패했습니다.');
       }
     }, 500);
-    return () => { if (nicknameDebounceRef.current) clearTimeout(nicknameDebounceRef.current); };
+    return () => {
+      stale = true;
+      if (nicknameDebounceRef.current) clearTimeout(nicknameDebounceRef.current);
+    };
   }, [nickname]);
 
-  const isPasswordInvalid = password.length > 0 && !PASSWORD_REGEX.test(password);
+  // 로그인 화면으로 나가면 온보딩을 그만둔 것이므로 입력값을 비운다
+  const handleExit = useCallback(() => {
+    resetSignUp();
+    goBack();
+  }, [resetSignUp, goBack]);
 
-  const canProceed =
-    emailStatus === 'ok' &&
-    nicknameStatus === 'ok' &&
-    PASSWORD_REGEX.test(password) &&
-    password === passwordConfirm;
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        handleExit();
+        return true;
+      });
+      return () => sub.remove();
+    }, [handleExit]),
+  );
+
+  const canProceed = nicknameStatus === 'ok';
 
   const handleNext = () => {
     if (!canProceed) return;
-    setBasicInfo({ email, password, nickname });
-    goToEmailVerify();
+    setStoredNickname(nickname);
+    goToHomeAddressSetup();
   };
-
-  const baseInput = 'w-full h-12 border-[1.5px] border-border rounded-lg px-4 text-sm text-foreground bg-card';
 
   return (
     <SafeAreaView className="flex-1 bg-card">
@@ -113,71 +98,18 @@ export default function SignUpScreen() {
           showsVerticalScrollIndicator={false}
         >
           {/* 뒤로가기 */}
-          <TouchableOpacity className="mt-4 mb-2" onPress={goBack} accessibilityRole="button" accessibilityLabel="뒤로">
+          <TouchableOpacity className="mt-4 mb-2" onPress={handleExit} accessibilityRole="button" accessibilityLabel="뒤로">
             <Text className="text-[32px] text-foreground leading-9">‹</Text>
           </TouchableOpacity>
 
           {/* 타이틀 */}
-          <Text className="text-[26px] font-bold text-foreground text-center mb-8">회원가입</Text>
+          <Text className="text-[26px] font-bold text-foreground text-center mb-2">닉네임 설정</Text>
+          <Text className="text-sm text-mutedForeground text-center mb-8">그룹 알람에서 다른 참가자에게 보이는 이름이에요.</Text>
 
-          {/* 폼 */}
           <View className="w-full">
-            <Text className="text-sm font-medium text-foreground mb-1.5 mt-4">E-mail</Text>
-            <TextInput
-              className={`${baseInput} ${
-                emailStatus === 'ok' ? 'border-success' : emailStatus === 'error' ? 'border-destructive' : ''
-              }`}
-              placeholder="email@email.com"
-              placeholderTextColor={colors.mutedForeground}
-              value={email}
-              onChangeText={(t) => setEmail(t)}
-              keyboardType="email-address"
-              autoCapitalize="none"
-            />
-            {emailMsg ? (
-              <Text className={`text-xs mt-1 ${emailStatus === 'ok' ? 'text-success' : 'text-destructive'}`}>
-                {emailStatus === 'checking' ? '확인 중...' : emailMsg}
-              </Text>
-            ) : null}
-            {emailStatus === 'checking' && (
-              <Text className="text-xs text-mutedForeground mt-1">확인 중...</Text>
-            )}
-
-            <Text className="text-sm font-medium text-foreground mb-1.5 mt-4">비밀번호</Text>
-            <TextInput
-              className={`${baseInput} ${isPasswordInvalid ? 'border-destructive' : ''}`}
-              placeholder="비밀번호"
-              placeholderTextColor={colors.mutedForeground}
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-            />
-            {isPasswordInvalid && (
-              <Text className="text-xs text-destructive mt-1">공백 없는 영문/숫자/특수문자로 8~64자여야 합니다.</Text>
-            )}
-
-            <Text className="text-sm font-medium text-foreground mb-1.5 mt-4">비밀번호 확인</Text>
-            <TextInput
-              className={`${baseInput} ${
-                passwordConfirm.length > 0 && password !== passwordConfirm
-                  ? 'border-destructive'
-                  : passwordConfirm.length > 0 && password === passwordConfirm
-                    ? 'border-success'
-                    : ''
-              }`}
-              placeholder="비밀번호 확인"
-              placeholderTextColor={colors.mutedForeground}
-              value={passwordConfirm}
-              onChangeText={setPasswordConfirm}
-              secureTextEntry
-            />
-            {passwordConfirm.length > 0 && password !== passwordConfirm && (
-              <Text className="text-xs text-destructive mt-1">비밀번호가 일치하지 않습니다.</Text>
-            )}
-
             <Text className="text-sm font-medium text-foreground mb-1.5 mt-4">닉네임</Text>
             <TextInput
-              className={`${baseInput} ${
+              className={`w-full h-12 border-[1.5px] border-border rounded-lg px-4 text-sm text-foreground bg-card ${
                 nicknameStatus === 'ok' ? 'border-success' : nicknameStatus === 'error' ? 'border-destructive' : ''
               }`}
               placeholder="12글자 이내로 입력하세요."
@@ -185,15 +117,15 @@ export default function SignUpScreen() {
               value={nickname}
               onChangeText={(t) => { if (t.length <= 12) setNickname(t); }}
               maxLength={12}
+              autoFocus
             />
-            {nicknameMsg ? (
+            {nicknameStatus === 'checking' ? (
+              <Text className="text-xs text-mutedForeground mt-1">확인 중...</Text>
+            ) : nicknameMsg ? (
               <Text className={`text-xs mt-1 ${nicknameStatus === 'ok' ? 'text-success' : 'text-destructive'}`}>
                 {nicknameMsg}
               </Text>
             ) : null}
-            {nicknameStatus === 'checking' && (
-              <Text className="text-xs text-mutedForeground mt-1">확인 중...</Text>
-            )}
           </View>
 
           {/* 다음 버튼 */}

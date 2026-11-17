@@ -122,16 +122,6 @@ export default function ProfileSettingsScreen() {
 
         <TouchableOpacity
           className="flex-row items-center gap-3 bg-input rounded-2xl py-4 px-4"
-          onPress={() => router.push('/change-password')}
-          activeOpacity={0.7}
-        >
-          <Feather name="lock" size={17} className="text-personal" />
-          <Text className="flex-1 text-[15px] font-semibold text-foreground">비밀번호 변경</Text>
-          <Feather name="chevron-right" size={16} className="text-mutedForeground" />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          className="flex-row items-center gap-3 bg-input rounded-2xl py-4 px-4"
           onPress={() => router.push('/permission-setup')}
           activeOpacity={0.7}
         >

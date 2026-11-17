@@ -3,6 +3,7 @@ import AddressSearchView, { SearchResult } from '@/src/components/common/Address
 import { createMembersApi } from '@/src/api/members';
 import { usePlaces } from '@/src/hooks/usePlaces';
 import { useSignUpStore } from '@/src/store/signUpStore';
+import { useAppNavigation } from '@/src/navigation';
 import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { Feather } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -16,15 +17,24 @@ interface Props {
   isOnboarding?: boolean;
 }
 
+// 온보딩 중 뒤로 갔다 다시 들어와도 이전에 고른 주소가 선택된 채로 보이게 store에서 복원
+function storedOnboardingHome(): SearchResult | null {
+  const { home_name, home_address, home_lat, home_lng } = useSignUpStore.getState();
+  if (!home_lat || !home_lng) return null;
+  return { id: 'onboarding-home', name: home_name, address: home_address, lat: home_lat, lng: home_lng, isHome: true };
+}
+
 export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) {
   const colors = useThemeColors();
   const router = useRouter();
+  const { goToLeaveTimeSetup } = useAppNavigation();
   const setHomeInfo = useSignUpStore((s) => s.setHomeInfo);
 
   const { places, searchKey, loadPlaces, savePlace, deletePlace, resetSearch } = usePlaces();
 
+  const [onboardingHome] = useState(() => (isOnboarding ? storedOnboardingHome() : null));
   const [currentHome, setCurrentHome] = useState<SearchResult | null>(null);
-  const [selected, setSelected] = useState<SearchResult | null>(null);
+  const [selected, setSelected] = useState<SearchResult | null>(onboardingHome);
   const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState(false);
 
@@ -55,9 +65,11 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
   );
 
   // 현재 귀가지 + 저장된 HOME 장소 (중복 제거)
-  const combinedPlaces = currentHome
-    ? [currentHome, ...places.filter((p) => p.name !== currentHome.name)]
-    : places;
+  const combinedPlaces = isOnboarding
+    ? (onboardingHome ? [onboardingHome] : [])
+    : currentHome
+      ? [currentHome, ...places.filter((p) => p.name !== currentHome.name)]
+      : places;
 
   const handleComplete = async () => {
     if (!selected) return;
@@ -73,7 +85,7 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
         home_lat: selected.lat,
         home_lng: selected.lng,
       });
-      router.push('/(auth)/leave-time-setup');
+      goToLeaveTimeSetup();
     } else {
       if (!selected.lat || !selected.lng) {
         Alert.alert('주소 오류', '검색을 통해 주소를 선택해주세요.');
@@ -106,16 +118,9 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
     <SafeAreaView className="flex-1 bg-card">
       {/* 헤더 */}
       <View className="flex-row items-center justify-between py-4 px-4 border-b border-input">
-        {/* space-between인 header에서 title이 항상 정중앙에 오려면 양쪽에 항상 같은 폭의
-            요소가 있어야 한다 — onboarding 모드에서 뒤로가기 버튼을 아예 안 그리면 자리만
-            빈 View로라도 채워서 3칸 구조(왼쪽/제목/오른쪽)를 유지한다. */}
-        {!isOnboarding ? (
-          <TouchableOpacity className="p-1" onPress={() => router.back()}>
-            <Feather name="chevron-left" size={26} className="text-foreground" />
-          </TouchableOpacity>
-        ) : (
-          <View className="w-[34px]" />
-        )}
+        <TouchableOpacity className="p-1" onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="뒤로">
+          <Feather name="chevron-left" size={26} className="text-foreground" />
+        </TouchableOpacity>
         <Text className="text-[17px] font-semibold text-foreground">귀가지 설정</Text>
         <View className="w-[34px]" />
       </View>

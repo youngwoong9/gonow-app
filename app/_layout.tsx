@@ -640,7 +640,6 @@ export default function RootLayout() {
           <Stack.Screen name="home-address" />
           <Stack.Screen name="profile-settings" />
           <Stack.Screen name="change-nickname" />
-          <Stack.Screen name="change-password" />
           <Stack.Screen name="permission-setup" />
           <Stack.Screen name="alarm-test" options={{ animation: 'slide_from_bottom' }} />
           <Stack.Screen name="personal-alarm-edit" />

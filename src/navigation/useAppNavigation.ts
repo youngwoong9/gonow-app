@@ -33,38 +33,18 @@ export function useAppNavigation() {
     router.replace(ROUTES.login);
   }, [router]);
 
+  /** 카카오 로그인 결과 신규 회원: 온보딩 1단계(닉네임) — 뒤로가기로 로그인 화면 복귀 가능하도록 push */
   const goToSignUp = useCallback(() => {
     router.push(ROUTES.signUp);
-  }, [router]);
-
-  /**
-   * 회원가입 기본정보 입력 완료 후: 이메일 인증 (뒤로가기로 이메일 수정 가능하도록 push).
-   * recovery: true면 "인증 유효시간 만료로 인한 재인증"(leave-time-setup에서 진입) —
-   * 이 경우 EmailVerifyScreen이 성공 시 앞으로(home-address-setup)가 아니라
-   * 뒤로(leave-time-setup)가야 이미 입력한 주소/여유시간을 다시 안 물어봄.
-   */
-  const goToEmailVerify = useCallback(
-    (options?: { recovery?: boolean }) => {
-      router.push({
-        pathname: ROUTES.emailVerify,
-        params: options?.recovery ? { recovery: '1' } : {},
-      } as Href);
-    },
-    [router],
-  );
-
-  /** 로그인 화면에서: 비밀번호 찾기 (뒤로가기로 로그인 화면 복귀 가능하도록 push) */
-  const goToPasswordReset = useCallback(() => {
-    router.push(ROUTES.passwordReset);
   }, [router]);
 
   const goToMainTabs = useCallback(() => {
     router.replace(ROUTES.mainTabs);
   }, [router]);
 
-  /** 로그인 성공(또는 데모) 후 필수 설정: 귀가지 */
+  /** 온보딩 2단계: 귀가지 (뒤로가기로 닉네임 화면 복귀 가능) */
   const goToHomeAddressSetup = useCallback(() => {
-    router.replace(ROUTES.homeAddressSetup);
+    router.push(ROUTES.homeAddressSetup);
   }, [router]);
 
   /** 귀가지 설정 완료 후: 여유시간 설정 (뒤로가기로 귀가지 화면 복귀 가능) */
@@ -118,8 +98,6 @@ export function useAppNavigation() {
       routes: ROUTES,
       goToLogin,
       goToSignUp,
-      goToEmailVerify,
-      goToPasswordReset,
       goToHomeAddressSetup,
       goToLeaveTimeSetup,
       goToPermissionSetup,
@@ -129,6 +107,6 @@ export function useAppNavigation() {
       replace,
       push,
     }),
-    [goToLogin, goToSignUp, goToEmailVerify, goToPasswordReset, goToHomeAddressSetup, goToLeaveTimeSetup, goToPermissionSetup, goToYearCalendar, goToMainTabs, goBack, replace, push],
+    [goToLogin, goToSignUp, goToHomeAddressSetup, goToLeaveTimeSetup, goToPermissionSetup, goToYearCalendar, goToMainTabs, goBack, replace, push],
   );
 }

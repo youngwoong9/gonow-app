@@ -1,42 +1,41 @@
 import { create } from 'zustand';
 
+// 온보딩(닉네임 → 집 주소 → 여유시간) 입력값의 단일 저장소 — 각 화면은 여기서 초기값을 읽어
+// 뒤로가기로 돌아가도 입력이 유지된다.
+// reset 시점: 가입 성공 / 재로그인 결과 기존 회원 / 닉네임 화면에서 로그인 화면으로 뒤로가기.
+// 가입 토큰 만료로 로그인 화면에 보낼 때는 signupToken만 지워 재로그인 후 입력값이 채워진 채로 이어간다.
 interface SignUpState {
-  email: string;
-  password: string;
+  signupToken: string | null;
   nickname: string;
   home_name: string;
   home_address: string;
   home_lat: number;
   home_lng: number;
-  // 이메일 인증에 성공한 이메일/시각 기록 — 뒤로가기 후 이메일을 안 바꾸고 재진입했을 때
-  // 재발송 없이 건너뛸 수 있는지 판단하는 데 씀(EmailVerifyScreen). 백엔드가 여전히 최종 판단자라
-  // 이 값이 틀려도(추정이 어긋나도) leave-time-setup의 복구 흐름이 안전망 역할을 함.
-  verifiedEmail: string | null;
-  verifiedAt: number | null;
+  preparationTime: number;
 
-  setBasicInfo: (info: { email: string; password: string; nickname: string }) => void;
+  setSignupToken: (signupToken: string | null) => void;
+  setNickname: (nickname: string) => void;
   setHomeInfo: (info: { home_name: string; home_address: string; home_lat: number; home_lng: number }) => void;
-  setVerified: (email: string) => void;
+  setPreparationTime: (preparationTime: number) => void;
   reset: () => void;
 }
 
 const initialState = {
-  email: '',
-  password: '',
+  signupToken: null as string | null,
   nickname: '',
   home_name: '',
   home_address: '',
   home_lat: 0,
   home_lng: 0,
-  verifiedEmail: null as string | null,
-  verifiedAt: null as number | null,
+  preparationTime: 10,
 };
 
 export const useSignUpStore = create<SignUpState>((set) => ({
   ...initialState,
 
-  setBasicInfo: (info) => set(info),
+  setSignupToken: (signupToken) => set({ signupToken }),
+  setNickname: (nickname) => set({ nickname }),
   setHomeInfo: (info) => set(info),
-  setVerified: (email) => set({ verifiedEmail: email, verifiedAt: Date.now() }),
+  setPreparationTime: (preparationTime) => set({ preparationTime }),
   reset: () => set(initialState),
 }));

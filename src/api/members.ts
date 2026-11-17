@@ -32,7 +32,6 @@ export type UpdateArrivalSoundPayload = {
 
 export type MyProfile = {
   member_id: number;
-  email: string;
   nickname: string;
   home_name: string;
   home_address: string;
@@ -83,12 +82,6 @@ export function createMembersApi(clientOptions?: ApiClientOptions) {
       request<MemberApiResponse>('/api/members/me/nickname', {
         method: 'PATCH',
         body: JSON.stringify({ nickname }),
-      }),
-
-    updatePassword: (current_password: string, new_password: string) =>
-      request<MemberApiResponse>('/api/members/me/password', {
-        method: 'PATCH',
-        body: JSON.stringify({ current_password, new_password }),
       }),
 
     registerFcmToken: (fcm_token: string) =>

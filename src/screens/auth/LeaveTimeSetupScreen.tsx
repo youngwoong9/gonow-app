@@ -10,70 +10,66 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppNavigation } from '@/src/navigation';
-import { createAuthApi } from '@/src/api/auth';
-import { createMembersApi } from '@/src/api/members';
+import { createAuthApi, SIGNUP_TOKEN_EXPIRED } from '@/src/api/auth';
 import { getErrorMessage } from '@/src/api/client';
+import { startLoginSession } from '@/src/services/loginSession';
 import { useSignUpStore } from '@/src/store/signUpStore';
-import { useAuthStore } from '@/src/store/authStore';
-import { useMemberSettingStore } from '@/src/store/memberSettingStore';
-import * as Notifications from 'expo-notifications';
+import { dlog } from '@/src/utils/deviceLogger';
 
 const authApi = createAuthApi();
 
+// 온보딩 3단계(마지막): 여유시간 → 가입 완료
 export default function LeaveTimeSetupScreen() {
   const colors = useThemeColors();
-  const { goBack, goToEmailVerify, goToPermissionSetup } = useAppNavigation();
-  const email = useSignUpStore((s) => s.email);
-  const password = useSignUpStore((s) => s.password);
-  const nickname = useSignUpStore((s) => s.nickname);
-  const home_name = useSignUpStore((s) => s.home_name);
-  const home_address = useSignUpStore((s) => s.home_address);
-  const home_lat = useSignUpStore((s) => s.home_lat);
-  const home_lng = useSignUpStore((s) => s.home_lng);
-  const resetSignUp = useSignUpStore((s) => s.reset);
-  const setToken = useAuthStore((s) => s.setToken);
-  const setRefreshToken = useAuthStore((s) => s.setRefreshToken);
-  const setMemberId = useAuthStore((s) => s.setMemberId);
-  const [minutes, setMinutes] = useState(10);
+  const { goBack, goToLogin, goToPermissionSetup } = useAppNavigation();
+  // 다음 버튼이 없는 화면이라 값이 바뀔 때마다 store에 바로 저장 — 뒤로 갔다 와도 유지된다
+  const minutes = useSignUpStore((s) => s.preparationTime);
+  const setMinutes = useSignUpStore((s) => s.setPreparationTime);
   const [loading, setLoading] = useState(false);
 
   const handleMinus = () => {
-    if (minutes > 5) setMinutes((prev) => prev - 5);
+    if (minutes > 5) setMinutes(minutes - 5);
   };
 
   const handlePlus = () => {
-    if (minutes < 60) setMinutes((prev) => prev + 5);
+    if (minutes < 60) setMinutes(minutes + 5);
+  };
+
+  // 입력값은 남기고 가입 토큰만 버린다 — 재로그인하면 같은 값이 채워진 채로 온보딩을 다시 지난다
+  const handleSignupTokenExpired = () => {
+    useSignUpStore.getState().setSignupToken(null);
+    Alert.alert(
+      '가입 시간(30분)이 지났어요',
+      '다시 로그인해주세요. 입력하신 내용은 그대로 남아 있어요.',
+      [{ text: '확인', onPress: goToLogin }],
+    );
   };
 
   const handleComplete = async () => {
+    const { signupToken, nickname, home_name, home_address, home_lat, home_lng, reset } = useSignUpStore.getState();
+    if (!signupToken) {
+      handleSignupTokenExpired();
+      return;
+    }
     setLoading(true);
     try {
-      await authApi.signUp({ email, password, nickname, home_name, home_address, home_lat, home_lng, preparation_time: minutes });
-
-      const loginRes = await authApi.login({ email, password });
-      setToken(loginRes.data.access_token);
-      setRefreshToken(loginRes.data.refresh_token);
-      setMemberId(loginRes.data.member_id);
-
-      try {
-        const tokenData = await Notifications.getDevicePushTokenAsync();
-        await createMembersApi().registerFcmToken(tokenData.data);
-      } catch {}
-      // 회원가입 직후 MemberSetting은 기본값(ALL/MIN_TIME)으로 자동 생성돼 있다 — 그 값을
-      // 캐시해둬야 후보 알림 카드 화면이 첫 진입부터 바로 맞는 정렬로 뜬다.
-      useMemberSettingStore.getState().refresh();
-
-      resetSignUp();
+      const { data } = await authApi.signUp({
+        signup_token: signupToken,
+        nickname,
+        home_name,
+        home_address,
+        home_lat,
+        home_lng,
+        preparation_time: minutes,
+      });
+      dlog('AUTH', `[LeaveTimeSetup] 회원가입 완료 — memberId:${data.member_id}`);
+      await startLoginSession(data, { restoreAlarms: false });
+      reset();
       goToPermissionSetup();
     } catch (e: any) {
-      // 이 화면까지 왔다는 건 email-verify에서 이미 확인(confirm)에 성공했다는 뜻이라, 이 코드가
-      // 뜨면 "인증 안 함"이 아니라 100% "10분 유효시간 만료"로 확정할 수 있다.
-      if (e?.code === 'EMAIL_VERIFICATION_REQUIRED') {
-        Alert.alert(
-          '이메일 인증 유효시간(10분)이 지났어요',
-          '다시 인증해주세요.',
-          [{ text: '확인', onPress: () => goToEmailVerify({ recovery: true }) }],
-        );
+      dlog('AUTH', `[LeaveTimeSetup] 회원가입 실패 — code:${e?.code} ${String(e)}`);
+      if (e?.code === SIGNUP_TOKEN_EXPIRED) {
+        handleSignupTokenExpired();
       } else {
         Alert.alert('회원가입 실패', getErrorMessage(e, '다시 시도해주세요.'));
       }

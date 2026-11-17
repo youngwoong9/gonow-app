@@ -1,11 +1,20 @@
 import type { ApiClientOptions } from './client';
 import { createApiClient } from './client';
 
-export type LoginPayload = { email: string; password: string };
+// 로그인(기존 회원)·가입 완료 응답 공용 — 세 값을 반드시 함께 저장해야 재발급이 동작한다
+export type LoginTokens = {
+  member_id: number;
+  access_token: string;
+  refresh_token: string;
+};
+
+// 신규 회원이면 토큰 없이 signup_token만, 기존 회원이면 토큰만 내려온다
+export type KakaoLoginResult =
+  | ({ is_new_member: false } & LoginTokens)
+  | { is_new_member: true; signup_token: string };
 
 export type SignUpPayload = {
-  email: string;
-  password: string;
+  signup_token: string;
   nickname: string;
   home_name: string;
   home_address: string;
@@ -14,65 +23,33 @@ export type SignUpPayload = {
   preparation_time: number;
 };
 
-export type SignUpResponse = {
-  message: string;
-  data: null;
-};
-
-export type CheckResponse = {
-  message: string;
-  data: null;
-};
-
 export type ExistsResponse = {
   message: string;
   data: { exists: boolean };
 };
 
+// 가입 토큰(30분) 만료 — 로그인 화면으로 돌려보내는 분기용 서버 ErrorCode
+export const SIGNUP_TOKEN_EXPIRED = 'SIGNUP_TOKEN_EXPIRED';
+
 export function createAuthApi(clientOptions?: ApiClientOptions) {
   const { request } = createApiClient(clientOptions);
 
   return {
-    login: (body: LoginPayload) =>
-      request<{
-        message: string;
-        data: { member_id: number; access_token: string; refresh_token: string };
-      }>('/api/auth/login', {
+    kakaoLogin: (idToken: string) =>
+      request<{ message: string; data: KakaoLoginResult }>('/api/auth/kakao', {
         method: 'POST',
-        body: JSON.stringify(body),
+        body: JSON.stringify({ id_token: idToken }),
       }),
 
     signUp: (body: SignUpPayload) =>
-      request<SignUpResponse>('/api/members', {
+      request<{ message: string; data: LoginTokens }>('/api/members', {
         method: 'POST',
         body: JSON.stringify(body),
       }),
 
-    // 항상 200으로 응답하고 data.exists 값만 다르다 — 회원가입 실시간 중복확인과
-    // 비밀번호 찾기(계정 존재 확인) 공용. "중복이면 에러로 취급"은 호출부가 알아서 판단한다.
-    checkEmail: (email: string) =>
-      request<ExistsResponse>(`/api/members/check?email=${encodeURIComponent(email)}`),
-
+    // 항상 200으로 응답하고 data.exists 값만 다르다 — "중복이면 에러로 취급"은 호출부가 판단한다
     checkNickname: (nickname: string) =>
       request<ExistsResponse>(`/api/members/check?nickname=${encodeURIComponent(nickname)}`),
-
-    sendEmailVerification: (email: string) =>
-      request<CheckResponse>('/api/members/email-verification', {
-        method: 'POST',
-        body: JSON.stringify({ email }),
-      }),
-
-    confirmEmailVerification: (email: string, code: string) =>
-      request<CheckResponse>('/api/members/email-verification/confirm', {
-        method: 'POST',
-        body: JSON.stringify({ email, code }),
-      }),
-
-    resetPassword: (email: string, newPassword: string) =>
-      request<CheckResponse>('/api/members/password-reset', {
-        method: 'PATCH',
-        body: JSON.stringify({ email, new_password: newPassword }),
-      }),
 
     logout: () =>
       request<{ message: string; data: null }>('/api/auth/logout', {

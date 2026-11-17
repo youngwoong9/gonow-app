@@ -1,115 +1,71 @@
-import { useThemeColors } from '@/src/hooks/useThemeColors';
+import { login as kakaoSdkLogin } from '@react-native-seoul/kakao-login';
 import React, { useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { Alert, Image, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { createAuthApi } from '@/src/api/auth';
-import { createMembersApi } from '@/src/api/members';
-import { restoreReadyAlarms } from '@/src/services/alarmService';
-import { saveAlarmNavInfo, startAlarmForegroundService, isRepeatingJourney } from '@/src/tasks/backgroundLocationTask';
-import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
+import { getErrorMessage } from '@/src/api/client';
 import { useAppNavigation } from '@/src/navigation';
-import { useAuthStore } from '@/src/store/authStore';
-import { useMemberSettingStore } from '@/src/store/memberSettingStore';
+import { startLoginSession } from '@/src/services/loginSession';
+import { useSignUpStore } from '@/src/store/signUpStore';
 import { dlog } from '@/src/utils/deviceLogger';
 import { useDoubleBackToExit } from '@/src/hooks/useDoubleBackToExit';
-import * as Notifications from 'expo-notifications';
 
 const authApi = createAuthApi();
 
+function isUserCancelled(e: unknown): boolean {
+  return /cancel/i.test(e instanceof Error ? e.message : String(e));
+}
+
 export default function LoginScreen() {
-  const colors = useThemeColors();
-  const { goToMainTabs, goToSignUp, goToPasswordReset } = useAppNavigation();
-  // 로그아웃/세션만료 시 dismissAll()로 스택을 비우고 나면 이 화면이 최상위(root)가 되어,
-  // 캘린더 화면과 동일하게 뒤로가기를 눌러도 조용히 백그라운드로만 내려가는 게 기본 동작이다
-  // — 같은 종료 안내 UX를 적용한다.
+  const { goToMainTabs, goToSignUp } = useAppNavigation();
+  // 로그아웃/세션만료 시 dismissAll()로 스택을 비우고 나면 이 화면이 최상위(root)가 되므로
+  // 캘린더 화면과 같은 종료 안내 UX를 적용한다.
   useDoubleBackToExit();
-  const setToken = useAuthStore((s) => s.setToken);
-  const setRefreshToken = useAuthStore((s) => s.setRefreshToken);
-  const setMemberId = useAuthStore((s) => s.setMemberId);
-  const setNickname = useAuthStore((s) => s.setNickname);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleLogin = async () => {
-    if (!email || !password) return;
-    setLoading(true);
+  const handleKakaoLogin = async () => {
     try {
-      const res = await authApi.login({ email, password });
-      setToken(res.data.access_token);
-      setRefreshToken(res.data.refresh_token);
-      setMemberId(res.data.member_id);
-
-      // 닉네임 저장 + 전역 설정(경로 옵션 등) 캐시 — 같은 응답 재사용, 호출 한 번 추가 안 함
+      // ① 카카오 SDK 로그인(카카오톡 → 없으면 카카오계정) → OIDC ID 토큰
+      let idToken: string | undefined;
       try {
-        const profileRes = await createMembersApi().getMyProfile();
-        if (profileRes.data?.nickname) setNickname(profileRes.data.nickname);
-        if (profileRes.data) {
-          useMemberSettingStore.getState().hydrateFromProfile(profileRes.data);
-        }
+        idToken = (await kakaoSdkLogin()).idToken;
       } catch (e) {
-        console.log('[LoginScreen] 닉네임 조회 실패:', e);
+        if (isUserCancelled(e)) {
+          dlog('AUTH', '[LoginScreen] 카카오 로그인 사용자 취소');
+          return;
+        }
+        throw e;
+      }
+      if (!idToken) {
+        // 카카오 콘솔에서 OpenID Connect가 꺼져 있으면 ID 토큰 없이 로그인만 성공한다
+        dlog('AUTH', '[LoginScreen] 카카오 응답에 idToken 없음');
+        Alert.alert('로그인 실패', '카카오 인증 정보를 받지 못했습니다. 다시 시도해주세요.');
+        return;
       }
 
-      try {
-        const tokenData = await Notifications.getDevicePushTokenAsync();
-        await createMembersApi().registerFcmToken(tokenData.data);
-      } catch (e) {
-        console.log('[FCM] 토큰 등록 실패:', e);
+      // 로딩은 서버 호출부터만 — 웹 로그인을 끝내지 않고 앱으로 돌아오면 SDK가 영영 응답하지 않아 버튼이 잠긴다
+      setLoading(true);
+
+      // ② 서버 검증 → 기존 회원이면 토큰, 신규 회원이면 가입 토큰
+      const { data } = await authApi.kakaoLogin(idToken);
+      const signUpStore = useSignUpStore.getState();
+
+      if (data.is_new_member) {
+        dlog('AUTH', '[LoginScreen] 신규 회원 — 온보딩 시작');
+        // 가입 토큰 만료로 돌아온 경우 이전 입력값은 store에 남아 있어 그대로 채워진다
+        signUpStore.setSignupToken(data.signup_token);
+        goToSignUp();
+        return;
       }
 
-      // 로그인 후 READY 알람 즉시 폴링 시작
-      // (goToMainTabs() 화면 전환 시 AppState active가 발화하지 않을 수 있으므로 직접 호출)
-      // 복원 로직 본체는 alarmService.ts의 restoreReadyAlarms()로 공용화돼 있다(_layout.tsx와
-      // 공유 — 지오펜스 reconcile 4종 + 로컬 후보 캐시가 비어있으면 상세조회로 서버 캐시도 복원).
-      try {
-        const alarms = await restoreReadyAlarms();
-
-        // 반복 여정 중 ARRIVED(=파킹 대상)인 것들 — restoreReadyAlarms의 대상(READY 계열)에는
-        // 안 걸리지만, 이 계정에 "다음 회차를 기다리는 알람"이 있다는 뜻이므로 nav info를 다시
-        // 채워 파킹 상태로 복원해야 한다. 로그아웃(AlarmManager.stopAll())이 파킹 엔트리를
-        // 포함해 전부 지우기 때문에, 로그아웃→재로그인을 거치면 이 정보가 통째로 사라진다 —
-        // 복원 안 하면 다음 회차가 백그라운드/종료 상태로 도래할 때 FGS를 새로 못 켜는 문제가
-        // 재발한다(버그45 재발 경로, 2026-08-18 실기기 테스트 중 발견). restoreReadyAlarms가
-        // 이미 받아온 전체 목록을 재사용 — 별도 API 호출 불필요.
-        const parkedRepeatItems = alarms.filter((a) => a.my_status === 'ARRIVED' && a.is_active && isRepeatingJourney(a.repeat_days));
-        for (const a of parkedRepeatItems) {
-          const key = a.alarm_type === 'GROUP' ? `a_${a.appointment_id}` : `j_${a.journey_id}`;
-          await saveAlarmNavInfo(key, {
-            destLat: a.dest_lat,
-            destLng: a.dest_lng,
-            destination: a.dest_name,
-            transportMode: toTransportMode(a.transport_type === 'DRIVING'),
-            isLastMode: a.alarm_type === 'LAST_TRANSIT',
-            repeatDays: a.repeat_days ?? undefined,
-          });
-          dlog('FOREGROUND', `[LoginScreen] 반복 여정 파킹 복원 — key:${key} repeatDays:${a.repeat_days}`);
-        }
-        // restoreReadyAlarms()가 이미 syncForegroundService()를 호출하지만, 파킹만 복원되고
-        // (runner는 없음) 다른 활성 알람도 없는 경우 그 분기는 GPS만 정리할 뿐 FGS를 새로
-        // 켜지는 않으므로(이미 켜진 FGS를 유지하는 용도), 파킹 복원이 하나라도 있었다면 여기서
-        // 직접 켜준다.
-        if (parkedRepeatItems.length > 0) {
-          await startAlarmForegroundService().catch(() => {});
-        }
-      } catch (e) {
-        console.log('[LoginScreen] READY 알람 복구 실패:', e);
-      }
-
+      dlog('AUTH', `[LoginScreen] 기존 회원 로그인 — memberId:${data.member_id}`);
+      signUpStore.reset();
+      await startLoginSession(data, { restoreAlarms: true });
       goToMainTabs();
-    } catch {
-      Alert.alert('로그인 실패', '이메일 또는 비밀번호를 확인해주세요.');
+    } catch (e) {
+      dlog('AUTH', `[LoginScreen] 로그인 실패: ${String(e)}`);
+      Alert.alert('로그인 실패', getErrorMessage(e, '잠시 후 다시 시도해주세요.'));
     } finally {
       setLoading(false);
     }
@@ -117,79 +73,30 @@ export default function LoginScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-card">
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        className="flex-1"
-      >
-        {/* 다른 인증 화면(SignUpScreen 등)과 동일하게 ScrollView로 감싼다 — 키보드가 올라와
-            KeyboardAvoidingView가 높이를 줄이면, 가운데 정렬된 콘텐츠를 억지로 좁은 영역에
-            우겨넣는 대신 포커스된 입력창으로 자동 스크롤되게 한다(2026-08-25, 비밀번호
-            입력창이 키보드에 가려지던 문제 수정). */}
-        <ScrollView
-          contentContainerClassName="flex-grow justify-center px-8"
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
+      <View className="flex-1 justify-center px-8">
+        {/* 로고 */}
+        <View className="items-center bg-input rounded-[20px] py-6 px-8 mb-16 self-center min-w-[200px]">
+          <Text className="text-[52px] font-extrabold tracking-[-1.5px]">
+            <Text className="text-foreground">go</Text>
+            <Text className="text-personal">now</Text>
+          </Text>
+        </View>
+
+        {/* 카카오 로그인 버튼 — 카카오가 배포한 표준 버튼 이미지(kr_large) 그대로 사용 */}
+        <TouchableOpacity
+          style={{ width: '100%', maxWidth: 336, alignSelf: 'center', opacity: loading ? 0.6 : 1 }}
+          onPress={handleKakaoLogin}
+          disabled={loading}
+          accessibilityRole="button"
+          accessibilityLabel="카카오 로그인"
         >
-          {/* 로고 */}
-          <View className="items-center bg-input rounded-[20px] py-6 px-8 mb-12 self-center min-w-[200px]">
-            <Text className="text-[52px] font-extrabold tracking-[-1.5px]">
-              <Text className="text-foreground">go</Text>
-              <Text className="text-personal">now</Text>
-            </Text>
-          </View>
-
-          {/* 인풋 영역 */}
-          <View className="w-full">
-            <Text className="text-sm font-medium text-foreground mb-1.5">E-mail</Text>
-            <TextInput
-              className="w-full h-12 border-[1.5px] border-border rounded-lg px-4 text-sm text-foreground bg-card"
-              placeholder="email@email.com"
-              placeholderTextColor={colors.mutedForeground}
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-            />
-
-            <Text className="text-sm font-medium text-foreground mb-1.5 mt-4">비밀번호</Text>
-            <TextInput
-              className="w-full h-12 border-[1.5px] border-border rounded-lg px-4 text-sm text-foreground bg-card"
-              placeholder="비밀번호"
-              placeholderTextColor={colors.mutedForeground}
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-            />
-
-            {/* 로그인 버튼 */}
-            <TouchableOpacity
-              className={`w-full h-[52px] rounded-[28px] items-center justify-center mt-7 ${
-                loading ? 'bg-mutedForeground' : 'bg-primary'
-              }`}
-              onPress={handleLogin}
-              disabled={loading}
-            >
-              {loading
-                ? <ActivityIndicator color={colors.inverseText} />
-                : <Text className="text-base font-bold text-primaryForeground">로그인</Text>
-              }
-            </TouchableOpacity>
-
-            {/* 비밀번호 찾기 */}
-            <TouchableOpacity className="items-center mt-4 py-2" onPress={goToPasswordReset}>
-              <Text className="text-[13px] text-mutedForeground">비밀번호를 잊으셨나요?</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* 하단 회원가입 링크 */}
-          <View className="flex-row justify-center items-center mt-10">
-            <Text className="text-sm text-mutedForeground">계정이 없으신가요? </Text>
-            <TouchableOpacity onPress={goToSignUp}>
-              <Text className="text-sm font-semibold text-personal">가입하기</Text>
-            </TouchableOpacity>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+          <Image
+            source={require('@/assets/images/kakao_login.png')}
+            style={{ width: '100%', aspectRatio: 336 / 46 }}
+            resizeMode="contain"
+          />
+        </TouchableOpacity>
+      </View>
     </SafeAreaView>
   );
 }

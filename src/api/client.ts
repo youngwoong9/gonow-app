@@ -122,8 +122,6 @@ export function createApiClient(options: ApiClientOptions = {}) {
       // Error 객체 속성으로 실어서, 호출부가 문자열 재파싱 없이 바로 분기할 수 있게 한다.
       const err: any = new Error(text || `HTTP ${res.status}`);
       err.status = res.status;
-      const retryAfter = res.headers.get('Retry-After');
-      if (retryAfter != null) err.retryAfterSeconds = Number(retryAfter);
       try {
         const body = JSON.parse(text);
         err.code = body?.code;
