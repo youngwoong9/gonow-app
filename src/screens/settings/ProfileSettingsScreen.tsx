@@ -169,11 +169,11 @@ export default function ProfileSettingsScreen() {
       {/* 하단 버튼들 */}
       <View className="absolute bottom-12 left-6 right-6 gap-3">
         <TouchableOpacity
-          className="flex-row items-center gap-3 bg-input rounded-2xl py-4 px-4 justify-center"
+          className="flex-row items-center gap-3 bg-primary rounded-2xl py-4 px-4 justify-center"
           onPress={handleLogout}
           activeOpacity={0.7}
         >
-          <Text className="text-[15px] font-medium text-mutedForeground text-center" style={{ flex: 0 }}>로그아웃</Text>
+          <Text className="text-[15px] font-medium text-primaryForeground text-center" style={{ flex: 0 }}>로그아웃</Text>
         </TouchableOpacity>
         <TouchableOpacity
           className="bg-destructive rounded-3xl py-3.5 px-12 self-center"
