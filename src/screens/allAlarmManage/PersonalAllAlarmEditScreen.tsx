@@ -11,6 +11,7 @@ import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { usePlaces } from '@/src/hooks/usePlaces';
 import { buildCurrentSelection, REGISTERED_HOME_ID, withRegisteredHome } from '@/src/utils/addressSearchHelpers';
+import { sameStringSet } from '@/src/utils/formDirty';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -124,6 +125,20 @@ export default function PersonalAllAlarmEditScreen() {
   const [initialSelection, setInitialSelection] = useState<SearchResult | null>(null);
   const [saving, setSaving] = useState(false);
   const isEditMode = !!editAlarm.id;
+  // 수정 화면에서 아무것도 안 바꾸고 저장하면(특히 이동 중) 서버가 출발지/상태를 불필요하게
+  // 리셋한다 — 원본 스냅샷과 비교해 완전 무변경이면 버튼 자체를 막아 그 요청이 안 나가게 한다.
+  const [originalAlarm, setOriginalAlarm] = useState<Alarm | null>(null);
+  const isUnchanged = isEditMode && originalAlarm != null
+    && editAlarm.dest_name === originalAlarm.dest_name
+    && editAlarm.dest_address === originalAlarm.dest_address
+    && editAlarm.dest_lat === originalAlarm.dest_lat
+    && editAlarm.dest_lng === originalAlarm.dest_lng
+    && editAlarm.date === originalAlarm.date
+    && editAlarm.ampm === originalAlarm.ampm
+    && editAlarm.hour === originalAlarm.hour
+    && editAlarm.minute === originalAlarm.minute
+    && editAlarm.transport === originalAlarm.transport
+    && sameStringSet(editAlarm.repeat, originalAlarm.repeat);
 
   useEffect(() => { loadPlaces().catch(() => {}); }, [loadPlaces]);
 
@@ -152,7 +167,9 @@ export default function PersonalAllAlarmEditScreen() {
     if (alarm.journeyId) {
       try {
         const res = await journeysApi.getJourney(alarm.journeyId);
-        setEditAlarm(fromJourneyDetail(res.data, alarm.date));
+        const resolved = fromJourneyDetail(res.data, alarm.date);
+        setEditAlarm(resolved);
+        setOriginalAlarm(resolved);
       } catch {
         setEditAlarm(alarm);
       }
@@ -264,7 +281,7 @@ export default function PersonalAllAlarmEditScreen() {
           <View className="flex-row items-center justify-between px-5 py-4">
             <TouchableOpacity className="w-9 h-9 rounded-full bg-border items-center justify-center" onPress={() => router.back()}><Feather name="x" size={22} className="text-foreground" /></TouchableOpacity>
             <Text className="text-base font-semibold text-foreground" numberOfLines={1}>{isEditMode ? '개인 알람 수정' : '개인 알람 추가'}</Text>
-            <TouchableOpacity className="w-9 h-9 rounded-full items-center justify-center" style={{ backgroundColor: alarmTypeMeta.personal.color }} onPress={handleSave} disabled={saving}>
+            <TouchableOpacity className="w-9 h-9 rounded-full items-center justify-center" style={{ backgroundColor: alarmTypeMeta.personal.color, opacity: isUnchanged ? 0.4 : 1 }} onPress={handleSave} disabled={saving || isUnchanged}>
               {saving ? <ActivityIndicator size="small" color={colors.inverseText} /> : <Feather name="check" size={20} className="text-inverseText" />}
             </TouchableOpacity>
           </View>

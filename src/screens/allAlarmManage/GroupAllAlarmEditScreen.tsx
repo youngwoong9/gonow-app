@@ -106,6 +106,23 @@ export default function GroupAllAlarmEditScreen() {
   const [memberDetailLoading, setMemberDetailLoading] = useState(false);
   const [tempPlace, setTempPlace] = useState<SearchResult | null>(null);
   const isEditMode = !!editAlarm.id;
+  // 수정 화면에서 아무것도 안 바꾸고 저장하면(특히 참가자가 이동 중) 서버가 참가자 상태/
+  // 출발지를 불필요하게 리셋한다 — 원본 스냅샷과 비교해 완전 무변경이면 버튼 자체를 막아 그
+  // 요청이 안 나가게 한다. 일반 참가자(방장 아님)는 본인 이동수단만 바뀐다.
+  const [originalAlarm, setOriginalAlarm] = useState<GroupAlarm | null>(null);
+  const isUnchanged = isEditMode && originalAlarm != null && (
+    editAlarm.isCurrentUserHost === false
+      ? editAlarm.transport === originalAlarm.transport
+      : editAlarm.date === originalAlarm.date
+        && editAlarm.ampm === originalAlarm.ampm
+        && editAlarm.hour === originalAlarm.hour
+        && editAlarm.minute === originalAlarm.minute
+        && editAlarm.place === originalAlarm.place
+        && editAlarm.place_address === originalAlarm.place_address
+        && editAlarm.place_lat === originalAlarm.place_lat
+        && editAlarm.place_lng === originalAlarm.place_lng
+        && editAlarm.transport === originalAlarm.transport
+  );
 
   useEffect(() => { loadPlaces().catch(() => {}); }, [loadPlaces]);
 
@@ -148,7 +165,7 @@ export default function GroupAllAlarmEditScreen() {
           ? d.participants.some((p) => p.member_id === myMemberId && p.is_host)
           : true;
         const { ampm, hour, minute } = targetTimeToAmpmHourMinute(d.target_time);
-        setEditAlarm({
+        const resolved: GroupAlarm = {
           ...alarm,
           ampm, hour, minute,
           place: d.dest_name,
@@ -167,7 +184,9 @@ export default function GroupAllAlarmEditScreen() {
             isHost: p.is_host,
             transport: p.transport_type === 'TRANSIT' ? 'public' : 'car',
           })),
-        });
+        };
+        setEditAlarm(resolved);
+        setOriginalAlarm(resolved);
       }
     } catch {} finally {
       setMemberDetailLoading(false);
@@ -357,7 +376,7 @@ export default function GroupAllAlarmEditScreen() {
                 ? editAlarm.isCurrentUserHost === false ? '그룹 알람 (참여)' : '그룹 알람 수정'
                 : '그룹 알람 추가'}
             </Text>
-            <TouchableOpacity className="w-9 h-9 rounded-full items-center justify-center" style={{ backgroundColor: alarmTypeMeta.group.color }} onPress={handleSave}>
+            <TouchableOpacity className="w-9 h-9 rounded-full items-center justify-center" style={{ backgroundColor: alarmTypeMeta.group.color, opacity: isUnchanged ? 0.4 : 1 }} onPress={handleSave} disabled={isUnchanged}>
               <Feather name="check" size={20} className="text-inverseText" />
             </TouchableOpacity>
           </View>

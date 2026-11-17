@@ -89,6 +89,22 @@ export default function GroupAlarmEditScreen() {
   const [memberDetailLoading, setMemberDetailLoading] = useState(false);
   const [tempPlace, setTempPlace] = useState<SearchResult | null>(null);
   const isEditMode = !!editAlarm.id;
+  // 수정 화면에서 아무것도 안 바꾸고 저장하면(특히 참가자가 이동 중) 서버가 참가자 상태/
+  // 출발지를 불필요하게 리셋한다 — 원본 스냅샷과 비교해 완전 무변경이면 버튼 자체를 막아 그
+  // 요청이 안 나가게 한다. 일반 참가자(방장 아님)는 본인 이동수단만 바뀐다.
+  const [originalAlarm, setOriginalAlarm] = useState<GroupAlarm | null>(null);
+  const isUnchanged = isEditMode && originalAlarm != null && (
+    editAlarm.isCurrentUserHost === false
+      ? editAlarm.transport === originalAlarm.transport
+      : editAlarm.ampm === originalAlarm.ampm
+        && editAlarm.hour === originalAlarm.hour
+        && editAlarm.minute === originalAlarm.minute
+        && editAlarm.dest_name === originalAlarm.dest_name
+        && editAlarm.dest_address === originalAlarm.dest_address
+        && editAlarm.dest_lat === originalAlarm.dest_lat
+        && editAlarm.dest_lng === originalAlarm.dest_lng
+        && editAlarm.transport === originalAlarm.transport
+  );
 
   // place 화면에서 뒤로가기(스와이프 포함)를 하면 edit으로 안 돌아가고 화면이 통째로 닫혀버리는
   // 문제 방지 — place에서는 이 핸들러가 먼저 소비해서 한 단계만 되돌리고, edit에서는 등록하지
@@ -133,7 +149,7 @@ export default function GroupAlarmEditScreen() {
           ? d.participants.some((p) => p.member_id === myMemberId && p.is_host)
           : true;
         const { ampm, hour, minute } = targetTimeToAmpmHourMinute(d.target_time);
-        setEditAlarm({
+        const resolved: GroupAlarm = {
           ...alarm,
           ampm, hour, minute,
           dest_name: d.dest_name,
@@ -152,7 +168,9 @@ export default function GroupAlarmEditScreen() {
             isHost: p.is_host,
             transport: p.transport_type === 'TRANSIT' ? 'public' : 'car',
           })),
-        });
+        };
+        setEditAlarm(resolved);
+        setOriginalAlarm(resolved);
       }
     } catch {} finally {
       setMemberDetailLoading(false);
@@ -341,8 +359,9 @@ export default function GroupAlarmEditScreen() {
             </Text>
             <TouchableOpacity
               className="w-9 h-9 rounded-full items-center justify-center"
-              style={{ backgroundColor: alarmTypeMeta.group.color }}
+              style={{ backgroundColor: alarmTypeMeta.group.color, opacity: isUnchanged ? 0.4 : 1 }}
               onPress={handleSave}
+              disabled={isUnchanged}
             ><Feather name="check" size={20} className="text-inverseText" /></TouchableOpacity>
           </View>
           <ScrollView
