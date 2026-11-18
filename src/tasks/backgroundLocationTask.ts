@@ -30,6 +30,9 @@ const IN_FLIGHT_KEY = 'gonow_in_flight';                       // Record<key, tr
 // 2026-08-14). FGS와 GPS를 분리한 덕분에(modules/foreground-service) 이 구독을
 // stop→restart해도 FGS 관련 크래시 위험이 없어져서, 값이 바뀔 때마다 안전하게 재등록할 수 있다.
 const BACKGROUND_LOCATION_TIME_INTERVAL_MS = 30000;
+// 안드로이드는 timeInterval보다 일찍 위치를 주기도 해서(실측 277s/300s), 주기 그대로 비교하면 한 주기를
+// 통째로 건너뛴다. 일찍 보내는 손해(호출 1번)가 건너뛰는 손해(갱신 공백 2배)보다 훨씬 작아 여유를 둔다.
+const INTERVAL_GATE_RATIO = 0.8;
 // 2026-08-14(버그3/8, 재발 수정): 알람 생성 직후 짧은 AppState 블립 동안 포그라운드(alarmService.ts)
 // 쪽 poll()이 GPS 콜드 픽스를 기다리는 사이, 이 헤드리스 틱이 먼저 같은 key로 /location을 호출해
 // 버릴 수 있다(반대로 이 틱이 먼저 호출하고 포그라운드가 뒤늦게 중복 호출하는 문제는 이미
@@ -838,7 +841,7 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
       const failureStartedAt = await getFailureStartedAt(key);
       const intervalMs = resolveRetryIntervalSec(desiredIntervals[key] ?? 30, failureStartedAt, now) * 1000;
       const elapsed = now - (lastCallTimes[key] ?? 0);
-      if (elapsed < intervalMs) {
+      if (elapsed < intervalMs * INTERVAL_GATE_RATIO) {
         dlog('POLLING', `[백그라운드] journeyId:${id} interval 미달 (${Math.round(elapsed/1000)}s / ${Math.round(intervalMs/1000)}s) — skip`);
         remainingJourneys.push(id);
         return;
@@ -1041,7 +1044,7 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
       const failureStartedAt = await getFailureStartedAt(key);
       const intervalMs = resolveRetryIntervalSec(desiredIntervals[key] ?? 30, failureStartedAt, now) * 1000;
       const elapsed = now - (lastCallTimes[key] ?? 0);
-      if (elapsed < intervalMs) {
+      if (elapsed < intervalMs * INTERVAL_GATE_RATIO) {
         dlog('POLLING', `[백그라운드] appointmentId:${id} interval 미달 (${Math.round(elapsed/1000)}s / ${Math.round(intervalMs/1000)}s) — skip`);
         remainingAppointments.push(id);
         return;
