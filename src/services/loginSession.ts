@@ -1,21 +1,23 @@
 import * as Notifications from 'expo-notifications';
+import { router } from 'expo-router';
+import { AppState } from 'react-native';
 
 import type { LoginTokens } from '@/src/api/auth';
 import { createMembersApi } from '@/src/api/members';
-import { restoreReadyAlarms } from '@/src/services/alarmService';
-import { useAuthStore } from '@/src/store/authStore';
+import { alarmService, restoreReadyAlarms } from '@/src/services/alarmService';
+import { clearSession, saveSession, useAuthStore } from '@/src/store/authStore';
 import { useMemberSettingStore } from '@/src/store/memberSettingStore';
+import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { isRepeatingJourney, saveAlarmNavInfo, startAlarmForegroundService } from '@/src/tasks/backgroundLocationTask';
 import { dlog } from '@/src/utils/deviceLogger';
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
+import { sendErrorAlarm } from '@/src/utils/notifications';
 
 // 로그인(기존 회원)과 가입 완료가 공유하는 로그인 후처리. 화면 이동은 호출부가 한다.
 // 토큰 저장 외의 단계는 실패해도 로그인 자체는 성공으로 두고 로그만 남긴다.
 export async function startLoginSession(tokens: LoginTokens, options: { restoreAlarms: boolean }): Promise<void> {
+  await saveSession({ accessToken: tokens.access_token, refreshToken: tokens.refresh_token, memberId: tokens.member_id });
   const auth = useAuthStore.getState();
-  auth.setToken(tokens.access_token);
-  auth.setRefreshToken(tokens.refresh_token);
-  auth.setMemberId(tokens.member_id);
   dlog('AUTH', `[loginSession] 세션 시작 — memberId:${tokens.member_id} restoreAlarms:${options.restoreAlarms}`);
 
   const membersApi = createMembersApi();
@@ -65,4 +67,46 @@ async function restoreAlarmsAfterLogin(): Promise<void> {
   } catch (e) {
     dlog('AUTH', `[loginSession] READY 알람 복구 실패: ${String(e)}`);
   }
+}
+
+// 로그아웃·세션 만료 공용 정리. journeyId/appointmentId가 회원 무관 전역 시퀀스라 후보 카드
+// 캐시까지 비워야 다음 계정에 이전 계정 카드가 안 섞인다.
+export async function endSession(): Promise<void> {
+  await alarmService.stopAll().catch((e) => dlog('AUTH', `[endSession] 알람 정리 실패: ${String(e)}`));
+  await useRouteCandidatesStore.getState().clearAll().catch(() => {});
+  useMemberSettingStore.getState().clear();
+  await clearSession();
+}
+
+// dismissAll() 없이 replace()만 하면 아래 쌓인 인증 화면이 남아 뒤로가기로 노출된다
+export function goToLogin(): void {
+  try {
+    router.dismissAll();
+  } catch {
+    // 닫을 화면이 없으면 던질 수 있음
+  }
+  router.replace('/(auth)/login');
+}
+
+let expiring: Promise<void> | null = null;
+
+// 재발급이 확정 실패했을 때 client.ts가 부른다. 동시에 여러 번 불려도 정리는 한 번만 한다.
+// hadSession=false(저장된 세션 자체가 없음)면 이미 로그아웃된 상태라 알림 없이 남은 추적만 정리한다.
+export function handleSessionExpired(hadSession: boolean): Promise<void> {
+  if (expiring) return expiring;
+  expiring = (async () => {
+    dlog('AUTH', `[sessionExpired] 정리 시작 — hadSession:${hadSession} appState:${AppState.currentState}`);
+    // 저장소 삭제가 실패해도 안내/이동은 해야 한다(메모리 세션은 client.ts가 이미 비움)
+    await endSession().catch((e) => dlog('AUTH', `[sessionExpired] 정리 일부 실패: ${String(e)}`));
+    if (AppState.currentState === 'active') {
+      goToLogin();
+    } else if (hadSession) {
+      await sendErrorAlarm('로그인이 만료됐어요', '앱을 열어 다시 로그인해야 출발 알림을 받을 수 있어요.').catch(() => {});
+    }
+  })()
+    .catch((e) => dlog('AUTH', `[sessionExpired] 정리 실패: ${String(e)}`))
+    .finally(() => {
+      expiring = null;
+    });
+  return expiring;
 }

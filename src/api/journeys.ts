@@ -1,4 +1,3 @@
-import { getToken } from '@/src/store/authStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { createApiClient } from './client';
 
@@ -331,7 +330,7 @@ export function toTargetTime(planDate: string, ampm: string, hour: string, minut
 }
 
 export function createJourneysApi() {
-  const { request } = createApiClient({ getToken });
+  const { request } = createApiClient({ authenticated: true });
 
   return {
     createPersonal: (body: PersonalJourneyPayload) =>

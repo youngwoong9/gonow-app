@@ -2,10 +2,7 @@ import { useThemeStore, type ThemePreference } from '@/src/store/themeStore';
 import { darkColors, lightColors } from '@/src/config/theme';
 import { createMembersApi } from '@/src/api/members';
 import { createAuthApi } from '@/src/api/auth';
-import { alarmService } from '@/src/services/alarmService';
-import { useAuthStore } from '@/src/store/authStore';
-import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
-import { useMemberSettingStore } from '@/src/store/memberSettingStore';
+import { endSession, goToLogin } from '@/src/services/loginSession';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from 'expo-router';
@@ -60,21 +57,10 @@ export default function ProfileSettingsScreen() {
         text: '로그아웃',
         style: 'destructive',
         onPress: async () => {
-          try { await createAuthApi({ getToken: () => useAuthStore.getState().token }).logout(); } catch {}
-          await alarmService.stopAll();
-          // journeyId/appointmentId가 회원 무관 전역 시퀀스라, 안 비우면 다음 계정이 로그인
-          // 직후 이전 계정의 후보 카드를 잠깐 보게 될 수 있다(2026-09-10 발견).
-          await useRouteCandidatesStore.getState().clearAll().catch(() => {});
-          useMemberSettingStore.getState().clear();
-          useAuthStore.getState().setToken(null);
-          useAuthStore.getState().setRefreshToken(null);
-          useAuthStore.getState().setMemberId(null);
-          // replace()만 쓰면 이 화면 하나만 로그인 화면으로 바뀌고 그 아래 쌓여있던 캘린더 등
-          // 인증된 화면은 스택에 그대로 남아, 로그인 화면에서 뒤로가기(스와이프)를 하면 로그아웃된
-          // 상태로 그 화면이 그대로 노출되는 문제가 있었다(2026-08-25 발견) — dismissAll()로
-          // 스택을 완전히 비운 뒤 이동한다.
-          router.dismissAll();
-          router.replace('/(auth)/login');
+          try { await createAuthApi({ authenticated: true }).logout(); } catch {}
+          // 저장소 삭제가 실패해도 화면은 로그인으로 보낸다 — 남은 토큰은 다음 로그인 때 덮어써진다
+          await endSession().catch(() => {});
+          goToLogin();
         },
       },
     ]);
@@ -88,9 +74,7 @@ export default function ProfileSettingsScreen() {
         style: 'destructive',
         onPress: () => {
           // TODO: 회원탈퇴 로직
-          // dismissAll() 이유는 위 handleLogout 참고 — 뒤로가기로 인증된 화면이 그대로 노출되는 것 방지.
-          router.dismissAll();
-          router.replace('/(auth)/login');
+          goToLogin();
         },
       },
     ]);

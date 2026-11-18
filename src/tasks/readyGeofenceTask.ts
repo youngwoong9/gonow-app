@@ -2,7 +2,7 @@ import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
-import { TOKEN_KEY } from '@/src/store/authStore';
+import { SessionExpiredError } from '@/src/store/authStore';
 import { sendDebugNotification, syncStagedAlarms, AlarmType } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
 import {
@@ -289,12 +289,6 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
       return;
     }
 
-    const token = await AsyncStorage.getItem(TOKEN_KEY);
-    if (!token) {
-      dlog('READY', '토큰 없음 — skip');
-      return;
-    }
-
     let coords: { latitude: number; longitude: number } | null = null;
     let coordSource: 'cache' | 'fresh' = 'fresh';
     try {
@@ -325,8 +319,8 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
     await setInFlight(key, true);
     try {
       const response = journeyId != null
-        ? await patchLocation(`/api/journeys/${journeyId}/location`, token, coords.latitude, coords.longitude)
-        : await patchLocation(`/api/appointments/${appointmentId}/participants/location`, token, coords.latitude, coords.longitude);
+        ? await patchLocation(`/api/journeys/${journeyId}/location`, coords.latitude, coords.longitude)
+        : await patchLocation(`/api/appointments/${appointmentId}/participants/location`, coords.latitude, coords.longitude);
 
       const status = journeyId != null ? response?.data?.journey_status : response?.data?.participant_status;
       const departureAlarmTime = response?.data?.departure_alarm_time;
@@ -398,6 +392,11 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
         await exitReadyGeofenceMode(key);
       }
     } catch (e) {
+      if (e instanceof SessionExpiredError) {
+        dlog('READY', `key:${key} 세션 만료 — 폴백 없이 지오펜스만 해제`);
+        await exitReadyGeofenceMode(key);
+        return;
+      }
       dlog('READY', `key:${key} /location 호출 실패 — 폴백. 에러:${String(e)}`);
       await sendDebugNotification('/location 호출 실패 → 폴백', `key:${key} 좌표출처:${coordSource === 'cache' ? '캐시' : '신규GPS'} 에러:${String(e)}`);
       await exitReadyGeofenceMode(key);

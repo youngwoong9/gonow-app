@@ -16,7 +16,6 @@ import { enterDepartingGeofenceMode, exitDepartingGeofenceMode } from '@/src/tas
 import { exitMovingGeofenceMode } from '@/src/tasks/movingGeofenceTask';
 import { cancelStagedAlarms } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
-import { TOKEN_KEY } from '@/src/store/authStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const BACKGROUND_ALARM_TASK = 'BACKGROUND-ALARM-TASK';
@@ -135,14 +134,11 @@ TaskManager.defineTask(BACKGROUND_ALARM_TASK, async ({ data, error }) => {
     // 진입하지 않는 이유: 지금은 FCM 수신 시점일 뿐 신선한 GPS 좌표가 없다 — 재개된 폴링의
     // 다음 틱이 실제 GPS로 backgroundLocationTask.ts의 기존 분기를 통해 정확히 전이하게 둔다.
     try {
-      const token = await AsyncStorage.getItem(TOKEN_KEY);
-      if (token) {
-        const dest = await fetchAppointmentDestination(appointmentId, token);
-        if (dest) {
-          await saveAlarmNavInfo(key, { destLat: dest.destLat, destLng: dest.destLng, destination: dest.destName });
-        } else {
-          console.log(`[BACKGROUND_ALARM_TASK] appointmentId:${appointmentId} 목적지 재조회 실패 — 기존 navInfo로 폴백`);
-        }
+      const dest = await fetchAppointmentDestination(appointmentId);
+      if (dest) {
+        await saveAlarmNavInfo(key, { destLat: dest.destLat, destLng: dest.destLng, destination: dest.destName });
+      } else {
+        console.log(`[BACKGROUND_ALARM_TASK] appointmentId:${appointmentId} 목적지 재조회 실패 — 기존 navInfo로 폴백`);
       }
     } catch (e: any) {
       console.log(`[BACKGROUND_ALARM_TASK] appointmentId:${appointmentId} 목적지 재조회 오류: ${e?.message ?? e}`);

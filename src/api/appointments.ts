@@ -1,4 +1,3 @@
-import { getToken } from '@/src/store/authStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { createApiClient } from './client';
 import { TransportType, JourneyStatus, RouteCandidate } from './journeys';
@@ -120,7 +119,7 @@ export type GetDashboardResponse = {
 };
 
 export function createAppointmentsApi() {
-  const { request } = createApiClient({ getToken });
+  const { request } = createApiClient({ authenticated: true });
   return {
     createAppointment: (payload: CreateAppointmentPayload) =>
       request<CreateAppointmentResponse>('/api/appointments', {

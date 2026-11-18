@@ -1,4 +1,3 @@
-import { getToken } from '@/src/store/authStore';
 import { createApiClient } from './client';
 import type { RouteCandidate } from './journeys';
 
@@ -39,7 +38,7 @@ export type ArrivalResponse = {
 };
 
 export function createArrivalApi() {
-  const { request } = createApiClient({ getToken });
+  const { request } = createApiClient({ authenticated: true });
   return {
     // 경로 후보 카드의 실시간 도착정보 조회(SUBWAY/BUS leg 공통). legs 순서·길이는
     // 응답과 항상 1:1 대응되고, 조회 실패한 leg는 그 자리에 null이 온다

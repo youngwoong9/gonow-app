@@ -2,8 +2,8 @@ import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, Platform } from 'react-native';
-import { TOKEN_KEY } from '@/src/store/authStore';
-import { reissueAccessToken } from '@/src/api/client';
+import { SessionExpiredError } from '@/src/store/authStore';
+import { callWithAuth, xhrJson } from '@/src/api/client';
 import { syncStagedAlarms, cancelStagedAlarms, AlarmType, sendDebugNotification, sendErrorAlarm } from '@/src/utils/notifications';
 import { emitAlarmLocationUpdate } from '@/src/services/alarmEvents';
 import { useCalendarStore } from '@/src/store/calendarStore';
@@ -465,95 +465,29 @@ export function setInFlight(key: string, value: boolean): Promise<void> {
   });
 }
 
-// src/api/client.ts와 동일한 오버라이드 — .env.local의 EXPO_PUBLIC_API_BASE_URL을 따름
-const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? 'https://gonow-api.uk';
-
 // 플라스크 콜드캐시(외부 정부 API 첫 조회) 시 실측 최대 17~18초까지 걸리는 걸 확인했다
 // (2026-09-21) — 10초로는 정상 처리 중인 요청도 타임아웃으로 끊어서 재시도가 같은 계산을
 // 중복 요청하게 만들었다. 관측된 최악값보다 여유 있게 25초로 둔다.
 const PATCH_LOCATION_TIMEOUT_MS = 25000;
+const GET_APPOINTMENT_TIMEOUT_MS = 15000;
 
-// nearDestGeofenceTask.ts도 이 헬퍼를 그대로 재사용(EXIT 처리 시 /location 호출)
-// 2026-08-13: 백그라운드에서 오랜만에(지오펜스 EXIT처럼 드물게) 호출할 때, 커넥션 풀에 있던
-// 연결이 죽어있어 응답이 무기한(실측 25~33초) 안 오는 현상이 확인됨 — 타임아웃을 걸고, 타임아웃/
-// 네트워크 오류(서버가 명시적으로 거부한 HTTP 4xx/5xx는 재시도해도 의미 없으므로 제외)면 1회
-// 재시도한다. 지오펜스 위주 구조에서는 호출 자체가 원래 드문드문 일어나는 게 정상이라, 이 안전장치는
-// 임시방편이 아니라 계속 필요하다.
-// 2026-08-13(2차): 위 setTimeout+AbortController 타임아웃이 백그라운드에서 실측상 단 한 번도
-// 제때 발동하지 않았다(항상 "1차 성공"으로 지연시간을 통째로 먹고 끝남) — 반면 같은 시간대에
-// GPS 네이티브 호출/TaskManager 헤드리스 발화는 항상 즉시 실행됐다. 이 둘의 차이는 "JS
-// setTimeout을 거치는가"뿐이라, JS 타이머가 백그라운드에서 지연 전달될 수 있다는 쪽으로
-// 원인을 좁혔다. 그래서 fetch()+AbortController(JS 타이머 기반) 대신 XMLHttpRequest.timeout을
-// 직접 쓴다 — 이건 JS 타이머가 아니라 네이티브 NetworkingModule.kt에서 OkHttp의
-// callTimeout()으로 바로 연결되는, JS 스레드 상태와 무관하게 자체 감시 스레드로 동작하는
-// 네이티브 레벨 타임아웃이다(코드로 확인, NetworkingModule.kt:329-330).
-function patchLocationOnce(path: string, token: string, lat: number, lng: number, timeoutMs: number): Promise<any> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.timeout = timeoutMs;
-    xhr.open('PATCH', `${BASE_URL}${path}`);
-    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-    xhr.setRequestHeader('Content-Type', 'application/json');
-    xhr.setRequestHeader('Accept', 'application/json');
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          resolve(JSON.parse(xhr.responseText));
-        } catch (e) {
-          reject(e);
-        }
-      } else {
-        // 호출측(alarmService.ts/backgroundLocationTask.ts)이 문자열 파싱 대신 status(숫자)로
-        // 재시도 여부를, code(ApiResult.code)로 안내 문구를 결정할 수 있게 함께 실어 보낸다.
-        const err: any = new Error(`HTTP ${xhr.status}`);
-        err.status = xhr.status;
-        try {
-          const body = JSON.parse(xhr.responseText);
-          err.code = body?.code;
-          err.serverMessage = body?.message;
-        } catch {
-          // 본문이 JSON이 아닐 수 있음(예: 게이트웨이가 직접 낸 에러) — status만으로도 충분
-        }
-        reject(err);
-      }
-    };
-    xhr.onerror = () => reject(new Error('네트워크 오류'));
-    xhr.ontimeout = () => reject(new Error(`timeout after ${timeoutMs}ms`));
-    xhr.send(JSON.stringify({ lat, lng }));
-  });
-}
-
-export async function patchLocation(path: string, token: string, lat: number, lng: number) {
-  // TODO: 실측 테스트용 임시 타이밍 로그+알림(2026-08-13) — 재시도가 실제로 빠르게 성공하는지
-  // (=새 연결 가설 지지) 로그 없이 폰 화면만 보고도 확인하기 위함. 검증 끝나면 정리할 것.
-  // 1차 성공은 정상 케이스(자주 일어남)라 알림 스팸 방지 차원에서 알림 없이 로그만 남기고,
-  // "재시도가 실제로 발동했는지"가 궁금한 포인트라 실패→재시도 전환/재시도 결과만 알림으로 띄운다.
+// 백그라운드에서 오랜만에 호출하면 커넥션 풀의 죽은 연결 때문에 응답이 안 오는 경우가 있어(실측),
+// 타임아웃/네트워크 오류면 새 연결로 1회 재시도한다. 서버가 응답한 HTTP 오류는 재시도하지 않는다.
+async function patchLocationWithRetry(path: string, token: string | null, lat: number, lng: number) {
+  // TODO: 실측 테스트용 임시 타이밍 로그+알림(2026-08-13) — 검증 끝나면 정리할 것.
   const t0 = Date.now();
   try {
-    const result = await patchLocationOnce(path, token, lat, lng, PATCH_LOCATION_TIMEOUT_MS);
+    const result = await xhrJson('PATCH', path, token, { lat, lng }, PATCH_LOCATION_TIMEOUT_MS);
     dlog('POLLING', `[patchLocation] +${Date.now() - t0}ms 1차 성공`);
     return result;
   } catch (e: any) {
-    if (e?.status === 401) {
-      // Access Token 만료 추정 — client.ts의 request()와 동일한 단일 비행 재발급(reissueAccessToken)을
-      // 그대로 가져다 써서 새 토큰으로 한 번 더 시도한다. 재발급까지 실패하면(리프레시 토큰도
-      // 만료) 더 할 수 있는 게 없어 그대로 던진다 — 다음에 유저가 앱을 열어 request()가 401을
-      // 맞으면 그쪽의 로그아웃 처리가 마무리한다.
-      const newToken = await reissueAccessToken(BASE_URL);
-      if (newToken) {
-        dlog('POLLING', `[patchLocation] 401 → 재발급 성공, 새 토큰으로 재시도`);
-        return await patchLocationOnce(path, newToken, lat, lng, PATCH_LOCATION_TIMEOUT_MS);
-      }
-      dlog('POLLING', `[patchLocation] 401 → 재발급 실패`);
-      throw e;
-    }
-    if (e?.message?.startsWith('HTTP ')) throw e; // 서버가 명시적으로 응답한 거부는 재시도 무의미
+    if (e?.status != null) throw e;
     const failMsg = e?.message ?? String(e);
     const firstElapsed = Date.now() - t0;
     dlog('POLLING', `[patchLocation] +${firstElapsed}ms 1차 실패(${failMsg}) — 새 연결로 재시도`);
     sendDebugNotification('patchLocation 1차 실패 → 재시도', `+${firstElapsed}ms ${failMsg}`).catch(() => {});
     try {
-      const result = await patchLocationOnce(path, token, lat, lng, PATCH_LOCATION_TIMEOUT_MS);
+      const result = await xhrJson('PATCH', path, token, { lat, lng }, PATCH_LOCATION_TIMEOUT_MS);
       const elapsed = Date.now() - t0;
       dlog('POLLING', `[patchLocation] +${elapsed}ms 재시도 성공`);
       sendDebugNotification('patchLocation 재시도 성공', `+${elapsed}ms`).catch(() => {});
@@ -568,55 +502,39 @@ export async function patchLocation(path: string, token: string, lat: number, ln
   }
 }
 
-const GET_APPOINTMENT_TIMEOUT_MS = 15000;
-
-function getAppointmentOnce(appointmentId: number, token: string, timeoutMs: number): Promise<any> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.timeout = timeoutMs;
-    xhr.open('GET', `${BASE_URL}/api/appointments/${appointmentId}`);
-    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-    xhr.setRequestHeader('Accept', 'application/json');
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          resolve(JSON.parse(xhr.responseText));
-        } catch (e) {
-          reject(e);
-        }
-      } else {
-        const err: any = new Error(`HTTP ${xhr.status}`);
-        err.status = xhr.status;
-        reject(err);
-      }
-    };
-    xhr.onerror = () => reject(new Error('네트워크 오류'));
-    xhr.ontimeout = () => reject(new Error(`timeout after ${timeoutMs}ms`));
-    xhr.send();
-  });
+// /location 실패 중 재시도해도 같은 결과인 것 — 알람이 사라졌거나(ALARM_NOT_FOUND) 서버가 요청을 거부한 4xx.
+// 401(인증)·408(타임아웃)·429(요청 과다)는 일시적이라 재시도 대상으로 남긴다.
+export const ALARM_NOT_FOUND = 'ALARM_NOT_FOUND';
+const TRANSIENT_CLIENT_ERROR_STATUSES = [401, 408, 429];
+export function isPermanentLocationFailure(e: any): boolean {
+  if (e?.code === ALARM_NOT_FOUND) return true;
+  const status = e?.status as number | undefined;
+  return status != null && status >= 400 && status < 500 && !TRANSIENT_CLIENT_ERROR_STATUSES.includes(status);
 }
 
-// backgroundAlarmTask.ts의 방장 수정 FCM(participant_status) 처리용 — 헤드리스 컨텍스트에서도
-// (getToken()의 인메모리 캐시에 의존하는 appointmentsApi 대신) patchLocation과 동일한 저수준
-// XHR+AsyncStorage 토큰으로 안전하게 새 목적지 좌표를 가져온다. 실패해도 메인 흐름을 막지 않도록
-// null만 반환 — 실패 시엔 다음 GPS 폴링이 결국 상태를 받아칠 때 기존 캐시된 navInfo로 폴백한다.
-export async function fetchAppointmentDestination(appointmentId: number, token: string): Promise<{ destLat: number; destLng: number; destName: string } | null> {
+// 영구 실패로 추적을 멈출 때의 안내. 알람이 삭제된 경우는 FCM 동기화가 이미 처리하므로 조용히 넘어간다.
+// 나머지는 우리 쪽 오류라 사용자가 고칠 수 없으니, 원인 대신 "직접 챙기라"는 것만 알린다.
+export function notifyTrackingStopped(e: any, destination: string | undefined): void {
+  if (e?.code === ALARM_NOT_FOUND) return;
+  dlog('POLLING', `[notifyTrackingStopped] status:${e?.status} code:${e?.code} server:${e?.serverMessage}`);
+  const target = destination ? `'${destination}' 일정은` : '이번 일정은';
+  sendErrorAlarm('출발 알림을 보낼 수 없어요', `${target} 출발 시간을 직접 확인해 주세요.`).catch(() => {});
+}
+
+// 포그라운드 폴링·백그라운드 폴링·지오펜스 태스크 공용. 토큰은 저장소에서 직접 읽으므로 헤드리스에서도 동작한다.
+// 세션이 확정 만료되면 SessionExpiredError — 호출부는 폴백/재시도 없이 멈춰야 한다(정리는 이미 시작됨).
+export function patchLocation(path: string, lat: number, lng: number) {
+  return callWithAuth((token) => patchLocationWithRetry(path, token, lat, lng));
+}
+
+// backgroundAlarmTask.ts의 방장 수정 FCM(participant_status) 처리용. 실패하면 null — 호출부는 기존 navInfo로 폴백한다.
+export async function fetchAppointmentDestination(appointmentId: number): Promise<{ destLat: number; destLng: number; destName: string } | null> {
   try {
-    const res = await getAppointmentOnce(appointmentId, token, GET_APPOINTMENT_TIMEOUT_MS);
+    const res = await callWithAuth((token) => xhrJson('GET', `/api/appointments/${appointmentId}`, token, undefined, GET_APPOINTMENT_TIMEOUT_MS));
     const d = res?.data;
     return d ? { destLat: d.dest_lat, destLng: d.dest_lng, destName: d.dest_name } : null;
   } catch (e: any) {
-    if (e?.status === 401) {
-      try {
-        const newToken = await reissueAccessToken(BASE_URL);
-        if (!newToken) return null;
-        const res = await getAppointmentOnce(appointmentId, newToken, GET_APPOINTMENT_TIMEOUT_MS);
-        const d = res?.data;
-        return d ? { destLat: d.dest_lat, destLng: d.dest_lng, destName: d.dest_name } : null;
-      } catch {
-        return null;
-      }
-    }
+    dlog('POLLING', `[fetchAppointmentDestination] appointmentId:${appointmentId} 실패: ${e?.message ?? e}`);
     return null;
   }
 }
@@ -868,12 +786,6 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
   const { latitude: lat, longitude: lng } = loc.coords;
   dlog('POLLING', `[BackgroundLocation] GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`);
 
-  const token = await AsyncStorage.getItem(TOKEN_KEY);
-  if (!token) {
-    dlog('POLLING', '[BackgroundLocation] 토큰 없음 — skip');
-    return;
-  }
-
   const [journeysRaw, appointmentsRaw] = await Promise.all([
     AsyncStorage.getItem(ACTIVE_JOURNEYS_KEY),
     AsyncStorage.getItem(ACTIVE_APPOINTMENTS_KEY),
@@ -961,7 +873,7 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
 
       try {
         dlog('POLLING', `/location 호출 — journeyId:${id}`);
-        const res = await patchLocation(`/api/journeys/${id}/location`, token, lat, lng);
+        const res = await patchLocation(`/api/journeys/${id}/location`, lat, lng);
         clearFailureStarted(key).catch(() => {});
         const { journey_status, preparation_time, journey_type, dest_name, which_station, interval, departure_alarm_time, candidates, no_candidates_reason, origin_name } = res?.data ?? {};
         dlog('POLLING', `/location 응답 — journeyId:${id} status:${journey_status} interval:${interval} origin_name:${origin_name}`);
@@ -1084,10 +996,15 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
         // 문자열 매칭 대신 숫자 상태코드로 분기(버그25) — 5xx(플라스크 일시 다운 등)까지
         // "HTTP 4" 매칭 여부와 무관하게 전부 여기로 왔었는데, status가 없으니 재시도와
         // 영구 정리를 구분 못 했다. 이제 4xx만 영구 정리하고 5xx/네트워크 오류는 재시도한다.
+        // 세션 만료는 알람 삭제(4xx)가 아니다 — 알람 데이터는 건드리지 않고 정리는 세션 만료 처리에 맡긴다
+        if (e instanceof SessionExpiredError) {
+          dlog('POLLING', `[백그라운드] journeyId:${id} 세션 만료 — 추적 중단`);
+          return;
+        }
         const status = e?.status as number | undefined;
-        if (status != null && status >= 400 && status < 500) {
+        if (isPermanentLocationFailure(e)) {
           dlog('POLLING', `[백그라운드] journeyId:${id} 서버 거부(${status}, code:${e?.code}) → ID 제거 (삭제된 알람 등)`);
-          sendErrorAlarm('GoNow 알람 오류', e?.serverMessage ?? '알람 처리 중 문제가 발생해 추적을 중단했습니다.').catch(() => {});
+          notifyTrackingStopped(e, navInfo[key]?.destination);
           delete lastCallTimes[key];
           lastCallTimeDeletes.add(key);
           delete lastCallTimeSets[key];
@@ -1153,7 +1070,7 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
 
       try {
         dlog('POLLING', `/location 호출 — appointmentId:${id}`);
-        const res = await patchLocation(`/api/appointments/${id}/participants/location`, token, lat, lng);
+        const res = await patchLocation(`/api/appointments/${id}/participants/location`, lat, lng);
         clearFailureStarted(key).catch(() => {});
         const { participant_status, preparation_time, dest_name, which_station, interval, departure_alarm_time, candidates, no_candidates_reason, origin_name } = res?.data ?? {};
         dlog('POLLING', `/location 응답 — appointmentId:${id} status:${participant_status} interval:${interval} origin_name:${origin_name}`);
@@ -1225,10 +1142,14 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
         }
       } catch (e: any) {
         // journeyIds 분기와 동일 원칙(버그25) — 숫자 상태코드로 재시도/영구정리를 가른다.
+        if (e instanceof SessionExpiredError) {
+          dlog('POLLING', `[백그라운드] appointmentId:${id} 세션 만료 — 추적 중단`);
+          return;
+        }
         const status = e?.status as number | undefined;
-        if (status != null && status >= 400 && status < 500) {
+        if (isPermanentLocationFailure(e)) {
           dlog('POLLING', `[백그라운드] appointmentId:${id} 서버 거부(${status}, code:${e?.code}) → ID 제거 (삭제된 알람 등)`);
-          sendErrorAlarm('GoNow 알람 오류', e?.serverMessage ?? '알람 처리 중 문제가 발생해 추적을 중단했습니다.').catch(() => {});
+          notifyTrackingStopped(e, navInfo[key]?.destination);
           await cancelStagedAlarms(key);
           delete lastCallTimes[key];
           lastCallTimeDeletes.add(key);

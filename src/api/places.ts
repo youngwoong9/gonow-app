@@ -1,4 +1,3 @@
-import { getToken } from '@/src/store/authStore';
 import { createApiClient } from './client';
 
 export type SavedPlace = {
@@ -23,7 +22,7 @@ type PlacesApiResponse<T> = {
 };
 
 export function createPlacesApi() {
-  const { request } = createApiClient({ getToken });
+  const { request } = createApiClient({ authenticated: true });
 
   return {
     // 개인/그룹/막차 알람이 전부 공유하는 즐겨찾기 목록(2026-09-16, place_type 구분 폐기 —

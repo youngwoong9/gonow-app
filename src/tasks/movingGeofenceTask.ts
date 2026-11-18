@@ -2,7 +2,6 @@ import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
-import { TOKEN_KEY } from '@/src/store/authStore';
 import { sendDebugNotification } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
 import { SESSION_READY_KEY, patchLocation, isInFlight, setInFlight } from '@/src/tasks/backgroundLocationTask';
@@ -177,16 +176,10 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
 
   await withKeyLock(key, async () => {
     // departingGeofenceTask.ts와 동일한 순서 — "이미 처리됨" 여부부터 확인해서, 동시 발화로
-    // 스킵될 이벤트가 불필요하게 토큰 조회 등 뒷단 작업을 먼저 하지 않게 한다.
+    // 스킵될 이벤트가 불필요하게 GPS 조회 등 뒷단 작업을 먼저 하지 않게 한다.
     const stillRegistered = key in (await loadRegions());
     if (!stillRegistered) {
       dlog('MOVING', `key:${key} 이미 처리됨(동시 발화) — skip`);
-      return;
-    }
-
-    const token = await AsyncStorage.getItem(TOKEN_KEY);
-    if (!token) {
-      dlog('MOVING', '토큰 없음 — skip');
       return;
     }
 
@@ -220,8 +213,8 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
     await setInFlight(key, true);
     try {
       const response = journeyId != null
-        ? await patchLocation(`/api/journeys/${journeyId}/location`, token, coords.latitude, coords.longitude)
-        : await patchLocation(`/api/appointments/${appointmentId}/participants/location`, token, coords.latitude, coords.longitude);
+        ? await patchLocation(`/api/journeys/${journeyId}/location`, coords.latitude, coords.longitude)
+        : await patchLocation(`/api/appointments/${appointmentId}/participants/location`, coords.latitude, coords.longitude);
 
       const status = journeyId != null ? response?.data?.journey_status : response?.data?.participant_status;
       const elapsed = Date.now() - t0;

@@ -1,4 +1,3 @@
-import { getToken } from '@/src/store/authStore';
 import type { ApiClientOptions } from './client';
 import { createApiClient } from './client';
 
@@ -52,7 +51,7 @@ type MemberApiResponse = {
 
 export function createMembersApi(clientOptions?: ApiClientOptions) {
   const { request } = createApiClient({
-    getToken,
+    authenticated: true,
     ...clientOptions,
   });
 

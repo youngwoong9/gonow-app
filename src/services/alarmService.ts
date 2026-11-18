@@ -8,14 +8,13 @@ import { createAppointmentsApi } from '@/src/api/appointments';
 import { createAlarmsApi, AlarmItem } from '@/src/api/alarms';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
-import { getToken } from '@/src/store/authStore';
+import { SessionExpiredError } from '@/src/store/authStore';
 import { formatAmPmClock } from '@/src/utils/timeFormat';
 import {
   syncStagedAlarms,
   cancelStagedAlarms,
   AlarmType,
   sendDebugNotification,
-  sendErrorAlarm,
 } from '@/src/utils/notifications';
 import {
   startAlarmForegroundService,
@@ -38,6 +37,8 @@ import {
   isInFlight,
   setInFlight,
   patchLocation,
+  isPermanentLocationFailure,
+  notifyTrackingStopped,
   isKeyActivelyTracked,
   resolveRetryIntervalSec,
 } from '@/src/tasks/backgroundLocationTask';
@@ -458,15 +459,13 @@ class AlarmRunner {
     // 포그라운드 복귀 시 이 값 기준으로 "경과 시간"을 계산해 불필요한 중복 호출을 막는다.
     setLastCallTime(key, Date.now()).catch(() => {});
     await setInFlight(key, true);
-    const token = getToken();
-    if (!token) { dlog('FOREGROUND', `[포그라운드] 토큰 없음 — journeyId:${this.target.journeyId} 호출 스킵`); await setInFlight(key, false); this.scheduleNextPoll(); return; }
     try {
       // fetch 기반 journeysApi.updateLocation()은 이 poll() 타이머가 하필 백그라운드 전환
       // 직전에 발동하면 응답이 무한 대기할 수 있다(JS setTimeout 기반 타임아웃이 백그라운드에서
       // 제때 안 먹힘, docs/history/resolved-bugs.md 참고). patchLocation()은 이미 같은 문제를
       // XMLHttpRequest.timeout(네이티브 레벨 타임아웃)으로 해결한 검증된 경로라 — 포그라운드
       // 경로도 여기에 통일해서 같은 보호를 받게 한다.
-      const res = await patchLocation(`/api/journeys/${this.target.journeyId}/location`, token, lat, lng);
+      const res = await patchLocation(`/api/journeys/${this.target.journeyId}/location`, lat, lng);
       this.failureStartedAt = null;
       if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 data 없음 — journeyId:${this.target.journeyId}`); return; }
       const { journey_status, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason, origin_name } = res.data;
@@ -540,10 +539,15 @@ class AlarmRunner {
       // 문자열 매칭 대신 실제 숫자 상태코드로 분기한다 — 5xx(플라스크 일시 다운/불확실한
       // 계산 실패)는 재시도해야 할 상황인데, 예전엔 "success":false 문자열 매칭에 503도
       // 걸려서 일시적 장애까지 영구 중단시키고 있었다(버그25).
+      // 세션 만료는 알람 삭제(4xx)와 다르다 — 정리는 세션 만료 처리(stopAll)가 담당하므로 여기선 멈추기만 한다
+      if (e instanceof SessionExpiredError) {
+        dlog('FOREGROUND', `[포그라운드] 세션 만료 — journeyId:${this.target?.journeyId} 폴링 중단`);
+        return;
+      }
       const status = e?.status as number | undefined;
-      if (status != null && status >= 400 && status < 500) {
+      if (isPermanentLocationFailure(e)) {
         dlog('FOREGROUND', `[포그라운드] /location 서버 거부(${status}, code:${e?.code}) — journeyId:${this.target?.journeyId} 폴링 중단`);
-        sendErrorAlarm('GoNow 알람 오류', e?.serverMessage ?? '알람 처리 중 문제가 발생해 추적을 중단했습니다.').catch(() => {});
+        notifyTrackingStopped(e, this.target?.destination);
         this.stop();
       } else if ((await getLocationAlwaysStatus()) !== 'granted') {
         // "항상 허용"이 아니면(이 서비스는 항상 허용 없이는 비즈니스가 성립 안 함) 폴링을
@@ -588,12 +592,10 @@ class AlarmRunner {
     // pollPersonal과 동일 — 호출 시도 시점에 바로 기록(성공 여부 무관).
     setLastCallTime(key, Date.now()).catch(() => {});
     await setInFlight(key, true);
-    const token = getToken();
-    if (!token) { dlog('FOREGROUND', `[포그라운드] 토큰 없음 — appointmentId:${this.target.appointmentId} 호출 스킵`); await setInFlight(key, false); this.scheduleNextPoll(); return; }
     try {
       // pollPersonal과 동일 — fetch 기반 대신 네이티브 레벨 타임아웃을
       // 쓰는 patchLocation()으로 통일(위 pollPersonal의 상세 주석 참고).
-      const res = await patchLocation(`/api/appointments/${this.target.appointmentId}/participants/location`, token, lat, lng);
+      const res = await patchLocation(`/api/appointments/${this.target.appointmentId}/participants/location`, lat, lng);
       this.failureStartedAt = null;
       if (!res.data) { dlog('FOREGROUND', `[포그라운드] /location 응답 데이터 없음 — appointmentId:${this.target.appointmentId}`); return; }
       const { participant_status, estimated_arrival, preparation_time, interval, which_station, departure_alarm_time, candidates, no_candidates_reason, origin_name } = res.data;
@@ -657,10 +659,14 @@ class AlarmRunner {
       await this.handleGroupStatus(participant_status, preparation_time, estimated_arrival, interval, which_station, departure_alarm_time);
     } catch (e: any) {
       // pollPersonal과 동일 원칙(버그25) — 숫자 상태코드로 재시도/중단을 가른다.
+      if (e instanceof SessionExpiredError) {
+        dlog('FOREGROUND', `[포그라운드] 세션 만료 — appointmentId:${this.target?.appointmentId} 폴링 중단`);
+        return;
+      }
       const status = e?.status as number | undefined;
-      if (status != null && status >= 400 && status < 500) {
+      if (isPermanentLocationFailure(e)) {
         dlog('FOREGROUND', `[포그라운드] /location 서버 거부(${status}, code:${e?.code}) — appointmentId:${this.target?.appointmentId} 폴링 중단`);
-        sendErrorAlarm('GoNow 알람 오류', e?.serverMessage ?? '알람 처리 중 문제가 발생해 추적을 중단했습니다.').catch(() => {});
+        notifyTrackingStopped(e, this.target?.destination);
         this.stop();
       } else if ((await getLocationAlwaysStatus()) !== 'granted') {
         // pollPersonal과 동일 원칙 — "항상 허용"이 아니면 폴링을 완전히 멈춘다.

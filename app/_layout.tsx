@@ -15,8 +15,7 @@ import * as Notifications from 'expo-notifications';
 import { BACKGROUND_ALARM_TASK } from '@/src/tasks/backgroundAlarmTask';
 import { SESSION_READY_KEY } from '@/src/tasks/backgroundLocationTask';
 import { dlog } from '@/src/utils/deviceLogger';
-import { getToken, useAuthStore, TOKEN_KEY, REFRESH_TOKEN_KEY, MEMBER_ID_KEY } from '@/src/store/authStore';
-import * as SecureStore from 'expo-secure-store';
+import { loadSession, useAuthStore } from '@/src/store/authStore';
 import { useAppointmentStatusStore } from '@/src/store/appointmentStatusStore';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { createMembersApi } from '@/src/api/members';
@@ -141,8 +140,8 @@ export default function RootLayout() {
         restoreReadyAlarms().catch((e: any) => dlog('FOREGROUND', `[startReadyAlarms] 복원 실패: ${e?.message ?? e}`));
       };
       const startReadyAlarms = () => {
-        if (!getToken()) {
-          dlog('FOREGROUND', '[startReadyAlarms] 토큰 없음 — skip');
+        if (!useAuthStore.getState().refreshToken) {
+          dlog('FOREGROUND', '[startReadyAlarms] 로그인 세션 없음 — skip');
           return;
         }
         const now = Date.now();
@@ -157,17 +156,11 @@ export default function RootLayout() {
       // init() 완료 — backgroundLocationTask가 이 시점부터 정상 동작 가능
       await AsyncStorage.setItem(SESSION_READY_KEY, '1');
 
-      // AsyncStorage/SecureStore에서 토큰 복원 → 자동 로그인 (Refresh Token은 client.ts의 재발급
-      // 인터셉터가 나중에 쓸 수 있도록 memberId와 함께 스토어에 미리 채워둔다)
-      const savedToken = await AsyncStorage.getItem(TOKEN_KEY);
-      if (savedToken) {
-        useAuthStore.getState().setToken(savedToken);
-        const [savedRefreshToken, savedMemberId] = await Promise.all([
-          SecureStore.getItemAsync(REFRESH_TOKEN_KEY),
-          AsyncStorage.getItem(MEMBER_ID_KEY),
-        ]);
-        if (savedRefreshToken) useAuthStore.getState().setRefreshToken(savedRefreshToken);
-        if (savedMemberId) useAuthStore.getState().setMemberId(Number(savedMemberId));
+      const session = await loadSession().catch((e) => {
+        dlog('FOREGROUND', `[_layout] 세션 복원 실패: ${e}`);
+        return null;
+      });
+      if (session?.refreshToken) {
         try {
           const profileRes = await createMembersApi().getMyProfile();
           if (profileRes.data?.nickname) useAuthStore.getState().setNickname(profileRes.data.nickname);

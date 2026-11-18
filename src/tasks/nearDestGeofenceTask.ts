@@ -2,7 +2,7 @@ import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
-import { TOKEN_KEY, NICKNAME_KEY } from '@/src/store/authStore';
+import { NICKNAME_KEY, SessionExpiredError } from '@/src/store/authStore';
 import { sendArrivalCheckAlarm, sendDebugNotification } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
 import {
@@ -297,12 +297,6 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
       return;
     }
 
-    const token = await AsyncStorage.getItem(TOKEN_KEY);
-    if (!token) {
-      dlog('NEARDEST', '토큰 없음 — skip');
-      return;
-    }
-
     // 좌표 확보 — 원래는 캐시를 먼저 시도했으나(Doze 콜드스타트로 신규 GPS가 멈추면 복구 불가라는
     // 우려 때문), 2026-08-13 실측 테스트 목적상 정확도가 더 중요해서 순서를 뒤집었다: 신규 GPS를
     // 먼저 시도하고, 실패해야 캐시로 폴백한다. 그래도 "재시도 없는 단발 이벤트"라는 특성은
@@ -338,8 +332,8 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
     await setInFlight(key, true);
     try {
       const response = journeyId != null
-        ? await patchLocation(`/api/journeys/${journeyId}/location`, token, coords.latitude, coords.longitude)
-        : await patchLocation(`/api/appointments/${appointmentId}/participants/location`, token, coords.latitude, coords.longitude);
+        ? await patchLocation(`/api/journeys/${journeyId}/location`, coords.latitude, coords.longitude)
+        : await patchLocation(`/api/appointments/${appointmentId}/participants/location`, coords.latitude, coords.longitude);
 
       const status = journeyId != null ? response?.data?.journey_status : response?.data?.participant_status;
       const elapsed = Date.now() - t0;
@@ -358,6 +352,11 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
       // NEARDEST(고정, P>=Q)면 아무것도 안 함 — 더 이상 위치로 할 수 있는 일이 없음
       // (/arrive 수동 확인이나 서버 스케줄러의 자동 ARRIVED만 남음)
     } catch (e) {
+      if (e instanceof SessionExpiredError) {
+        dlog('NEARDEST', `key:${key} 세션 만료 — 폴백 없이 지오펜스만 해제`);
+        await exitNearDestGeofenceMode(key);
+        return;
+      }
       dlog('NEARDEST', `key:${key} /location 호출 실패 — 폴백. 에러:${String(e)}`);
       await sendDebugNotification('/location 호출 실패 → 폴백', `key:${key} 좌표출처:${coordSource === 'cache' ? '캐시' : '신규GPS'} 에러:${String(e)}`);
       await exitNearDestGeofenceMode(key);

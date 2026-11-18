@@ -1,4 +1,3 @@
-import { getToken } from '@/src/store/authStore';
 import { createApiClient } from './client';
 import { TransportType, JourneyStatus } from './journeys';
 
@@ -32,7 +31,7 @@ export type AlarmsResponse = {
 };
 
 export function createAlarmsApi() {
-  const { request } = createApiClient({ getToken });
+  const { request } = createApiClient({ authenticated: true });
   return {
     getAlarms: (date: string) =>
       request<AlarmsResponse>(`/api/alarms?date=${date}`, { method: 'GET' }),
