@@ -56,17 +56,25 @@ const ERROR_CHANNEL_ID = 'gonow-polling-error';
 // 채널엔 no-op이라도 매번 네이티브 브리지를 여러 번 왕복하는 건 낭비라 이 플래그로 건너뜀.
 let channelsEnsured = false;
 
-// 단계별 알람 trigger ID AsyncStorage 키 — journeyId/appointmentId 기준으로 저장
-const TRIGGER_IDS_KEY = 'gonow_trigger_ids'; // Record<'j_N' | 'a_N', string[]>
+// 알람별로 저장 항목을 따로 둔다 — 한 항목에 모든 알람을 담으면 서로 다른 알람이 동시에
+// 읽고 덮어쓸 때 상대 알람의 기록이 사라진다(같은 알람끼리는 withStagingLock이 직렬화).
+const TRIGGER_IDS_PREFIX = 'gonow_trigger_ids:'; // + 'j_N' | 'a_N' → string[]
+const STAGING_FINGERPRINT_PREFIX = 'gonow_staging_fingerprint:'; // + key → StagingFingerprint
+const LEGACY_STORAGE_KEYS = ['gonow_trigger_ids', 'gonow_staging_fingerprint'];
+
+async function loadTriggerIds(key: string): Promise<string[]> {
+  const raw = await AsyncStorage.getItem(TRIGGER_IDS_PREFIX + key);
+  return raw ? JSON.parse(raw) : [];
+}
 
 async function saveTriggerIds(key: string, ids: string[]): Promise<void> {
   try {
-    const raw = await AsyncStorage.getItem(TRIGGER_IDS_KEY);
-    const map: Record<string, string[]> = raw ? JSON.parse(raw) : {};
-    map[key] = [...(map[key] ?? []), ...ids];
-    await AsyncStorage.setItem(TRIGGER_IDS_KEY, JSON.stringify(map));
+    const prev = await loadTriggerIds(key);
+    await AsyncStorage.setItem(TRIGGER_IDS_PREFIX + key, JSON.stringify([...prev, ...ids]));
     dlog('NEARDEST', `[trigger] 저장 완료 — key:${key} ids:${ids}`);
-  } catch {}
+  } catch (e) {
+    dlog('NEARDEST', `[trigger] 저장 실패 — key:${key} ${e}`);
+  }
 }
 
 // keepFingerprint: true — 사용자가 2차를 명시적으로 확인(경로 보기/닫기/스와이프)한
@@ -86,44 +94,38 @@ async function cancelAndRemoveTriggerIds(key: string, keepFingerprint = false): 
   // 안전한 no-op이다.
   DepartureAlarmNative.stopAlarmSound();
   try {
-    const raw = await AsyncStorage.getItem(TRIGGER_IDS_KEY);
-    if (raw) {
-      const map: Record<string, string[]> = JSON.parse(raw);
-      const ids = map[key] ?? [];
-      // ids가 이미 비어있으면(예: NO_ROUTE가 지속되는 동안 폴링마다 반복 호출되는 경우,
-      // 2026-09-22부터 이 케이스도 syncStagedAlarms가 매번 호출하도록 바뀜) 취소할 것도
-      // map에서 지울 것도 없으므로 AsyncStorage 쓰기 자체를 건너뛴다 — 매 폴링(짧으면 10초
-      // 간격)마다 불필요한 쓰기가 반복되는 걸 막는다. 이 블록을 건너뛰어도 try 밖의
-      // fingerprint 정리는 아래에서 그대로 실행된다(return이 아니라 if로 감싼 이유).
-      if (ids.length > 0) {
-        dlog('NEARDEST', `[trigger] 취소 시도 — key:${key} ids:${ids}`);
-        // cancelTriggerNotification()은 "아직 안 울린 예약"만 취소한다 — 이미 발송돼 상단바에
-        // 떠 있는 알림(예: 2차가 이미 울린 뒤 "닫기"를 누른 경우)은 지워지지 않고 그대로 남아서,
-        // 사용자가 그 알림을 다시 탭하면 선택 화면이 또 뜨는 버그가 있었다(2026-09-21 실기기
-        // 확인). 두 상태 중 어느 쪽이든 확실히 지우기 위해 cancelNotification도 함께 호출 —
-        // 대상이 그 상태가 아니면 조용히 무시되므로 항상 같이 불러도 안전하다.
-        // 진단용(2026-09-21) — 알림 패널에서 [닫기]를 눌러도 알림이 그대로 남는 사례가 보고돼,
-        // 이 취소 호출 자체가 실패하는지 확인하기 위해 성공/실패를 명시적으로 남긴다. 원인
-        // 파악 후 정리할 것.
-        const results = await Promise.allSettled(ids.flatMap(id => [
-          notifee.cancelTriggerNotification(id),
-          notifee.cancelNotification(id),
-        ]));
-        results.forEach((r, i) => {
-          if (r.status === 'rejected') {
-            const id = ids[Math.floor(i / 2)];
-            const which = i % 2 === 0 ? 'cancelTriggerNotification' : 'cancelNotification';
-            dlog('NEARDEST', `[trigger] ${which} 실패 — id:${id} ${r.reason}`);
-          }
-        });
-        delete map[key];
-        await AsyncStorage.setItem(TRIGGER_IDS_KEY, JSON.stringify(map));
-        dlog('NEARDEST', `[trigger] 취소 완료 — key:${key}`);
-      }
+    const ids = await loadTriggerIds(key);
+    // 비어 있으면(NO_ROUTE가 이어지는 동안 폴링마다 호출되는 경우 등) 쓰기를 건너뛴다.
+    // return이 아니라 if인 이유 — 아래 fingerprint 정리는 그대로 실행돼야 한다.
+    if (ids.length > 0) {
+      dlog('NEARDEST', `[trigger] 취소 시도 — key:${key} ids:${ids}`);
+      // cancelTriggerNotification()은 "아직 안 울린 예약"만 취소한다 — 이미 발송돼 상단바에
+      // 떠 있는 알림(예: 2차가 이미 울린 뒤 "닫기"를 누른 경우)은 지워지지 않고 그대로 남아서,
+      // 사용자가 그 알림을 다시 탭하면 선택 화면이 또 뜨는 버그가 있었다(2026-09-21 실기기
+      // 확인). 두 상태 중 어느 쪽이든 확실히 지우기 위해 cancelNotification도 함께 호출 —
+      // 대상이 그 상태가 아니면 조용히 무시되므로 항상 같이 불러도 안전하다.
+      // 진단용(2026-09-21) — 알림 패널에서 [닫기]를 눌러도 알림이 그대로 남는 사례가 보고돼,
+      // 이 취소 호출 자체가 실패하는지 확인하기 위해 성공/실패를 명시적으로 남긴다. 원인
+      // 파악 후 정리할 것.
+      const results = await Promise.allSettled(ids.flatMap(id => [
+        notifee.cancelTriggerNotification(id),
+        notifee.cancelNotification(id),
+      ]));
+      results.forEach((r, i) => {
+        if (r.status === 'rejected') {
+          const id = ids[Math.floor(i / 2)];
+          const which = i % 2 === 0 ? 'cancelTriggerNotification' : 'cancelNotification';
+          dlog('NEARDEST', `[trigger] ${which} 실패 — id:${id} ${r.reason}`);
+        }
+      });
+      await AsyncStorage.removeItem(TRIGGER_IDS_PREFIX + key);
+      dlog('NEARDEST', `[trigger] 취소 완료 — key:${key}`);
     } else {
-      dlog('NEARDEST', `[trigger] 취소 시도 — key:${key} AsyncStorage 없음`);
+      dlog('NEARDEST', `[trigger] 취소 시도 — key:${key} 저장된 예약 없음`);
     }
-  } catch {}
+  } catch (e) {
+    dlog('NEARDEST', `[trigger] 취소 처리 실패 — key:${key} ${e}`);
+  }
   // keepFingerprint가 아니면 지문(fingerprint)도 무효화 — syncStagedAlarms()가 재등록
   // 직전에 호출하는 경우엔 바로 뒤에서 새 지문을 다시 씀, 완전히 정리하는
   // 경우(MOVING/ARRIVED/stop())엔 다음 등록 때 "기록 없음"으로 자연스럽게 처리됨.
@@ -143,8 +145,6 @@ async function cancelAndRemoveTriggerIds(key: string, keepFingerprint = false): 
 // 재등록을 건너뜀. 포그라운드(alarmService.ts)와 백그라운드(backgroundLocationTask.ts)가 각자
 // 독립적으로 취소·재등록을 반복하며 중복 발송/메시지 고착을 일으키던 문제의 근본 수정 — 두 경로가
 // 이 AsyncStorage 기반 지문 하나를 공유해서 "이미 이 데이터로 등록했는지"를 판단함(syncStagedAlarms 참고).
-const STAGING_FINGERPRINT_KEY = 'gonow_staging_fingerprint'; // Record<key, StagingFingerprint>
-
 type StagingFingerprint = {
   departureAlarmTime: string;
   whichStation: string | null;
@@ -153,39 +153,46 @@ type StagingFingerprint = {
   acknowledged?: boolean;
 };
 
-// DEPARTING/NEARDEST 구간에서는 매 폴링(짧으면 10~30초 간격)마다 syncStagedAlarms()가 이
-// 지문을 읽는데, 대부분 "변경 없음, 스킵"으로 끝나면서도 매번 AsyncStorage를 다시 읽는 건
-// 낭비라 메모리에 캐싱해둠. 반환된 객체를 직접 수정하고
-// 그대로 AsyncStorage에 저장하면(참조 공유) 캐시도 같이 최신 상태로 유지됨.
-let stagingFingerprintCache: Record<string, StagingFingerprint> | null = null;
+// DEPARTING/NEARDEST 구간엔 폴링(짧으면 10~30초)마다 읽는데 대부분 "변경 없음"으로 끝나므로
+// 메모리에 캐싱한다. null은 "저장된 지문 없음"을 확인했다는 뜻(다시 읽지 않음).
+const stagingFingerprintCache = new Map<string, StagingFingerprint | null>();
 
-async function loadStagingFingerprints(): Promise<Record<string, StagingFingerprint>> {
-  if (stagingFingerprintCache) return stagingFingerprintCache;
+async function loadStagingFingerprint(key: string): Promise<StagingFingerprint | null> {
+  if (stagingFingerprintCache.has(key)) return stagingFingerprintCache.get(key)!;
+  let fingerprint: StagingFingerprint | null = null;
   try {
-    const raw = await AsyncStorage.getItem(STAGING_FINGERPRINT_KEY);
-    stagingFingerprintCache = raw ? JSON.parse(raw) : {};
-  } catch {
-    stagingFingerprintCache = {};
+    const raw = await AsyncStorage.getItem(STAGING_FINGERPRINT_PREFIX + key);
+    fingerprint = raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    dlog('NEARDEST', `[fingerprint] 읽기 실패 — key:${key} ${e}`);
   }
-  return stagingFingerprintCache!;
+  stagingFingerprintCache.set(key, fingerprint);
+  return fingerprint;
+}
+
+async function saveStagingFingerprint(key: string, fingerprint: StagingFingerprint): Promise<void> {
+  stagingFingerprintCache.set(key, fingerprint);
+  try {
+    await AsyncStorage.setItem(STAGING_FINGERPRINT_PREFIX + key, JSON.stringify(fingerprint));
+  } catch (e) {
+    dlog('NEARDEST', `[fingerprint] 저장 실패 — key:${key} ${e}`);
+  }
 }
 
 async function clearStagingFingerprint(key: string): Promise<void> {
+  if (!(await loadStagingFingerprint(key))) return;
+  stagingFingerprintCache.set(key, null);
   try {
-    const map = await loadStagingFingerprints();
-    if (!(key in map)) return;
-    delete map[key];
-    await AsyncStorage.setItem(STAGING_FINGERPRINT_KEY, JSON.stringify(map));
-  } catch {}
+    await AsyncStorage.removeItem(STAGING_FINGERPRINT_PREFIX + key);
+  } catch (e) {
+    dlog('NEARDEST', `[fingerprint] 삭제 실패 — key:${key} ${e}`);
+  }
 }
 
 async function markFingerprintAcknowledged(key: string): Promise<void> {
-  try {
-    const map = await loadStagingFingerprints();
-    if (!(key in map)) return;
-    map[key] = { ...map[key], acknowledged: true };
-    await AsyncStorage.setItem(STAGING_FINGERPRINT_KEY, JSON.stringify(map));
-  } catch {}
+  const fingerprint = await loadStagingFingerprint(key);
+  if (!fingerprint) return;
+  await saveStagingFingerprint(key, { ...fingerprint, acknowledged: true });
 }
 
 // key에 저장된 trigger id들(1차/2차 통틀어) 중 하나라도 시스템에 아직 살아있는지(예약
@@ -197,10 +204,7 @@ async function markFingerprintAcknowledged(key: string): Promise<void> {
 // 바꿔서, 진짜로 예약이 유실된 경우(재설치/재부팅)에만 재등록하도록 한다.
 async function isAnyTriggerIdAlive(key: string): Promise<boolean> {
   try {
-    const raw = await AsyncStorage.getItem(TRIGGER_IDS_KEY);
-    if (!raw) return false;
-    const map: Record<string, string[]> = JSON.parse(raw);
-    const ids = map[key] ?? [];
+    const ids = await loadTriggerIds(key);
     if (ids.length === 0) return false;
     const [triggerIds, displayed] = await Promise.all([
       notifee.getTriggerNotificationIds(),
@@ -697,7 +701,7 @@ function buildAlarmBody(
 // 이관하면서 그쪽만 갱신되고 여기는 안 따라가 "미리듣기가 실제 2차와 다르게 동작하는"
 // 드리프트가 생겼었다(2026-09-22 발견 — data.stage가 없어 사운드 서비스가 안 돌고,
 // 풀스크린도 네이티브 화면이 아니라 그냥 MainActivity를 띄웠음). 두 호출부 모두 journeyId/
-// appointmentId를 안 넘기므로(storageKey=null) TRIGGER_IDS_KEY에도 안 남아 실제 알람
+// appointmentId를 안 넘기므로(storageKey=null) trigger ID 저장소에도 안 남아 실제 알람
 // 취소/재등록 로직과 섞이지 않는다.
 export async function sendAlarm(
   type: AlarmType,
@@ -902,23 +906,28 @@ export async function scheduleFutureAlarm(
 // 취소·재등록을 반복하지 않음(이게 예전 중복 발송/메시지 고착 버그의 근본 원인이었음).
 const stagingLocks = new Map<string, Promise<void>>();
 
-// 같은 key로 거의 동시에 여러 번 호출돼도(포그라운드 alarmService.ts와 백그라운드
-// backgroundLocationTask.ts가 겹쳐 돌 때 실제로 발생함) 순서대로 하나씩만 처리되도록 직렬화.
-// 이게 없으면 두 호출 다 "아직 안 바뀐" 예전 지문을 읽고 둘 다 재등록을 진행해 중복이 생김.
 // 로그아웃 전용 — 알람 관리 객체(runner)가 없는 헤드리스 컨텍스트에서도 남은 예약을 키와 무관하게 전부 지운다
 export async function cancelAllStagedAlarms(): Promise<void> {
-  let keys: string[] = [];
+  let storageKeys: readonly string[] = [];
   try {
-    const raw = await AsyncStorage.getItem(TRIGGER_IDS_KEY);
-    keys = raw ? Object.keys(JSON.parse(raw)) : [];
-  } catch {}
+    storageKeys = await AsyncStorage.getAllKeys();
+  } catch (e) {
+    dlog('AUTH', `[cancelAllStagedAlarms] 저장 키 목록 조회 실패 — ${e}`);
+  }
+  const keys = storageKeys.filter(k => k.startsWith(TRIGGER_IDS_PREFIX)).map(k => k.slice(TRIGGER_IDS_PREFIX.length));
   dlog('AUTH', `[cancelAllStagedAlarms] 예약 알람 전체 취소 — keys:${keys.join(',') || '-'}`);
   for (const key of keys) {
     await withStagingLock(key, () => cancelStagedAlarms(key)).catch(() => {});
   }
-  await AsyncStorage.multiRemove([TRIGGER_IDS_KEY, STAGING_FINGERPRINT_KEY]).catch(() => {});
+  const leftovers = storageKeys.filter(k =>
+    k.startsWith(TRIGGER_IDS_PREFIX) || k.startsWith(STAGING_FINGERPRINT_PREFIX) || LEGACY_STORAGE_KEYS.includes(k));
+  await AsyncStorage.multiRemove(leftovers).catch(() => {});
+  stagingFingerprintCache.clear();
 }
 
+// 같은 key로 거의 동시에 여러 번 호출돼도(포그라운드 alarmService.ts와 백그라운드
+// backgroundLocationTask.ts가 겹쳐 돌 때 실제로 발생함) 순서대로 하나씩만 처리되도록 직렬화.
+// 이게 없으면 두 호출 다 "아직 안 바뀐" 예전 지문을 읽고 둘 다 재등록을 진행해 중복이 생김.
 async function withStagingLock(key: string, fn: () => Promise<void>): Promise<void> {
   const prev = stagingLocks.get(key) ?? Promise.resolve();
   const run = prev.then(fn, fn); // 이전 호출이 실패했어도 다음 호출은 정상 진행
@@ -950,8 +959,7 @@ export async function syncStagedAlarms(
   }
 
   return withStagingLock(key, async () => {
-    const map = await loadStagingFingerprints();
-    const prev = map[key];
+    const prev = await loadStagingFingerprint(key);
     // 서버는 이번 폴링에서 플라스크를 실제로 재호출했을 때만 whichStation을 채워서
     // 내려주고, DEPARTING 유지처럼 재계산이 필요 없는 폴링에서는 무조건 null을 돌려줌
     // (JourneyService.updateLocation()의 DEPARTING-유지 분기, ParticipantService도 동일) —
@@ -978,10 +986,9 @@ export async function syncStagedAlarms(
     // 다시 봐도 안 틀림), 2차 풀스크린 화면은 여기서 실시간 카운트다운을 뽑아낸다.
     const deadlineTime = alarmTime + preparationTime * 60 * 1000;
 
-    // 기존 예약(2차) 알람 취소를 끝까지 기다린 뒤(같은 TRIGGER_IDS_KEY에 대한 경합 방지) 새 지문을 씀
+    // 기존 예약 취소(지문 삭제 포함)가 끝난 뒤에 새 지문을 써야 방금 쓴 지문이 지워지지 않는다
     await cancelStagedAlarms(key);
-    map[key] = { departureAlarmTime, whichStation: normalizedStation };
-    await AsyncStorage.setItem(STAGING_FINGERPRINT_KEY, JSON.stringify(map));
+    await saveStagingFingerprint(key, { departureAlarmTime, whichStation: normalizedStation });
 
     dlog('NEARDEST', `[알람] key:${key} 경로 재계산 감지 — 1차 즉시 발송, 2차 예약:${new Date(alarmTime).toLocaleTimeString('ko-KR', { hour12: false })} 마감:${new Date(deadlineTime).toLocaleTimeString('ko-KR', { hour12: false })} whichStation:${normalizedStation}`);
 
