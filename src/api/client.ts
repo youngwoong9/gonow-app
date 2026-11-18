@@ -44,12 +44,12 @@ async function doReissue(rejectedToken: string | null): Promise<ReissueResult | 
   const session = await loadSession();
   if (!session.refreshToken || session.memberId == null) {
     dlog('AUTH', '[reissue] 저장된 세션 없음 — 만료 처리');
-    expireSession(false);
+    await expireSession(false);
     return null;
   }
   if (session.refreshToken === rejectedRefreshToken) {
     dlog('AUTH', '[reissue] 이미 거절된 RT — 서버 호출 없이 만료 처리');
-    expireSession(true);
+    await expireSession(true);
     return null;
   }
   // 다른 실행 환경(헤드리스 태스크 ↔ 앱 화면)이 이미 재발급해 저장해둔 경우
@@ -68,7 +68,7 @@ async function doReissue(rejectedToken: string | null): Promise<ReissueResult | 
     if (e?.status >= 400 && e?.status < 500) {
       dlog('AUTH', `[reissue] 서버가 RT 거절(${e.status}) — 만료 처리`);
       rejectedRefreshToken = session.refreshToken;
-      expireSession(true);
+      await expireSession(true);
       return null;
     }
     dlog('AUTH', `[reissue] 일시적 실패 — ${e?.status ?? e?.message}`);
@@ -89,11 +89,15 @@ async function doReissue(rejectedToken: string | null): Promise<ReissueResult | 
 
 // loginSession → alarmService → api → client 순환 참조를 피하려고 동적 import.
 // 메모리 세션은 즉시 비워, 정리가 끝나기 전에 화면이 로그인 상태로 판단하지 않게 한다.
-function expireSession(hadSession: boolean): void {
+// 정리를 기다려야 한다 — 헤드리스 태스크는 끝나자마자 프로세스가 얼어 남은 비동기 작업이 실행되지 않는다.
+async function expireSession(hadSession: boolean): Promise<void> {
   useAuthStore.setState({ accessToken: null, refreshToken: null, memberId: null });
-  import('@/src/services/loginSession')
-    .then((m) => m.handleSessionExpired(hadSession))
-    .catch((e) => dlog('AUTH', `[reissue] 세션 만료 처리 실패: ${e}`));
+  try {
+    const m = await import('@/src/services/loginSession');
+    await m.handleSessionExpired(hadSession);
+  } catch (e) {
+    dlog('AUTH', `[reissue] 세션 만료 처리 실패: ${e}`);
+  }
 }
 
 // 401이면 재발급 후 재시도한다. 저장소에서 가져온 AT는 이미 만료됐을 수 있어 다시 재발급하지만,
