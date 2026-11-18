@@ -905,6 +905,20 @@ const stagingLocks = new Map<string, Promise<void>>();
 // 같은 key로 거의 동시에 여러 번 호출돼도(포그라운드 alarmService.ts와 백그라운드
 // backgroundLocationTask.ts가 겹쳐 돌 때 실제로 발생함) 순서대로 하나씩만 처리되도록 직렬화.
 // 이게 없으면 두 호출 다 "아직 안 바뀐" 예전 지문을 읽고 둘 다 재등록을 진행해 중복이 생김.
+// 로그아웃 전용 — 알람 관리 객체(runner)가 없는 헤드리스 컨텍스트에서도 남은 예약을 키와 무관하게 전부 지운다
+export async function cancelAllStagedAlarms(): Promise<void> {
+  let keys: string[] = [];
+  try {
+    const raw = await AsyncStorage.getItem(TRIGGER_IDS_KEY);
+    keys = raw ? Object.keys(JSON.parse(raw)) : [];
+  } catch {}
+  dlog('AUTH', `[cancelAllStagedAlarms] 예약 알람 전체 취소 — keys:${keys.join(',') || '-'}`);
+  for (const key of keys) {
+    await withStagingLock(key, () => cancelStagedAlarms(key)).catch(() => {});
+  }
+  await AsyncStorage.multiRemove([TRIGGER_IDS_KEY, STAGING_FINGERPRINT_KEY]).catch(() => {});
+}
+
 async function withStagingLock(key: string, fn: () => Promise<void>): Promise<void> {
   const prev = stagingLocks.get(key) ?? Promise.resolve();
   const run = prev.then(fn, fn); // 이전 호출이 실패했어도 다음 호출은 정상 진행
