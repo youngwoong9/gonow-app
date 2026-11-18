@@ -8,9 +8,11 @@ export type LoginTokens = {
   refresh_token: string;
 };
 
-// 신규 회원이면 토큰 없이 signup_token만, 기존 회원이면 토큰만 내려온다
+// 신규 회원이면 토큰 없이 signup_token만, 기존 회원이면 토큰만 내려온다.
+// 다른 기기에 로그인 세션이 있으면 토큰 없이 확인 요청만 온다 — 동의하면 confirmDeviceSwitch로 다시 요청.
 export type KakaoLoginResult =
   | ({ is_new_member: false } & LoginTokens)
+  | { is_new_member: false; requires_device_switch_confirm: true }
   | { is_new_member: true; signup_token: string };
 
 export type SignUpPayload = {
@@ -35,10 +37,10 @@ export function createAuthApi(clientOptions?: ApiClientOptions) {
   const { request } = createApiClient(clientOptions);
 
   return {
-    kakaoLogin: (idToken: string) =>
+    kakaoLogin: (idToken: string, confirmDeviceSwitch = false) =>
       request<{ message: string; data: KakaoLoginResult }>('/api/auth/kakao', {
         method: 'POST',
-        body: JSON.stringify({ id_token: idToken }),
+        body: JSON.stringify({ id_token: idToken, ...(confirmDeviceSwitch && { confirm_device_switch: true }) }),
       }),
 
     signUp: (body: SignUpPayload) =>

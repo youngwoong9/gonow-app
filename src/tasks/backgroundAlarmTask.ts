@@ -16,6 +16,7 @@ import { enterDepartingGeofenceMode, exitDepartingGeofenceMode } from '@/src/tas
 import { exitMovingGeofenceMode } from '@/src/tasks/movingGeofenceTask';
 import { cancelStagedAlarms } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
+import { verifySessionOnRevokeSignal } from '@/src/api/client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const BACKGROUND_ALARM_TASK = 'BACKGROUND-ALARM-TASK';
@@ -38,6 +39,11 @@ TaskManager.defineTask(BACKGROUND_ALARM_TASK, async ({ data, error }) => {
   dlog('FCM', `[BACKGROUND_ALARM_TASK] data: ${JSON.stringify(data)}`);
   const fcmData = (data as any)?.data as Record<string, unknown>;
   if (!fcmData) return;
+
+  if (fcmData.sync_event === 'session_revoked') {
+    await verifySessionOnRevokeSignal();
+    return;
+  }
 
   // 방장이 약속 삭제/참가자 추방 시 → OS에 이미 예약된 단계별 알람을 즉시 취소
   // (포그라운드였다면 _layout.tsx의 fcmSub가 같은 이벤트를 처리하므로, 위 active 체크로 여기까진 안 옴)

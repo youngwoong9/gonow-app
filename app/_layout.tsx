@@ -19,6 +19,7 @@ import { loadSession, useAuthStore } from '@/src/store/authStore';
 import { useAppointmentStatusStore } from '@/src/store/appointmentStatusStore';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { createMembersApi } from '@/src/api/members';
+import { verifySessionOnRevokeSignal } from '@/src/api/client';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -277,6 +278,11 @@ export default function RootLayout() {
       const title = notification.request.content.title;
       const body = notification.request.content.body;
       dlog('FOREGROUND', `[FCM] 수신 — data keys:${Object.keys(data ?? {})} title:${title ?? '(없음)'}`);
+
+      if (data?.sync_event === 'session_revoked') {
+        await verifySessionOnRevokeSignal();
+        return;
+      }
 
       // 방장 알람 수정 시 참가자 상태 동기화 FCM
       if (data?.appointment_id && data?.participant_status) {

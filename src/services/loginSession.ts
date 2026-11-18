@@ -1,6 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 
 import type { LoginTokens } from '@/src/api/auth';
 import { createMembersApi } from '@/src/api/members';
@@ -92,16 +92,20 @@ let expiring: Promise<void> | null = null;
 
 // 재발급이 확정 실패했을 때 client.ts가 부른다. 동시에 여러 번 불려도 정리는 한 번만 한다.
 // hadSession=false(저장된 세션 자체가 없음)면 이미 로그아웃된 상태라 알림 없이 남은 추적만 정리한다.
-export function handleSessionExpired(hadSession: boolean): Promise<void> {
+export function handleSessionExpired(hadSession: boolean, reason: 'expired' | 'otherDevice' = 'expired'): Promise<void> {
   if (expiring) return expiring;
   expiring = (async () => {
-    dlog('AUTH', `[sessionExpired] 정리 시작 — hadSession:${hadSession} appState:${AppState.currentState}`);
+    dlog('AUTH', `[sessionExpired] 정리 시작 — hadSession:${hadSession} reason:${reason} appState:${AppState.currentState}`);
     // 저장소 삭제가 실패해도 안내/이동은 해야 한다(메모리 세션은 client.ts가 이미 비움)
     await endSession().catch((e) => dlog('AUTH', `[sessionExpired] 정리 일부 실패: ${String(e)}`));
     if (AppState.currentState === 'active') {
       goToLogin();
+      if (reason === 'otherDevice') Alert.alert('로그아웃됐어요', '다른 기기에서 로그인해서 이 기기는 로그아웃됐어요.');
     } else if (hadSession) {
-      await sendErrorAlarm('로그인이 만료됐어요', '앱을 열어 다시 로그인해야 출발 알림을 받을 수 있어요.').catch(() => {});
+      const [title, body] = reason === 'otherDevice'
+        ? ['다른 기기에서 로그인했어요', '이 기기는 로그아웃됐어요. 다시 쓰려면 앱을 열어 로그인해 주세요.']
+        : ['로그인이 만료됐어요', '앱을 열어 다시 로그인해야 출발 알림을 받을 수 있어요.'];
+      await sendErrorAlarm(title, body).catch(() => {});
     }
   })()
     .catch((e) => dlog('AUTH', `[sessionExpired] 정리 실패: ${String(e)}`))

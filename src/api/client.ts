@@ -24,6 +24,9 @@ let reissuePromise: Promise<ReissueResult | null> | null = null;
 // 거절 직후 늦게 401을 맞은 요청이, 세션 정리가 저장소를 비우기 전에 같은 RT로 서버를 또 부르지 않게 한다
 let rejectedRefreshToken: string | null = null;
 
+// 다른 기기 로그인 신호로 시작한 확인 중에 만료되면 안내 문구를 "다른 기기에서 로그인"으로 바꾼다
+let revokeCheckInProgress = false;
+
 // fromServer=false는 다른 실행 환경이 저장해둔 AT를 가져온 것 — 이미 만료됐을 수 있다
 type ReissueResult = { accessToken: string; fromServer: boolean };
 
@@ -94,9 +97,30 @@ async function expireSession(hadSession: boolean): Promise<void> {
   useAuthStore.setState({ accessToken: null, refreshToken: null, memberId: null });
   try {
     const m = await import('@/src/services/loginSession');
-    await m.handleSessionExpired(hadSession);
+    await m.handleSessionExpired(hadSession, revokeCheckInProgress ? 'otherDevice' : 'expired');
   } catch (e) {
     dlog('AUTH', `[reissue] 세션 만료 처리 실패: ${e}`);
+  }
+}
+
+// 다른 기기 로그인 신호(session_revoked) — 신호만으로 로그아웃하지 않고 RT 재발급으로 서버에 확인한다.
+// 늦게 도착했거나(FCM은 오프라인 기기 메시지를 보관) 같은 기기로 온 신호면 재발급이 성공해 아무 일도 없다.
+export async function verifySessionOnRevokeSignal(): Promise<void> {
+  const session = await loadSession().catch(() => null);
+  // 로그인 직후 새 세션이 저장되기 전에 도착해도, 막 시작하는 세션을 지우지 않게 넘긴다
+  if (!session?.refreshToken) {
+    dlog('AUTH', '[revokeSignal] 저장된 세션 없음 — 무시');
+    return;
+  }
+  dlog('AUTH', '[revokeSignal] 다른 기기 로그인 신호 — 재발급으로 세션 확인');
+  revokeCheckInProgress = true;
+  try {
+    const result = await reissueAccessToken(session.accessToken);
+    dlog('AUTH', `[revokeSignal] 확인 결과 — ${result ? '유효(이 기기가 현재 세션)' : '만료 처리됨'}`);
+  } catch (e) {
+    dlog('AUTH', `[revokeSignal] 일시적 실패 — 세션 유지: ${String(e)}`);
+  } finally {
+    revokeCheckInProgress = false;
   }
 }
 

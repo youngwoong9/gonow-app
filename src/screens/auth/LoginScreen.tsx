@@ -48,7 +48,17 @@ export default function LoginScreen() {
       setLoading(true);
 
       // ② 서버 검증 → 기존 회원이면 토큰, 신규 회원이면 가입 토큰
-      const { data } = await authApi.kakaoLogin(idToken);
+      let { data } = await authApi.kakaoLogin(idToken);
+      if ('requires_device_switch_confirm' in data) {
+        dlog('AUTH', '[LoginScreen] 다른 기기에 로그인 중 — 사용자 확인');
+        if (!(await askDeviceSwitch())) {
+          dlog('AUTH', '[LoginScreen] 기기 전환 취소');
+          return;
+        }
+        // 카카오 로그인을 다시 띄우지 않고 같은 ID 토큰으로 재요청 — 서버 검증은 만료 시간만 본다
+        ({ data } = await authApi.kakaoLogin(idToken, true));
+        if ('requires_device_switch_confirm' in data) throw new Error('기기 전환 확인 후에도 로그인되지 않았습니다.');
+      }
       const signUpStore = useSignUpStore.getState();
 
       if (data.is_new_member) {
@@ -99,4 +109,18 @@ export default function LoginScreen() {
       </View>
     </SafeAreaView>
   );
+}
+
+function askDeviceSwitch(): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert(
+      '다른 기기에서 로그인 중이에요',
+      '이 기기에서 로그인하면 다른 기기는 로그아웃돼요.',
+      [
+        { text: '취소', style: 'cancel', onPress: () => resolve(false) },
+        { text: '로그인', onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    );
+  });
 }
