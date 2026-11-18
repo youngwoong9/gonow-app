@@ -39,9 +39,11 @@ class ForegroundAlarmService : Service() {
       // 확인하도록 방어했지만, 혹시 그 확인을 우회하는 경로가 생기더라도 여기서 앱 전체가
       // 죽는 것만은 막는다 — 이 서비스만 조용히 중단).
       Log.e(TAG, "startForeground 실패(위치 권한 없음) — 서비스 중단", e)
+      running = false
       stopSelf()
       return START_NOT_STICKY
     }
+    running = true
     // GPS 구독과 얽혀 있는 LocationTaskService와 달리 이 서비스는 알림 표시 외 기능이 없어서,
     // OS가 재기동시켜도 "이 알림이 아직 유효한지" 재검증할 계기가 없다 — 좀비 알림 위험을
     // 피하기 위해 START_NOT_STICKY를 쓴다. 대신 이 앱은 syncForegroundService()류 재조정
@@ -51,6 +53,7 @@ class ForegroundAlarmService : Service() {
 
   override fun onDestroy() {
     Log.d(TAG, "onDestroy")
+    running = false
     stopForeground(true)
     super.onDestroy()
   }
@@ -115,5 +118,10 @@ class ForegroundAlarmService : Service() {
     // 엔진이 안 떠서 AsyncStorage(JS 쪽 "FGS 켜져 있었는지" 상태)를 읽을 수 없어 별도로 둔다.
     const val PREFS_NAME = "gonow_fgs_state"
     const val PREF_KEY_ACTIVE = "fgs_active"
+
+    // 프로세스 메모리에만 있어 프로세스가 죽으면 서비스와 함께 false로 돌아간다 —
+    // 디스크에 남는 플래그와 달리 "OS 킬 후에도 켜져 있다고 착각"할 수 없다
+    @Volatile
+    var running = false
   }
 }

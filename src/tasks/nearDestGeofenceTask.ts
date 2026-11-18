@@ -15,6 +15,7 @@ import {
   markFailureStarted,
   markAsGeofenceRegistrationError,
   formatGeofenceError,
+  restoreForegroundServiceOnGeofenceWake,
 } from '@/src/tasks/backgroundLocationTask';
 
 // Doze 모드에서 위치 요청이 응답 없이 무한 대기할 수 있어(실측으로 확인됨 — 백그라운드/종료
@@ -250,6 +251,7 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
 
   const { eventType, region } = (data as { eventType?: number; region?: Location.LocationRegion & { error?: string } }) ?? {};
   dlog('NEARDEST', `발화 — eventType:${eventType} identifier:${region?.identifier ?? '-'}`);
+  await restoreForegroundServiceOnGeofenceWake();
 
   // GONOW_PATCH(2026-08-13): expo-location 네이티브 패치(GeofencingTaskConsumer.kt)가
   // addGeofences() 등록 실패를 이 eventType(-1)으로 알려준다 — 원래는 실패해도 조용히

@@ -16,6 +16,7 @@ import {
   markFailureStarted,
   markAsGeofenceRegistrationError,
   formatGeofenceError,
+  restoreForegroundServiceOnGeofenceWake,
 } from '@/src/tasks/backgroundLocationTask';
 import { enterNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { enterDepartingGeofenceMode, finishAsArrived } from '@/src/tasks/departingGeofenceTask';
@@ -242,6 +243,7 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
 
   const { eventType, region } = (data as { eventType?: number; region?: Location.LocationRegion & { error?: string } }) ?? {};
   dlog('READY', `발화 — eventType:${eventType} identifier:${region?.identifier ?? '-'}`);
+  await restoreForegroundServiceOnGeofenceWake();
 
   if (eventType === -1) {
     const errorMsg = region?.error ?? 'unknown';

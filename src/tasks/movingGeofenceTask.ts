@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 import { sendDebugNotification } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
-import { SESSION_READY_KEY, patchLocation, isInFlight, setInFlight } from '@/src/tasks/backgroundLocationTask';
+import { SESSION_READY_KEY, patchLocation, isInFlight, setInFlight, restoreForegroundServiceOnGeofenceWake } from '@/src/tasks/backgroundLocationTask';
 import { finishAsArrived } from '@/src/tasks/departingGeofenceTask';
 
 // nearDestGeofenceTask.ts/departingGeofenceTask.ts와 동일한 이유(Doze 모드 무한 대기 방지).
@@ -150,6 +150,7 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
 
   const { eventType, region } = (data as { eventType?: number; region?: Location.LocationRegion & { error?: string } }) ?? {};
   dlog('MOVING', `발화 — eventType:${eventType} identifier:${region?.identifier ?? '-'}`);
+  await restoreForegroundServiceOnGeofenceWake();
 
   if (eventType === -1) {
     const errorMsg = region?.error ?? 'unknown';

@@ -25,19 +25,9 @@ export const SESSION_READY_KEY = 'gonow_session_ready';         // init() 완료
 const LAST_CALL_TIMES_KEY = 'gonow_last_call_times';           // Record<key, ms timestamp>
 const IN_FLIGHT_KEY = 'gonow_in_flight';                       // Record<key, true> — 진행 중인 key만 존재
 
-// 2026-08-13: FGS(상단바 알림)와 GPS 위치 구독을 완전히 분리했다(modules/foreground-service
-// 도입) — 예전엔 Location.startLocationUpdatesAsync()의 foregroundService 옵션이 FGS를
-// 겸했는데, 그러면 FGS를 유지하려고 GPS 폴링(30초 간격)도 항상 같이 돌아서 NEARDEST처럼
-// 지오펜싱만으로 충분한 상태에서도 불필요한 GPS 비용이 발생했다(geofencing-migration-plan.md
-// 참고). 이제 GPS 구독은 항상 foregroundService 옵션 없이만 시작하므로
-// hasStartedLocationUpdatesAsync() 하나로 실행 여부 판단이 충분해졌고, 이 플래그는 순수하게
-// "새 FGS 모듈이 지금 켜져 있는가"만 추적한다. 헤드리스 태스크마다 별도 JS 컨텍스트라
-// 인메모리 변수로는 안 되고 AsyncStorage에 영속시켜야 함(ACTIVE_JOURNEYS_KEY 등과 동일한 이유).
-const LOCATION_FGS_ACTIVE_KEY = 'gonow_location_fgs_active';
-
 // 서버가 아무 값도 안 준 경우의 기본값(폴백)로만 쓴다 — 실제 네이티브 구독 등록값은
 // getMinDesiredIntervalMs()가 DESIRED_INTERVALS_KEY 기준으로 동적으로 결정한다(버그3/8 수정,
-// 2026-08-14). FGS와 GPS를 분리한 덕분에(위 LOCATION_FGS_ACTIVE_KEY 주석 참고) 이 구독을
+// 2026-08-14). FGS와 GPS를 분리한 덕분에(modules/foreground-service) 이 구독을
 // stop→restart해도 FGS 관련 크래시 위험이 없어져서, 값이 바뀔 때마다 안전하게 재등록할 수 있다.
 const BACKGROUND_LOCATION_TIME_INTERVAL_MS = 30000;
 // 2026-08-14(버그3/8, 재발 수정): 알람 생성 직후 짧은 AppState 블립 동안 포그라운드(alarmService.ts)
@@ -578,21 +568,33 @@ function withFgsLock(fn: () => Promise<void>): Promise<void> {
   return run;
 }
 
+// 디스크 플래그로 추적하면 OS가 프로세스를 죽여 FGS가 사라져도 플래그가 남아, 다음에 앱을 열어도
+// "이미 실행 중"으로 착각해 다시 켜지 않는다 — 그래서 네이티브 서비스의 실제 상태만 본다.
+function isFgsRunning(): boolean {
+  return ForegroundService.isRunning();
+}
+
 // FGS(상단바 알림)만 켠다/끈다 — GPS는 전혀 안 건드린다(modules/foreground-service, Stage 1에서
 // 실기기로 격리 검증 완료: FGS 시작 중 GPS 요청 0건, 강제종료해도 좀비 알림 없음).
 export function startAlarmForegroundService(): Promise<void> {
-  return withFgsLock(startAlarmForegroundServiceInternal);
+  return withFgsLock(() => startAlarmForegroundServiceInternal(false));
 }
 
-async function startAlarmForegroundServiceInternal(): Promise<void> {
-  // Foreground Service는 포그라운드 상태에서만 시작 가능(Android 정책) — 이건 어느 API로
-  // 시작하든 동일한 OS 레벨 제약이라 새 모듈에도 그대로 적용된다.
-  if (AppState.currentState !== 'active') {
+// OS가 프로세스를 죽여 FGS가 사라졌어도, 지오펜스 발화로 깨어난 동안은 안드로이드가 백그라운드 FGS
+// 시작을 허용한다(실기기 확인 — FCM 웨이크는 거부됨). 알람이 남아 있는 상태에서만 불리므로 그대로 켠다.
+export function restoreForegroundServiceOnGeofenceWake(): Promise<void> {
+  return withFgsLock(() => startAlarmForegroundServiceInternal(true)).catch((e) =>
+    dlog('FGS', `[geofenceWake] FGS 복구 실패: ${String(e)}`),
+  );
+}
+
+async function startAlarmForegroundServiceInternal(fromGeofenceWake: boolean): Promise<void> {
+  // 일반적인 백그라운드에서는 FGS 시작이 거부된다(Android 12+) — 지오펜스 웨이크만 예외
+  if (!fromGeofenceWake && AppState.currentState !== 'active') {
     dlog('POLLING', '[startAlarmForegroundService] 백그라운드 상태 — skip');
     return;
   }
-  const fgsActive = (await AsyncStorage.getItem(LOCATION_FGS_ACTIVE_KEY).catch(() => null)) === '1';
-  if (fgsActive) {
+  if (isFgsRunning()) {
     dlog('POLLING', '[startAlarmForegroundService] 이미 실행 중 — skip');
     return;
   }
@@ -609,9 +611,8 @@ async function startAlarmForegroundServiceInternal(): Promise<void> {
     return;
   }
   ForegroundService.start('GoNow 알람 실행 중', '출발 시간을 모니터링하고 있어요.');
-  await AsyncStorage.setItem(LOCATION_FGS_ACTIVE_KEY, '1');
   dlog('POLLING', '[startAlarmForegroundService] 완료 — 상단바 알림 표시됨');
-  dlog('FGS', 'startAlarmForegroundService — 실제로 켬');
+  dlog('FGS', `startAlarmForegroundService — 실제로 켬${fromGeofenceWake ? ' (지오펜스 웨이크로 복구)' : ''}`);
   sendDebugNotification('FGS 켜짐', 'ForegroundService.start() 성공').catch(() => {});
 }
 
@@ -620,14 +621,12 @@ export function stopAlarmForegroundService(): Promise<void> {
 }
 
 async function stopAlarmForegroundServiceInternal(): Promise<void> {
-  const fgsActive = (await AsyncStorage.getItem(LOCATION_FGS_ACTIVE_KEY).catch(() => null)) === '1';
-  if (!fgsActive) {
+  if (!isFgsRunning()) {
     dlog('POLLING', '[stopAlarmForegroundService] 이미 중지됨 — skip');
     dlog('FGS', 'stopAlarmForegroundService 호출됐지만 이미 꺼져있어 스킵(알림 안 뜸)');
     return;
   }
   ForegroundService.stop();
-  await AsyncStorage.removeItem(LOCATION_FGS_ACTIVE_KEY).catch(() => {});
   dlog('POLLING', '[stopAlarmForegroundService] 완료 — 상단바 알림 제거됨');
   dlog('FGS', 'stopAlarmForegroundService — 실제로 끔(알림 뜸)');
   sendDebugNotification('FGS 꺼짐', 'ForegroundService.stop() 호출').catch(() => {});

@@ -18,6 +18,7 @@ import {
   markFailureStarted,
   markAsGeofenceRegistrationError,
   formatGeofenceError,
+  restoreForegroundServiceOnGeofenceWake,
 } from '@/src/tasks/backgroundLocationTask';
 
 // nearDestGeofenceTask.ts와 동일한 이유(Doze 모드 무한 대기 방지) — 상세 주석은 그쪽 참고.
@@ -285,6 +286,7 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
 
   const { eventType, region } = (data as { eventType?: number; region?: Location.LocationRegion & { error?: string } }) ?? {};
   dlog('DEPARTING', `발화 — eventType:${eventType} identifier:${region?.identifier ?? '-'}`);
+  await restoreForegroundServiceOnGeofenceWake();
 
   // nearDestGeofenceTask.ts와 동일 — expo-location 네이티브 패치가 addGeofences() 등록 실패를
   // 이 eventType(-1)으로 알려준다. 등록 실패한 key를 특정 못 하므로(항상 전체 재등록) 전부 폴백.
