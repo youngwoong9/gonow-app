@@ -63,6 +63,20 @@ Public이라, 로컬 IP든 터널 주소든 커밋되는 순간 노출된다. �
 "로컬 테스트용으로 켜뒀다가 깜빡 잊고 EC2용 release/preview 빌드를 만드는" 사고가 실제로 발생했다
 (2026-08-23). 지금부터는 위처럼 필요할 때만 명령어 앞에 직접 붙이는 방식만 쓴다.
 
+## PC 빌드(`pc:*`) 전 확인할 것 — `android/`가 낡았거나, EAS로 깐 앱이 폰에 있을 때
+
+`android/`는 `app.config.js`(플러그인 포함)로부터 생성되는 산출물이라(git 추적 제외) 자동으로 갱신되지 않는다.
+설정이나 플러그인을 바꾼 뒤 `npx expo prebuild --platform android --clean`을 안 하면 그 변경이 PC 빌드에 빠진다.
+실제로 카카오 로그인 플러그인 추가 뒤 `android/`를 재생성하지 않아, PC 빌드가 우리 앱 키 대신 라이브러리
+예제의 앱 키를 써서 카카오 동의 화면에 "dooboolab"(라이브러리 제작사)이 떴다(2026-11-18) — **이 화면에서는
+절대 동의하지 말 것**(프로필이 그 앱에 제공됨).
+
+또 EAS로 빌드해 깐 앱은 PC 빌드로 덮어쓸 수 없다 — 서명 키가 다르고(EAS 키 vs `android/app/debug.keystore`)
+버전 코드도 EAS가 자동 증가시켜 더 높다(`INSTALL_FAILED_UPDATE_INCOMPATIBLE` / `VERSION_DOWNGRADE`).
+PC 빌드로 바꾸려면 기존 앱을 삭제해야 하고(로그인·추적 상태 초기화), PC 디버그 키의 카카오 키 해시
+(`Xo8WBi6jzSxKDVR4drqm84yr9iU=`, React Native 기본 디버그 키라 `prebuild --clean` 후에도 동일)가 카카오
+콘솔에 등록돼 있어야 로그인된다. 한 번 PC 빌드로 깐 뒤에는 `adb install -r`로 덮어쓰기가 된다.
+
 ## debug/release apk를 다시 만들 때 캐시 주의
 
 `EXPO_PUBLIC_API_BASE_URL` 값만 바꿔서(소스 코드 변경 없이) apk를 다시 빌드하면, Gradle이
