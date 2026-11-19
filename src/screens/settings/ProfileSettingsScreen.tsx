@@ -105,11 +105,21 @@ export default function ProfileSettingsScreen() {
 
         <TouchableOpacity
           className="flex-row items-center gap-3 bg-input rounded-2xl py-4 px-4"
+          onPress={() => router.push('/home-address')}
+          activeOpacity={0.7}
+        >
+          <Feather name="home" size={17} className="text-personal" />
+          <Text className="flex-1 text-[15px] font-semibold text-foreground">귀가지 설정</Text>
+          <Feather name="chevron-right" size={16} className="text-mutedForeground" />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          className="flex-row items-center gap-3 bg-input rounded-2xl py-4 px-4"
           onPress={() => router.push('/permission-setup')}
           activeOpacity={0.7}
         >
           <Feather name="shield" size={17} className="text-personal" />
-          <Text className="flex-1 text-[15px] font-semibold text-foreground">필수 권한 설정 확인</Text>
+          <Text className="flex-1 text-[15px] font-semibold text-foreground">권한 설정</Text>
           <Feather name="chevron-right" size={16} className="text-mutedForeground" />
         </TouchableOpacity>
 
@@ -119,7 +129,7 @@ export default function ProfileSettingsScreen() {
           activeOpacity={0.7}
         >
           <Feather name="volume-2" size={17} className="text-personal" />
-          <Text className="flex-1 text-[15px] font-semibold text-foreground">알림 소리 설정</Text>
+          <Text className="flex-1 text-[15px] font-semibold text-foreground">알림 소리</Text>
           <Feather name="chevron-right" size={16} className="text-mutedForeground" />
         </TouchableOpacity>
 

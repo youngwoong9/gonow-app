@@ -237,8 +237,8 @@ export default function PermissionSetupScreen() {
   return (
     <SafeAreaView className="flex-1 bg-card">
       <View className="px-6 pt-6 pb-2">
-        <Text className="text-xl font-bold text-foreground mb-2">필수 권한 설정</Text>
-        <Text className="text-sm text-mutedForeground leading-5">
+        <Text className="text-xl font-bold text-foreground mb-2 text-center">권한 설정</Text>
+        <Text className="text-sm text-mutedForeground leading-5 text-center">
           아래 항목을 켜야 GoNow 알람이 정확한 시각에,{'\n'}백그라운드에서도 정상적으로 울려요.
         </Text>
       </View>

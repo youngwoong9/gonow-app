@@ -255,7 +255,7 @@ export default function AlarmSoundSettingsScreen() {
         <TouchableOpacity onPress={() => router.back()} hitSlop={12}>
           <Feather name="chevron-left" size={26} className="text-foreground" />
         </TouchableOpacity>
-        <Text className="text-[17px] font-bold text-foreground">알림 소리 설정</Text>
+        <Text className="text-[17px] font-bold text-foreground">알림 소리</Text>
         <View style={{ width: 26 }} />
       </View>
 

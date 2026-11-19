@@ -746,15 +746,9 @@ export default function MainCalendarScreen() {
           <TouchableOpacity className="w-8 h-8 rounded-full bg-input items-center justify-center" onPress={() => router.push('/alarm-test' as any)}>
             <Feather name="tool" size={14} className="text-mutedForeground" />
           </TouchableOpacity>
-          <View className="flex-row items-center bg-input rounded-full overflow-hidden">
-            <TouchableOpacity className="px-2.5 py-2" onPress={() => router.push('/home-address')}>
-              <Feather name="home" size={18} className="text-foreground" />
-            </TouchableOpacity>
-            <View className="h-5 bg-muted" style={{ width: StyleSheet.hairlineWidth }} />
-            <TouchableOpacity className="px-2.5 py-2" onPress={() => router.push('/profile-settings')}>
-              <Feather name="user" size={18} className="text-foreground" />
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity className="w-9 h-9 rounded-full bg-input items-center justify-center" onPress={() => router.push('/profile-settings')}>
+            <Feather name="user" size={18} className="text-foreground" />
+          </TouchableOpacity>
         </View>
       </View>
 
