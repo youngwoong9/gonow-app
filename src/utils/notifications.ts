@@ -1,8 +1,8 @@
-import { lightColors } from '@/src/config/theme';
 import notifee, {
   AndroidCategory,
   AndroidImportance,
   AndroidNotificationSetting,
+  AndroidStyle,
   AndroidVisibility,
   AuthorizationStatus,
   EventType,
@@ -56,6 +56,26 @@ const ERROR_CHANNEL_ID = 'gonow-polling-error';
 // 채널엔 no-op이라도 매번 네이티브 브리지를 여러 번 왕복하는 건 낭비라 이 플래그로 건너뜀.
 let channelsEnsured = false;
 
+// 미리듣기/테스트용 2차(sendAlarm)는 여정 ID가 없어 이 키로 따로 관리한다 — 실제 알람의 소리·풀스크린을 건드리지 않게
+export const PREVIEW_ALARM_KEY = 'preview';
+
+export function alarmKeyFromNotificationData(data: Record<string, unknown> | undefined): string | null {
+  if (data?.journeyId) return `j_${data.journeyId}`;
+  if (data?.appointmentId) return `a_${data.appointmentId}`;
+  return null;
+}
+
+// 2차 소리·풀스크린을 다룰 알람 키 — data 자체가 유실된 알림이면 null(어느 알람인지 모름)
+export function secondAlarmKeyFromNotificationData(data: Record<string, unknown> | undefined): string | null {
+  return alarmKeyFromNotificationData(data) ?? (data?.stage === '4' ? PREVIEW_ALARM_KEY : null);
+}
+
+// 어느 알람인지 모르는 2차를 끌 때 — 소리가 영영 안 멈추는 것보다 전부 끄는 편이 낫다
+export function stopSecondAlarmSound(key: string | null, closeFullscreen: boolean): void {
+  if (key) DepartureAlarmNative.stopAlarmSound(key, closeFullscreen);
+  else DepartureAlarmNative.stopAllAlarmSounds();
+}
+
 // 알람별로 저장 항목을 따로 둔다 — 한 항목에 모든 알람을 담으면 서로 다른 알람이 동시에
 // 읽고 덮어쓸 때 상대 알람의 기록이 사라진다(같은 알람끼리는 withStagingLock이 직렬화).
 const TRIGGER_IDS_PREFIX = 'gonow_trigger_ids:'; // + 'j_N' | 'a_N' → string[]
@@ -88,11 +108,10 @@ export async function cancelStagedAlarms(key: string, keepFingerprint = false): 
 }
 
 async function cancelAndRemoveTriggerIds(key: string, keepFingerprint = false): Promise<void> {
-  // 경로 재계산으로 2차가 재등록되거나(syncStagedAlarms) 여정이 삭제/도착 처리될 때, 이전
-  // 2차의 소리 재생 서비스가 아직 돌고 있다면(사용자가 아직 안 끈 경우) 같이 정리해야 새
-  // 알람과 중첩되지 않는다 — key와 무관하게 전역적으로 하나만 존재하므로 무조건 호출해도
-  // 안전한 no-op이다.
-  DepartureAlarmNative.stopAlarmSound();
+  // 경로 재계산으로 2차가 재등록되거나(syncStagedAlarms) 여정이 삭제/도착 처리될 때, 이 알람의
+  // 2차 소리가 아직 울리고 있다면 같이 정리한다 — 다른 알람의 소리는 건드리지 않는다.
+  DepartureAlarmNative.stopAlarmSound(key, false);
+  DepartureAlarmNative.clearPendingAlarm(key);
   try {
     const ids = await loadTriggerIds(key);
     // 비어 있으면(NO_ROUTE가 이어지는 동안 폴링마다 호출되는 경우 등) 쓰기를 건너뛴다.
@@ -107,15 +126,17 @@ async function cancelAndRemoveTriggerIds(key: string, keepFingerprint = false): 
       // 진단용(2026-09-21) — 알림 패널에서 [닫기]를 눌러도 알림이 그대로 남는 사례가 보고돼,
       // 이 취소 호출 자체가 실패하는지 확인하기 위해 성공/실패를 명시적으로 남긴다. 원인
       // 파악 후 정리할 것.
+      // 2차 알림은 tag(=key)를 달고 표시되므로 tag까지 맞춰야 지워진다(1차는 tag 없음)
+      const cancelCalls = ['cancelTriggerNotification', 'cancelNotification', 'cancelNotification(tag)'] as const;
       const results = await Promise.allSettled(ids.flatMap(id => [
         notifee.cancelTriggerNotification(id),
         notifee.cancelNotification(id),
+        notifee.cancelNotification(id, key),
       ]));
       results.forEach((r, i) => {
         if (r.status === 'rejected') {
-          const id = ids[Math.floor(i / 2)];
-          const which = i % 2 === 0 ? 'cancelTriggerNotification' : 'cancelNotification';
-          dlog('NEARDEST', `[trigger] ${which} 실패 — id:${id} ${r.reason}`);
+          const id = ids[Math.floor(i / cancelCalls.length)];
+          dlog('NEARDEST', `[trigger] ${cancelCalls[i % cancelCalls.length]} 실패 — id:${id} ${r.reason}`);
         }
       });
       await AsyncStorage.removeItem(TRIGGER_IDS_PREFIX + key);
@@ -230,12 +251,10 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
   // 시작한다 — 그 서비스는 알림을 만들지 않는다.
   if (type === EventType.DELIVERED && detail.notification?.data?.stage === '4') {
     const mode = await getDepartureSoundMode(4);
-    DepartureAlarmNative.startAlarmSound(mode);
+    DepartureAlarmNative.startAlarmSound(mode, secondAlarmKeyFromNotificationData(detail.notification.data) ?? PREVIEW_ALARM_KEY);
     // _layout.tsx의 onForegroundEvent와 동일한 이유(RouteCandidatesView 참고) — 헤드리스
     // 경로에서 이 이벤트가 온 경우에도 후보 카드 화면이 열려 있을 수 있어 똑같이 신호를 보낸다.
-    const deliveredJourneyId = detail.notification?.data?.journeyId;
-    const deliveredAppointmentId = detail.notification?.data?.appointmentId;
-    const deliveredKey = deliveredJourneyId ? `j_${deliveredJourneyId}` : deliveredAppointmentId ? `a_${deliveredAppointmentId}` : null;
+    const deliveredKey = alarmKeyFromNotificationData(detail.notification.data);
     if (deliveredKey) emitSecondAlarmDelivered(deliveredKey);
   }
 
@@ -246,13 +265,11 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
   // 이벤트에서 유실되는 경우를 대비해 channelId(2차 전용 무음 채널)도 함께 확인한다 —
   // 둘 중 하나만 맞아도 2차로 판단.
   const channelId = detail.notification?.android?.channelId;
-  const isStage4Notification = detail.notification?.data?.stage === '4' || (channelId?.startsWith('gonow-alarm-second-') ?? false);
+  const isStage4Notification = detail.notification?.data?.stage === '4' || channelId === SECOND_ALARM_CHANNEL_ID;
   if (type === EventType.DISMISSED && isStage4Notification) {
     dlog('NEARDEST', `[알람] 2차 알림 DISMISSED(백그라운드) — channelId:${channelId} data:${JSON.stringify(detail.notification?.data)}`);
-    DepartureAlarmNative.stopAlarmSound();
-    const journeyId = detail.notification?.data?.journeyId ? Number(detail.notification.data.journeyId) : undefined;
-    const appointmentId = detail.notification?.data?.appointmentId ? Number(detail.notification.data.appointmentId) : undefined;
-    const storageKey = journeyId != null ? `j_${journeyId}` : appointmentId != null ? `a_${appointmentId}` : null;
+    stopSecondAlarmSound(secondAlarmKeyFromNotificationData(detail.notification?.data), false);
+    const storageKey = alarmKeyFromNotificationData(detail.notification?.data);
     if (storageKey) await cancelAndRemoveTriggerIds(storageKey, true);
   }
 
@@ -261,11 +278,12 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
     const notifId = detail.notification?.id;
     const data = detail.notification?.data;
 
-    if (notifId) await notifee.cancelNotification(notifId);
-
     const journeyId = data?.journeyId ? Number(data.journeyId) : undefined;
     const appointmentId = data?.appointmentId ? Number(data.appointmentId) : undefined;
-    const storageKey = journeyId != null ? `j_${journeyId}` : appointmentId != null ? `a_${appointmentId}` : null;
+    const storageKey = alarmKeyFromNotificationData(data);
+
+    // 2차 알림은 tag(=알람 키)를 달고 표시돼 tag까지 맞춰야 지워진다
+    if (notifId) await notifee.cancelNotification(notifId, data?.stage === '4' ? secondAlarmKeyFromNotificationData(data) ?? undefined : undefined);
 
     if (actionId === 'arrival-yes') {
       dlog('NEARDEST', `도착확인 YES버튼(백그라운드) — key:${storageKey}`);
@@ -317,7 +335,7 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
       // MainActivity를 태스크에 올리므로, 카드 화면까지 이어지려면 MainCalendarScreen이
       // 읽을 pending target을 여기서 반드시 써둬야 한다.
       dlog('NEARDEST', `2차 알람 경로보기(백그라운드) — key:${storageKey}`);
-      DepartureAlarmNative.stopAlarmSound();
+      DepartureAlarmNative.stopAlarmSound(storageKey, true);
       await cancelAndRemoveTriggerIds(storageKey, true);
       const kind = data?.alarmType as AlarmType | undefined;
       const id = journeyId ?? appointmentId;
@@ -331,7 +349,7 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
       // 2차 알람의 "닫기" — MainActivity가 열리는 것 자체는 막을 수 없지만, pending
       // target을 안 남기므로 카드 화면으로 넘어가지 않고 마지막 화면 그대로 뜬다.
       dlog('NEARDEST', `2차 알람 닫기(백그라운드) — key:${storageKey}`);
-      DepartureAlarmNative.stopAlarmSound();
+      DepartureAlarmNative.stopAlarmSound(storageKey, true);
       await cancelAndRemoveTriggerIds(storageKey, true);
       // notifee의 액션 처리 자체가 부작용으로 MainActivity를 띄우는데(launchActivity 유무와
       // 무관, 이 세션에서 실기기로 반복 확인), 이 이벤트가 헤드리스 경로로 온 시점에 RN이
@@ -344,21 +362,29 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
 });
 
 const STAGE_CONFIG = {
-  1: { title: '🔔 1차 알림' },
-  4: { title: '🚨 2차 알림' },
+  1: { title: '경로 갱신 알림' },
+  4: { title: '출발 준비 알림' },
 };
 
-const TYPE_NAMES = { personal: '개인', group: '그룹', lastTransit: '막차' };
 
-// 1차 전용 — 2차는 타입과 무관하게 항상 같은 공식 기반 문구(아래 buildAlarmBody)라
-// 더 이상 stage별 맵이 필요 없음.
-const STAGE1_MESSAGES: Record<AlarmType, string> = {
-  personal: '경로가 다시 계산됐어요. 여유 있게 준비하시면 돼요.',
-  group: '그룹 약속 경로가 다시 계산됐어요. 여유 있게 준비하시면 돼요.',
-  lastTransit: '막차 경로가 다시 계산됐어요. 여유 있게 준비하시면 돼요.',
-};
+// 장소 이름에 <, & 등이 있으면 notifee의 HTML 해석에 깨지므로 글자 그대로 보이게 한다
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// 목적지는 제목 옆에 둔다 — 알람이 여러 개일 때 어느 알람의 알림인지 구분하는 유일한 단서이고,
+// 접힌 알림(헤드업 배너 포함)은 본문 첫 줄만 보여줘 본문에 두면 내용이 가려진다.
+function withDestination(title: string, destination: string | undefined): string {
+  return destination ? `${title} · ${escapeHtml(destination)}` : title;
+}
+
+// 접힌 알림은 본문이 길면 잘리므로, 펼쳤을 때는 전체가 보이게 한다
+function bigTextStyle(text: string) {
+  return { type: AndroidStyle.BIGTEXT, text } as const;
+}
 
 const ARRIVAL_SOUND_RAW_NAME = 'arrived';
+const ARRIVAL_CHECK_MESSAGE = '목적지에 진입했습니다. 도착하셨나요?';
 
 // 도착 여부 확인은 100% 로컬 트리거(지오펜싱 태스크가 직접 호출)라 OS 채널 설정 화면 대신
 // 앱 자체 소리/진동/무음 3-way 토글로 대체함 — MediaStore 등록(버그27) 없이 번들 raw
@@ -398,26 +424,20 @@ export type DepartureSoundMode = 'sound' | 'vibrate' | 'silent';
 const DEPARTURE_MODE_KEY_PREFIX = 'gonow_departure_sound_mode_';
 const DEFAULT_DEPARTURE_MODE: DepartureSoundMode = 'sound';
 
-// 번들 사운드 파일을 stage1/stage4 → alarm_first/alarm_second로 개명하면서 채널ID도 같이
-// 바꿨다 — 안드로이드 채널은 한 번 만들면 sound를 못 바꾸므로, 기존 채널ID를 그대로 쓰면
-// 새 사운드 파일이 이미 설치된 기기에는 절대 반영되지 않는다(예전 리소스 경로가 그대로
-// 굳어있음). 새 채널ID로 발급해서 기존 gonow-alarm-1-*/4-*는 ensureChannels()의 레거시
-// 정리 목록으로 넘긴다.
-const DEPARTURE_CHANNEL_IDS: Record<AlarmStage, Record<DepartureSoundMode, string>> = {
-  1: { sound: 'gonow-alarm-first-sound', vibrate: 'gonow-alarm-first-vibrate', silent: 'gonow-alarm-first-silent' },
-  4: { sound: 'gonow-alarm-second-sound', vibrate: 'gonow-alarm-second-vibrate', silent: 'gonow-alarm-second-silent' },
+// 번들 사운드 파일을 alarm_first로 개명하면서 채널ID도 같이 바꿨다 — 안드로이드 채널은 한 번
+// 만들면 sound를 못 바꾸므로, 기존 채널ID를 그대로 쓰면 새 사운드 파일이 이미 설치된 기기에는
+// 반영되지 않는다. 옛 채널ID는 ensureChannels()의 레거시 정리 목록으로 넘긴다.
+const FIRST_ALARM_CHANNEL_IDS: Record<DepartureSoundMode, string> = {
+  sound: 'gonow-alarm-first-sound',
+  vibrate: 'gonow-alarm-first-vibrate',
+  silent: 'gonow-alarm-first-silent',
 };
+const FIRST_ALARM_SOUND_RAW_NAME = 'alarm_first';
+const FIRST_ALARM_VIBRATE_PATTERN = [100, 250, 250, 250];
 
-// notifee sound: 값 = res/raw 파일명(확장자 제외) — 1차/2차 개명에 맞춰 정리
-const DEPARTURE_SOUND_RAW_NAMES: Record<AlarmStage, string> = { 1: 'alarm_first', 4: 'alarm_second' };
-
-// "소리" 모드 채널의 진동 패턴/LED 색 — "진동" 모드도 소리만 빼고 같은 패턴을 재사용함
-// (1차는 원래 무진동이라 패턴이 없어서, 진동 모드 전용으로 부드러운 패턴을 하나 지정)
-const DEPARTURE_STAGE_CONFIG: Record<AlarmStage, { vibrationPattern?: number[]; lightColor?: string }> = {
-  1: {},
-  4: { vibrationPattern: [100, 500, 200, 500, 200, 500], lightColor: lightColors.destructive },
-};
-const DEPARTURE_STAGE1_VIBRATE_PATTERN = [100, 250, 250, 250];
+// 2차는 사용자 소리 설정과 무관하게 항상 이 무음 채널로 보낸다 — 소리/진동은 DepartureAlarmSoundService가
+// 직접 내므로, 채널이 소리를 내면 두 소리가 겹친다. DepartureAlarmState.kt의 SECOND_ALARM_CHANNEL_ID와 같은 값.
+export const SECOND_ALARM_CHANNEL_ID = 'gonow-alarm-second-silent';
 
 export async function getDepartureSoundMode(stage: AlarmStage): Promise<DepartureSoundMode> {
   try {
@@ -435,45 +455,48 @@ async function ensureChannels(): Promise<void> {
   if (Platform.OS !== 'android') return;
   if (channelsEnsured) return;
 
-  const STAGE_NAMES: Record<AlarmStage, string> = { 1: '1차', 4: '2차' };
-  const departureChannelPromises = ([1, 4] as AlarmStage[]).flatMap((stage) => {
-    const cfg = DEPARTURE_STAGE_CONFIG[stage];
-    return [
-      // 앱 내 토글로만 고르므로(OS 설정 화면 노출 없음) MediaStore 등록(ensureChannelWithCustomSound)
-      // 불필요 — 번들 raw 사운드만으로 충분(파일관리자 노출/실수 삭제 위험도 없앰)
-      notifee.createChannel({
-        id: DEPARTURE_CHANNEL_IDS[stage].sound,
-        name: `GoNow 알람 (${STAGE_NAMES[stage]}·소리)`,
-        importance: AndroidImportance.HIGH,
-        sound: DEPARTURE_SOUND_RAW_NAMES[stage],
-        vibration: !!cfg.vibrationPattern,
-        ...(cfg.vibrationPattern && { vibrationPattern: cfg.vibrationPattern }),
-        ...(cfg.lightColor && { lights: true, lightColor: cfg.lightColor }),
-      }),
-      notifee.createChannel({
-        id: DEPARTURE_CHANNEL_IDS[stage].vibrate,
-        name: `GoNow 알람 (${STAGE_NAMES[stage]}·진동)`,
-        importance: AndroidImportance.HIGH,
-        vibration: true,
-        vibrationPattern: cfg.vibrationPattern ?? DEPARTURE_STAGE1_VIBRATE_PATTERN,
-      }),
-      notifee.createChannel({
-        id: DEPARTURE_CHANNEL_IDS[stage].silent,
-        name: `GoNow 알람 (${STAGE_NAMES[stage]}·무음)`,
-        importance: AndroidImportance.HIGH,
-        vibration: false,
-      }),
-    ];
-  });
+  // 앱 내 토글로만 고르므로(OS 설정 화면 노출 없음) MediaStore 등록(ensureChannelWithCustomSound)
+  // 불필요 — 번들 raw 사운드만으로 충분(파일관리자 노출/실수 삭제 위험도 없앰)
+  const departureChannelPromises = [
+    notifee.createChannel({
+      id: FIRST_ALARM_CHANNEL_IDS.sound,
+      name: 'GoNow 알람 (1차·소리)',
+      importance: AndroidImportance.HIGH,
+      sound: FIRST_ALARM_SOUND_RAW_NAME,
+      vibration: false,
+    }),
+    notifee.createChannel({
+      id: FIRST_ALARM_CHANNEL_IDS.vibrate,
+      name: 'GoNow 알람 (1차·진동)',
+      importance: AndroidImportance.HIGH,
+      vibration: true,
+      vibrationPattern: FIRST_ALARM_VIBRATE_PATTERN,
+    }),
+    notifee.createChannel({
+      id: FIRST_ALARM_CHANNEL_IDS.silent,
+      name: 'GoNow 알람 (1차·무음)',
+      importance: AndroidImportance.HIGH,
+      vibration: false,
+    }),
+    // 중요도는 HIGH여야 무음이어도 헤드업 배너와 잠금화면 풀스크린이 뜬다
+    notifee.createChannel({
+      id: SECOND_ALARM_CHANNEL_ID,
+      name: 'GoNow 알람 (2차)',
+      importance: AndroidImportance.HIGH,
+      vibration: false,
+    }),
+  ];
 
-  // 2, 3단계 폐기(1차/2차로 단순화) + 1·4단계 채널ID를 first/second로 개명(사운드 파일
-  // stage1/stage4 → alarm_first/alarm_second 리네임에 맞춰 채널도 새로 발급, 위
-  // DEPARTURE_CHANNEL_IDS 주석 참고)하면서 남은 찌꺼기 채널 — 재빌드만으로는 기존 설치
-  // 기기에서 안 사라짐(안드로이드 채널은 앱이 명시적으로 지우기 전까지 시스템 설정에
-  // 남아있음). 존재하지 않는 채널을 지워도 안전하게 무시되므로 신규 설치에도 no-op으로 지나간다.
-  const legacyChannelIds = ['1', '2', '3', '4'].flatMap((stage) =>
-    (['sound', 'vibrate', 'silent'] as DepartureSoundMode[]).map((mode) => `gonow-alarm-${stage}-${mode}`),
-  );
+  // 더 이상 안 쓰는 채널 — 옛 1~4단계 채널과, 2차 소리를 서비스로 옮긴 뒤 남은 2차 소리/진동 채널.
+  // 재빌드만으로는 기존 설치 기기에서 안 사라지고(안드로이드 채널은 앱이 명시적으로 지우기 전까지
+  // 시스템 설정에 남음), 없는 채널을 지워도 무시되므로 신규 설치에도 안전하다.
+  const legacyChannelIds = [
+    ...['1', '2', '3', '4'].flatMap((stage) =>
+      (['sound', 'vibrate', 'silent'] as DepartureSoundMode[]).map((mode) => `gonow-alarm-${stage}-${mode}`),
+    ),
+    'gonow-alarm-second-sound',
+    'gonow-alarm-second-vibrate',
+  ];
   const legacyChannelCleanup = legacyChannelIds.map((id) => notifee.deleteChannel(id).catch(() => {}));
 
   await Promise.all([
@@ -671,26 +694,21 @@ export function formatMinSec(totalSec: number): string {
   return `${Math.floor(abs / 60)}분 ${abs % 60}초`;
 }
 
-function buildAlarmBody(
-  stage: AlarmStage,
-  type: AlarmType,
-  destination: string | undefined,
-  deadlineTime: number | undefined,
-): string {
-  let message: string;
+// notifee는 문구를 HTML로 해석해 \n이 공백이 되므로 줄바꿈은 <br>로 쓴다. 접힌 알림에서는 한 줄로만 보인다
+function buildAlarmBody(stage: AlarmStage, prepStartTime: number | undefined, deadlineTime: number | undefined): string {
   if (stage === 1) {
-    message = STAGE1_MESSAGES[type];
-  } else if (deadlineTime != null) {
+    const message = '경로가 다시 계산되었어요.';
+    return prepStartTime != null ? `${message}<br>출발 준비 시각: ${formatAmPmClock(new Date(prepStartTime).toISOString())}` : message;
+  }
+  if (deadlineTime != null) {
     // 상대 시간("N분 남았어요")은 알림이 발송된 뒤 시간이 지나서 다시 보면 이미 틀린 값이라
     // 오해를 부른다 — 절대 시각으로 고정하면 언제 봐도 정확하고, "이미 지났는지"도 사용자가
     // 지금 시각과 비교해서 스스로 바로 판단할 수 있어 별도의 지각 문구 분기도 필요 없다.
     // 실시간으로 줄어드는 카운트다운은 정적 텍스트인 여기가 아니라 실제 화면
     // (DepartureAlarmActivity.kt, 잠금화면 자동실행) 또는 헤드업 배너에서 제공한다.
-    message = `이제 출발을 준비하세요! 출발 마감 시각: ${formatAmPmClock(new Date(deadlineTime).toISOString())}`;
-  } else {
-    message = '이제 출발을 준비하세요!';
+    return `지금 출발 준비하세요.<br>출발 마감: ${formatAmPmClock(new Date(deadlineTime).toISOString())}`;
   }
-  return destination ? `[${destination}] ${message}` : message;
+  return '지금 출발 준비하세요.';
 }
 
 // 설정 화면 미리듣기(AlarmSoundSettingsScreen)/수동 테스트(AlarmTestScreen) 전용 — 둘 다
@@ -711,12 +729,12 @@ export async function sendAlarm(
   deadlineTime?: number,
   journeyId?: number,
   appointmentId?: number,
+  prepStartTime?: number,
 ): Promise<string[]> {
-  return scheduleFutureAlarm(type, stage, destination, Date.now() - 1000, journeyId, appointmentId, whichStation, deadlineTime);
+  return scheduleFutureAlarm(type, stage, destination, Date.now() - 1000, journeyId, appointmentId, whichStation, deadlineTime, undefined, undefined, undefined, undefined, prepStartTime);
 }
 
 export async function sendArrivalCheckAlarm(
-  nickname: string,
   destination: string,
   journeyId?: number,
   appointmentId?: number,
@@ -725,8 +743,8 @@ export async function sendArrivalCheckAlarm(
   const mode = await getArrivalCheckSoundMode();
   dlog('NEARDEST', `[도착여부확인 소리] sendArrivalCheckAlarm — mode:${mode} channelId:${ARRIVAL_CHECK_CHANNEL_IDS[mode]} journeyId:${journeyId} appointmentId:${appointmentId}`);
   return notifee.displayNotification({
-    title: '📍 도착 확인',
-    body: `${nickname}님 ${destination}에 도착하신건가요?`,
+    title: withDestination('도착 확인 알림', destination),
+    body: ARRIVAL_CHECK_MESSAGE,
     data: {
       ...(journeyId != null && { journeyId: String(journeyId) }),
       ...(appointmentId != null && { appointmentId: String(appointmentId) }),
@@ -734,6 +752,7 @@ export async function sendArrivalCheckAlarm(
     android: {
       channelId: ARRIVAL_CHECK_CHANNEL_IDS[mode],
       importance: AndroidImportance.HIGH,
+      style: bigTextStyle(ARRIVAL_CHECK_MESSAGE),
       pressAction: { id: 'default', launchActivity: 'default' },
       actions: [
         {
@@ -751,16 +770,16 @@ export async function sendArrivalCheckAlarm(
 
 // 실제 FCM 표시는 스프링이 보낸 채널ID(_layout.tsx의 포그라운드 핸들러)를 그대로 쓰고, 이
 // 함수는 설정 화면/디버그 화면의 로컬 미리듣기 전용이라 mode를 인자로 받음(서버 동기화 X).
+// 본문은 ParticipantService.java가 보내는 실제 문구와 똑같이 맞춘다.
 export async function sendArrivalConfirmAlarm(
   nickname: string,
   arrivalTime: string,
-  destination: string,
   mode: ArrivalCheckSoundMode = 'sound',
 ): Promise<string> {
   await ensureChannels();
   return notifee.displayNotification({
-    title: '✅ 도착 완료',
-    body: `${nickname}님이 ${arrivalTime}에 ${destination}에 도착하였습니다.`,
+    title: '도착 완료 알림',
+    body: `${nickname}님이 ${arrivalTime}에 도착했습니다.`,
     android: {
       channelId: ARRIVAL_COMPLETE_CHANNEL_IDS[mode],
       importance: AndroidImportance.HIGH,
@@ -772,13 +791,12 @@ export async function sendArrivalConfirmAlarm(
 export async function sendArrivalAlarm(
   memberName: string,
   arrivalTime: string,
-  destination: string,
   mode: ArrivalCheckSoundMode = 'sound',
 ): Promise<void> {
   await ensureChannels();
   await notifee.displayNotification({
-    title: '🏃 도착예정 알림',
-    body: `${memberName}님이 ${arrivalTime}에 ${destination}에 도착 예정이에요!`,
+    title: '도착 예정 알림',
+    body: `${memberName}님이 ${arrivalTime}에 도착 예정입니다.`,
     android: {
       channelId: ARRIVAL_EXPECTED_CHANNEL_IDS[mode],
       importance: AndroidImportance.HIGH,
@@ -815,6 +833,7 @@ export async function scheduleFutureAlarm(
   destLng?: number,
   transportMode?: KakaoMapTransportMode,
   isLastMode?: boolean,
+  prepStartTime?: number, // 준비 시작 시각(epoch ms) — 1차 알림 문구용
 ): Promise<string[]> {
   const storageKey = journeyId != null ? `j_${journeyId}` : appointmentId != null ? `a_${appointmentId}` : null;
 
@@ -827,19 +846,21 @@ export async function scheduleFutureAlarm(
   // DepartureAlarmSoundService(포그라운드 서비스, 알림은 안 만듦)가 전담한다 — 채널
   // 소리/loopSound(FLAG_INSISTENT)는 "알림 패널을 열면 반복이 멈춘다"는 게 공식 동작이라
   // 실제 알람 수준의 "버튼 전까지 절대 안 멈추는 소리"를 만들 수 없었다.
-  if (stage === 4) {
-    const numericId = type === 'group' ? appointmentId : journeyId;
-    if (numericId != null && deadlineTime != null) {
-      DepartureAlarmNative.setPendingAlarm(JSON.stringify({ kind: type, id: numericId, deadlineTime, destination }));
-    }
+  // alarmTime(준비 시작 시각)은 여러 2차가 겹칠 때 풀스크린에 어느 알람을 띄울지 고르는 기준이다(DepartureAlarmActivity.kt)
+  const secondAlarmKey = stage === 4 ? storageKey ?? PREVIEW_ALARM_KEY : null;
+  if (secondAlarmKey) {
+    const numericId = (type === 'group' ? appointmentId : journeyId) ?? -1;
+    DepartureAlarmNative.setPendingAlarm(secondAlarmKey, JSON.stringify({
+      kind: type, id: numericId, alarmTime: triggerTimestamp, deadlineTime: deadlineTime ?? 0, destination,
+    }));
   }
 
   await ensureChannels();
   const mode = await getDepartureSoundMode(stage);
   const config = STAGE_CONFIG[stage];
   const isPast = triggerTimestamp <= Date.now();
-  const title = `${config.title} - ${TYPE_NAMES[type]} 알람`;
-  const body = buildAlarmBody(stage, type, destination, deadlineTime);
+  const title = withDestination(config.title, destination);
+  const body = buildAlarmBody(stage, prepStartTime, deadlineTime);
   const notifData = {
     ...(journeyId != null && { journeyId: String(journeyId) }),
     ...(appointmentId != null && { appointmentId: String(appointmentId) }),
@@ -850,7 +871,10 @@ export async function scheduleFutureAlarm(
   };
   const androidConfig = {
     // 2차는 항상 무음 채널을 강제한다 — 소리는 DepartureAlarmSoundService가 전담.
-    channelId: stage === 4 ? DEPARTURE_CHANNEL_IDS[4].silent : DEPARTURE_CHANNEL_IDS[stage][mode],
+    channelId: stage === 4 ? SECOND_ALARM_CHANNEL_ID : FIRST_ALARM_CHANNEL_IDS[mode],
+    // 네이티브(DepartureAlarmState.cancelSecondAlarmNotification)가 이 tag로 알람 하나의 2차 알림만 골라 지운다
+    ...(secondAlarmKey && { tag: secondAlarmKey }),
+    style: bigTextStyle(body),
     importance: AndroidImportance.HIGH,
     category: AndroidCategory.ALARM,
     visibility: AndroidVisibility.PUBLIC,
@@ -996,7 +1020,7 @@ export async function syncStagedAlarms(
       // 1차: 이 함수가 (지문이 바뀐 채) 호출됐다는 것 자체가 "경로 재계산" 이벤트라, 스케줄
       // 없이 지금 즉시 조용한 상단바 알림으로 발송한다(triggerTimestamp를 과거로 줘서
       // scheduleFutureAlarm의 isPast 분기를 강제로 태움 — displayNotification 즉시 발송 경로).
-      await scheduleFutureAlarm(type, 1, destination, Date.now() - 1000, journeyId, appointmentId, normalizedStation, undefined, destLat, destLng, transportMode, isLastMode);
+      await scheduleFutureAlarm(type, 1, destination, Date.now() - 1000, journeyId, appointmentId, normalizedStation, undefined, destLat, destLng, transportMode, isLastMode, alarmTime);
 
       // 준비 시작 시각이 이미 지난 채로 여기 들어오면(예: 목표 시각을 촉박하게 잡아서
       // 생성 직후부터 2차 대상인 경우) 1차와 2차가 거의 동시에 즉시 발송되는데, 안드로이드가

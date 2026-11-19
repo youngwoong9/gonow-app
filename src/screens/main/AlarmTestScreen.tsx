@@ -1,5 +1,6 @@
-import { AlarmStage, AlarmType, requestNotificationPermission, sendAlarm, sendArrivalAlarm, sendArrivalCheckAlarm, sendArrivalConfirmAlarm } from '@/src/utils/notifications';
+import { AlarmStage, AlarmType, PREVIEW_ALARM_KEY, requestNotificationPermission, sendAlarm, sendArrivalAlarm, sendArrivalCheckAlarm, sendArrivalConfirmAlarm } from '@/src/utils/notifications';
 import ForegroundService from '@/modules/foreground-service';
+import DepartureAlarmNative from '@/modules/departure-alarm-native';
 import { startGpsPolling, stopGpsPolling } from '@/src/tasks/backgroundLocationTask';
 import { readDeviceLog, clearDeviceLog } from '@/src/utils/deviceLogger';
 import { Feather, FontAwesome6 } from '@expo/vector-icons';
@@ -81,8 +82,10 @@ export default function AlarmTestScreen() {
 
   const handleDismiss = async (stage: AlarmStage) => {
     const ids = sentIds[stage] ?? [];
+    // 2차는 tag를 달고 표시되고, 소리는 알림과 별개로 울리므로 따로 끈다
+    if (stage === 4) DepartureAlarmNative.stopAlarmSound(PREVIEW_ALARM_KEY, true);
     for (const id of ids) {
-      try { await notifee.cancelNotification(id); } catch {}
+      try { await notifee.cancelNotification(id, stage === 4 ? PREVIEW_ALARM_KEY : undefined); } catch {}
     }
     setSentIds((prev) => { const next = { ...prev }; delete next[stage]; return next; });
   };
@@ -183,7 +186,7 @@ export default function AlarmTestScreen() {
           <TouchableOpacity
             style={[styles.stageBtn, { borderLeftColor: '#92DEFE' }]}
             onPress={async () => {
-              await sendArrivalAlarm('나나나', '오후 7시 3분', '홍대역 2번 출구');
+              await sendArrivalAlarm('나나나', '오후 7시 3분');
               setLastSent('나나나 도착예정 알람 전송됨');
             }}
             activeOpacity={0.7}
@@ -201,8 +204,8 @@ export default function AlarmTestScreen() {
           <TouchableOpacity
             style={[styles.stageBtn, { borderLeftColor: '#F39C12' }]}
             onPress={async () => {
-              await sendArrivalCheckAlarm('나나나', '홍대역 2번 출구');
-              setLastSent('도착 확인 알람 전송됨');
+              await sendArrivalCheckAlarm('홍대역 2번 출구');
+              setLastSent('도착 확인 알림 전송됨');
             }}
             activeOpacity={0.7}
           >
@@ -219,7 +222,7 @@ export default function AlarmTestScreen() {
           <TouchableOpacity
             style={[styles.stageBtn, { borderLeftColor: '#27AE60' }]}
             onPress={async () => {
-              await sendArrivalConfirmAlarm('나나나', '오후 7시 3분', '홍대역 2번 출구');
+              await sendArrivalConfirmAlarm('나나나', '오후 7시 3분');
               setLastSent('도착 완료 알람 전송됨');
             }}
             activeOpacity={0.7}

@@ -37,6 +37,7 @@ jest.mock('@notifee/react-native', () => {
     AndroidCategory: enumProxy,
     AndroidImportance: enumProxy,
     AndroidNotificationSetting: enumProxy,
+    AndroidStyle: enumProxy,
     AndroidVisibility: enumProxy,
     AuthorizationStatus: enumProxy,
     EventType: enumProxy,
@@ -46,7 +47,7 @@ jest.mock('@notifee/react-native', () => {
 
 jest.mock('@/modules/departure-alarm-native', () => ({
   __esModule: true,
-  default: { stopAlarmSound: jest.fn(), startAlarmSound: jest.fn(), setPendingAlarm: jest.fn() },
+  default: { stopAlarmSound: jest.fn(), stopAllAlarmSounds: jest.fn(), startAlarmSound: jest.fn(), setPendingAlarm: jest.fn(), clearPendingAlarm: jest.fn() },
 }));
 
 jest.mock('@/src/utils/deviceLogger', () => ({ dlog: jest.fn() }));

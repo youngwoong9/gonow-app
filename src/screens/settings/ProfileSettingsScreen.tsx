@@ -4,8 +4,7 @@ import { createMembersApi } from '@/src/api/members';
 import { createAuthApi } from '@/src/api/auth';
 import { endSession, goToLogin } from '@/src/services/loginSession';
 import { Feather } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { vars } from 'nativewind';
 import React, { useCallback, useState } from 'react';
 import {
@@ -120,7 +119,7 @@ export default function ProfileSettingsScreen() {
           activeOpacity={0.7}
         >
           <Feather name="volume-2" size={17} className="text-personal" />
-          <Text className="flex-1 text-[15px] font-semibold text-foreground">알람 소리 설정</Text>
+          <Text className="flex-1 text-[15px] font-semibold text-foreground">알림 소리 설정</Text>
           <Feather name="chevron-right" size={16} className="text-mutedForeground" />
         </TouchableOpacity>
 

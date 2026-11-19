@@ -18,12 +18,12 @@ export default function DepartureAlarmRedirectScreen() {
 
   useEffect(() => {
     (async () => {
-      // 경로 보기로 앱 내부에 들어왔다는 것 자체가 "확인했다"는 뜻이므로, 소리 재생
-      // 서비스(DepartureAlarmSoundService)를 멈추고 남은 예약도 정리한다 — 안 하면
-      // 알림/풀스크린이 그대로 뜬 채 소리도 계속 울린다(2026-09-21 실기기 확인).
-      DepartureAlarmNative.stopAlarmSound();
+      // 경로 보기로 앱 내부에 들어왔다는 것 자체가 "확인했다"는 뜻이므로, 이 알람의 소리를
+      // 멈추고 남은 예약도 정리한다 — 안 하면 알림/풀스크린이 그대로 뜬 채 소리도 계속
+      // 울린다(2026-09-21 실기기 확인). 다른 알람의 소리는 건드리지 않는다.
       if (kind && id) {
         const key = kind === 'group' ? `a_${id}` : `j_${id}`;
+        DepartureAlarmNative.stopAlarmSound(key, true);
         // keepFingerprint:true — 안 하면 이후 GPS 폴링이 (변화 없는) 동일한 departureAlarmTime을
         // 다시 받았을 때 지문이 사라진 걸 "새로운 값"으로 오판해 2차를 곧바로 재등록해버린다
         // ("경로 보기를 눌렀는데 몇 초 뒤 알림이 다시 뜨는" 버그, 2026-09-21 실기기 확인).

@@ -1,6 +1,6 @@
 import '../global.css';
 import '@/src/config/cssInteropSetup';
-import { setupNotificationCategories, AlarmType, ARRIVAL_EXPECTED_CHANNEL_IDS, sendDebugNotification, cancelStagedAlarms, getDepartureSoundMode } from '@/src/utils/notifications';
+import { setupNotificationCategories, AlarmType, ARRIVAL_EXPECTED_CHANNEL_IDS, sendDebugNotification, cancelStagedAlarms, getDepartureSoundMode, alarmKeyFromNotificationData, secondAlarmKeyFromNotificationData, stopSecondAlarmSound, PREVIEW_ALARM_KEY, SECOND_ALARM_CHANNEL_ID } from '@/src/utils/notifications';
 import DepartureAlarmNative from '@/modules/departure-alarm-native';
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { extractInviteCodeFromUrl, setPendingInviteCode } from '@/src/utils/inviteDeepLink';
@@ -495,9 +495,9 @@ export default function RootLayout() {
           // 경로는 이 JS 레이어를 전혀 거치지 않고 DepartureAlarmActivity.kt가 네이티브로
           // 직접 처리한다.
           dlog('FOREGROUND', `[알람] 2차 경로보기 버튼 — ${alarmType}:${id} → 카드 화면 이동`);
-          DepartureAlarmNative.stopAlarmSound();
-          if (notifId) notifee.cancelNotification(notifId);
           const key = alarmType === 'group' ? `a_${appointmentId}` : `j_${journeyId}`;
+          DepartureAlarmNative.stopAlarmSound(key, true);
+          if (notifId) notifee.cancelNotification(notifId, key);
           await cancelStagedAlarms(key, true);
           await setPendingCandidatesTarget({ kind: alarmType, id });
           resetToMainTabs();
@@ -505,10 +505,10 @@ export default function RootLayout() {
 
         if (stage === '4' && actionId === 'close') {
           dlog('FOREGROUND', `[알람] 2차 닫기 버튼 — ${alarmType}:${id}`);
-          DepartureAlarmNative.stopAlarmSound();
-          if (notifId) notifee.cancelNotification(notifId);
-          const key = alarmType === 'group' ? `a_${appointmentId}` : `j_${journeyId}`;
-          await cancelStagedAlarms(key, true);
+          const key = secondAlarmKeyFromNotificationData(data) ?? PREVIEW_ALARM_KEY;
+          DepartureAlarmNative.stopAlarmSound(key, true);
+          if (notifId) notifee.cancelNotification(notifId, key);
+          if (key !== PREVIEW_ALARM_KEY) await cancelStagedAlarms(key, true);
           // BackHandler.exitApp()으로 프로세스 전체를 죽이던 로직을 없앴다 — 이게 같은
           // 프로세스에서 도는 백그라운드 GPS 추적 서비스까지 함께 죽일 위험이 있었고,
           // 프로세스가 재시작될 때마다 세션당-1회 강제 재등록 플래그(forcedReregistrationKeys)가
@@ -534,13 +534,11 @@ export default function RootLayout() {
       // 앱 상태에 따라 어느 한쪽으로만 이벤트를 보내기 때문이다.
       if (type === EventType.DELIVERED && detail.notification?.data?.stage === '4') {
         const mode = await getDepartureSoundMode(4);
-        DepartureAlarmNative.startAlarmSound(mode);
+        DepartureAlarmNative.startAlarmSound(mode, secondAlarmKeyFromNotificationData(detail.notification.data) ?? PREVIEW_ALARM_KEY);
         // 이 발동 시각이 곧 대표 카드의 준비 시작 시각이므로, 후보 카드 화면이 지금 열려
         // 있다면 폴링을 기다리지 않고 이 신호만으로 즉시 나머지 카드를 잠근다(RouteCandidatesView
         // 참고, 2026-09-22 — 10초 폴링 타이머 대신 이 정확한 이벤트로 교체).
-        const deliveredJourneyId = detail.notification?.data?.journeyId;
-        const deliveredAppointmentId = detail.notification?.data?.appointmentId;
-        const deliveredKey = deliveredJourneyId ? `j_${deliveredJourneyId}` : deliveredAppointmentId ? `a_${deliveredAppointmentId}` : null;
+        const deliveredKey = alarmKeyFromNotificationData(detail.notification.data);
         if (deliveredKey) emitSecondAlarmDelivered(deliveredKey);
       }
       // 스와이프/"지우기"로 알림이 사라져도 [닫기]와 동일하게 소리를 멈춘다(사용자 요청,
@@ -548,15 +546,12 @@ export default function RootLayout() {
       // data.stage가 dismiss 이벤트에서 유실되는 경우를 대비해 channelId도 함께 확인.
       {
         const channelId = detail.notification?.android?.channelId;
-        const isStage4Notification = detail.notification?.data?.stage === '4' || (channelId?.startsWith('gonow-alarm-second-') ?? false);
+        const isStage4Notification = detail.notification?.data?.stage === '4' || channelId === SECOND_ALARM_CHANNEL_ID;
         if (type === EventType.DISMISSED && isStage4Notification) {
           dlog('FOREGROUND', `[알람] 2차 알림 DISMISSED(포그라운드) — channelId:${channelId} data:${JSON.stringify(detail.notification?.data)}`);
-          DepartureAlarmNative.stopAlarmSound();
-          const data = detail.notification?.data;
-          const journeyId = data?.journeyId ? Number(data.journeyId) : undefined;
-          const appointmentId = data?.appointmentId ? Number(data.appointmentId) : undefined;
-          const key = appointmentId != null ? `a_${appointmentId}` : `j_${journeyId}`;
-          await cancelStagedAlarms(key, true);
+          stopSecondAlarmSound(secondAlarmKeyFromNotificationData(detail.notification?.data), false);
+          const key = alarmKeyFromNotificationData(detail.notification?.data);
+          if (key) await cancelStagedAlarms(key, true);
         }
       }
       if (type === EventType.ACTION_PRESS || type === EventType.PRESS) {

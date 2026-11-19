@@ -2,7 +2,7 @@ import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
-import { NICKNAME_KEY, SessionExpiredError } from '@/src/store/authStore';
+import { SessionExpiredError } from '@/src/store/authStore';
 import { sendArrivalCheckAlarm, sendDebugNotification } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
 import {
@@ -137,9 +137,8 @@ export function enterNearDestGeofenceMode(
     dlog('NEARDEST', `key:${key} 등록 완료 (${destLat.toFixed(6)}, ${destLng.toFixed(6)})`);
 
     if (!notify) return;
-    const nickname = (await AsyncStorage.getItem(NICKNAME_KEY)) ?? '사용자';
     const { journeyId, appointmentId } = parseKey(key);
-    sendArrivalCheckAlarm(nickname, destination ?? '목적지', journeyId, appointmentId).catch(() => {});
+    sendArrivalCheckAlarm(destination ?? '목적지', journeyId, appointmentId).catch(() => {});
   });
 }
 
