@@ -36,7 +36,6 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
   const [currentHome, setCurrentHome] = useState<SearchResult | null>(null);
   const [selected, setSelected] = useState<SearchResult | null>(onboardingHome);
   const [loading, setLoading] = useState(false);
-  const [saved, setSaved] = useState(false);
 
   const loadAll = useCallback(async () => {
     const [profile] = await Promise.all([
@@ -59,17 +58,18 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
   useFocusEffect(
     useCallback(() => {
       if (isOnboarding) return;
-      setSaved(false);
       loadAll().catch(() => {});
     }, [isOnboarding, loadAll]),
   );
 
-  // 현재 귀가지 + 저장된 HOME 장소 (중복 제거)
+  // 현재 귀가지는 목록 위 고정 카드로 따로 보여주고, 목록에는 나머지 저장된 장소만 둔다
   const combinedPlaces = isOnboarding
     ? (onboardingHome ? [onboardingHome] : [])
     : currentHome
-      ? [currentHome, ...places.filter((p) => p.name !== currentHome.name)]
+      ? places.filter((p) => p.name !== currentHome.name)
       : places;
+  const isCurrentSelected = !!currentHome && !!selected
+    && selected.name === currentHome.name && selected.address === currentHome.address;
 
   const handleComplete = async () => {
     if (!selected) return;
@@ -103,7 +103,6 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
         await savePlace(selected);
         await loadAll();
         resetSearch();
-        setSaved(true);
       } catch (e: any) {
         Alert.alert('저장 실패', e?.message ?? '다시 시도해주세요.');
       } finally {
@@ -112,7 +111,7 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
     }
   };
 
-  const isDisabled = !selected || loading;
+  const isDisabled = !selected || loading || (!isOnboarding && isCurrentSelected);
 
   return (
     <SafeAreaView className="flex-1 bg-card">
@@ -125,14 +124,28 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
         <View className="w-[34px]" />
       </View>
 
+      {!isOnboarding && currentHome && (
+        <View className="px-4 pt-4 pb-3">
+          <Text className="text-[13px] font-medium text-mutedForeground mb-2 pl-1">현재 귀가지</Text>
+          <View className="flex-row items-center bg-input rounded-xl px-4 py-3.5">
+            <View className="w-8 h-8 rounded-full items-center justify-center mr-3 bg-homeTint">
+              <Feather name="home" size={16} className="text-success" />
+            </View>
+            <View className="flex-1">
+              <Text className="text-[15px] font-semibold text-foreground mb-0.5" numberOfLines={1}>{currentHome.name}</Text>
+              <Text className="text-xs text-mutedForeground" numberOfLines={1}>{currentHome.address}</Text>
+            </View>
+          </View>
+        </View>
+      )}
+
       {/* 주소 검색 공통 컴포넌트 */}
       <AddressSearchView
         key={searchKey}
         initialResults={combinedPlaces}
         selectedId={selected?.id}
-        onSelect={(item) => { setSelected(item); setSaved(false); }}
+        onSelect={setSelected}
         onDeleteServerPlace={deletePlace}
-        selectedIsHome
       />
 
       {/* 완료 버튼 */}
@@ -146,9 +159,7 @@ export default function HomeAddressSetupScreen({ isOnboarding = false }: Props) 
         >
           {loading
             ? <ActivityIndicator color={colors.inverseText} />
-            : saved
-              ? <Feather name="check" size={20} className="text-inverseText" />
-              : <Text className={`text-base font-bold ${isDisabled ? 'text-foreground' : 'text-primaryForeground'}`}>{isOnboarding ? '다음' : '완료'}</Text>
+            : <Text className={`text-base font-bold ${isDisabled ? 'text-foreground' : 'text-primaryForeground'}`}>{isOnboarding ? '다음' : '완료'}</Text>
           }
         </TouchableOpacity>
       </View>

@@ -36,7 +36,6 @@ interface Props {
   onSelect: (item: SearchResult) => void;
   onDeleteServerPlace?: (serverPlaceId: number) => void;
   placeholder?: string;
-  selectedIsHome?: boolean;
 }
 
 const DELETE_WIDTH = 70;
@@ -46,14 +45,12 @@ const DEBOUNCE_MS = 300; // 타이핑이 멈추고 이 시간이 지나야 검�
 const SwipeableResultItem = memo(function SwipeableResultItem({
   item,
   isSelected,
-  selectedIsHome,
   onSelect,
   onDelete,
   canDelete,
 }: {
   item: SearchResult;
   isSelected: boolean;
-  selectedIsHome: boolean;
   onSelect: () => void;
   onDelete: () => void;
   canDelete: boolean;
@@ -123,7 +120,7 @@ const SwipeableResultItem = memo(function SwipeableResultItem({
           >
             <View className={`w-8 h-8 rounded-full items-center justify-center mr-3 ${isSelected ? 'bg-inverseSurface' : 'bg-border'}`}>
               <Feather
-                name={isSelected && selectedIsHome ? 'home' : (item.isHome ? 'home' : 'map-pin')}
+                name={item.isHome ? 'home' : 'map-pin'}
                 size={16}
                 className={isSelected ? 'text-inverseText' : 'text-mutedForeground'}
               />
@@ -162,7 +159,6 @@ export default function AddressSearchView({
   onSelect,
   onDeleteServerPlace,
   placeholder = '지번, 도로명, 건물명으로 검색',
-  selectedIsHome = false,
 }: Props) {
   const colors = useThemeColors();
   const [query, setQuery] = useState('');
@@ -286,7 +282,6 @@ export default function AddressSearchView({
           <SwipeableResultItem
             item={item}
             isSelected={selectedId === item.id}
-            selectedIsHome={selectedIsHome}
             onSelect={() => onSelect(item)}
             onDelete={() => handleDelete(item.id)}
             // 등록된 귀가지 칩(REGISTERED_HOME_ID)은 스와이프로 지울 수 있는 대상이 아니다 —
