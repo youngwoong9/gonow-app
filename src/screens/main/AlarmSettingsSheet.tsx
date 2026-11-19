@@ -33,6 +33,8 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
   const [transitType, setTransitType] = useState<TransitType>('ALL');
   const [leaveTime, setLeaveTime] = useState(10);
   const [fetching, setFetching] = useState(true);
+  // 서버에서 불러온 값 — 이 값과 달라졌을 때만 저장 버튼을 켠다
+  const [loaded, setLoaded] = useState<{ transitPriorityType: TransitPriorityType; drivingPriorityType: DrivingPriorityType; transitType: TransitType; leaveTime: number } | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -42,10 +44,24 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
         setDrivingPriorityType(res.data.driving_priority_type);
         setTransitType(res.data.transit_type);
         setLeaveTime(res.data.preparation_time);
+        setLoaded({
+          transitPriorityType: res.data.transit_priority_type,
+          drivingPriorityType: res.data.driving_priority_type,
+          transitType: res.data.transit_type,
+          leaveTime: res.data.preparation_time,
+        });
       })
       .catch(() => {})
       .finally(() => setFetching(false));
   }, []);
+
+  // 불러오기에 실패하면 비교할 값이 없어 항상 저장할 수 있게 둔다
+  const isDirty = !loaded
+    || loaded.transitPriorityType !== transitPriorityType
+    || loaded.drivingPriorityType !== drivingPriorityType
+    || loaded.transitType !== transitType
+    || loaded.leaveTime !== leaveTime;
+  const saveDisabled = saving || fetching || !isDirty;
 
   const handleSave = useCallback(async () => {
     setSaving(true);
@@ -89,11 +105,15 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
           <TouchableOpacity onPress={onClose} className="p-1">
             <Feather name="x" size={22} className="text-foreground" />
           </TouchableOpacity>
-          <Text className="text-base font-semibold text-foreground">개인설정</Text>
-          <TouchableOpacity onPress={handleSave} className="w-9 h-9 rounded-full bg-primary items-center justify-center" disabled={saving || fetching}>
+          <Text className="text-base font-semibold text-foreground">경로 설정</Text>
+          <TouchableOpacity
+            onPress={handleSave}
+            className={`w-9 h-9 rounded-full items-center justify-center ${saving || !saveDisabled ? 'bg-primary' : 'bg-muted'}`}
+            disabled={saveDisabled}
+          >
             {saving
               ? <ActivityIndicator size="small" color={colors.primaryForeground} />
-              : <Feather name="check" size={20} className="text-primaryForeground" />
+              : <Feather name="check" size={20} className={saveDisabled ? 'text-mutedForeground' : 'text-primaryForeground'} />
             }
           </TouchableOpacity>
         </View>
