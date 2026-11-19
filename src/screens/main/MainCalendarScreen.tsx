@@ -8,6 +8,7 @@ import PersonalAllAlarmSheet from '@/src/screens/allAlarmManage/PersonalAllAlarm
 import AlarmSettingsSheet from '@/src/screens/main/AlarmSettingsSheet';
 import DailyAlarmOverlay from '@/src/screens/main/DailyAlarmOverlay';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
+import { fetchHolidays } from '@/src/api/holidays';
 import { targetTimeToAmpmHourMinute } from '@/src/api/journeys';
 import { isLastModeCrossingMidnight } from '@/src/utils/alarmTimeDisplay';
 import { AlarmCardType, getAlarmTypeMeta } from '@/src/utils/alarmTypeMeta';
@@ -42,33 +43,6 @@ const CENTER_INDEX = 24;
 // useThemeColors()로 따로 구독한다 — 달력 그리드(DayCell/CalendarMonth)와 화면 전체를 테마
 // 변경마다 리렌더시키던 원인이 바로 이 구독이었다(2026-11-13, 토글마다 ~300ms 전체 리렌더 실측).
 const STATIC_KIND_META = getAlarmTypeMeta(lightColors);
-
-const SERVICE_KEY = 'f72192a95a1f1c519e3d89b202a2e0811505d0fbb33385bc5770a4ec5fa03ba6';
-const BASE_URL = 'https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService';
-
-interface Holiday {
-  dateName: string;
-  locdate: number;
-}
-
-async function fetchHolidays(year: number, month: number): Promise<Holiday[]> {
-  const url = `${BASE_URL}/getRestDeInfo?serviceKey=${SERVICE_KEY}&solYear=${year}&solMonth=${String(month).padStart(2, '0')}&_type=json&numOfRows=20`;
-  try {
-    const res = await fetch(url);
-    const json = await res.json();
-    const items = json?.response?.body?.items?.item;
-    if (!items) return [];
-    return Array.isArray(items) ? items : [items];
-  } catch (e) {
-    console.error('공휴일 API 오류:', e);
-    return [];
-  }
-}
-
-function locdateToString(locdate: number): string {
-  const s = String(locdate);
-  return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
-}
 
 type EventMap = Record<string, { label: string; color: string }[]>;
 type AlarmCountMap = Record<string, { personal: number; group: number; lastTransit: number }>;
@@ -162,6 +136,7 @@ interface DayCellProps {
 // 매번 다시 계산되는 비용이 남아있었다. 테마 불변값은 아예 구독 자체를 없애는 게 맞다.
 const DayCell = memo(function DayCell({ day, di, isToday, dayWidth, dayEvents, alarmCounts, onDayPress }: DayCellProps) {
   const isCur = day.month === 'cur';
+  const isHoliday = dayEvents.length > 0;
   const [isPressed, setIsPressed] = useState(false);
   const pressProgress = useSharedValue(0);
   const overlayStyle = useAnimatedStyle(() => ({ opacity: pressProgress.value }));
@@ -195,7 +170,7 @@ const DayCell = memo(function DayCell({ day, di, isToday, dayWidth, dayEvents, a
                 ? 'text-primaryForeground font-bold'
                 : !isCur
                   ? 'text-muted'
-                  : di === 0
+                  : di === 0 || isHoliday
                     ? 'text-destructive'
                     : di === 6
                       ? 'text-personal'
@@ -205,12 +180,10 @@ const DayCell = memo(function DayCell({ day, di, isToday, dayWidth, dayEvents, a
           {day.date}
         </Text>
       </View>
-      {dayEvents.slice(0, 1).map((ev, ei) => (
-        <View key={ei} className="flex-row items-center rounded px-1 py-px mt-px gap-[3px]" style={{ maxWidth: dayWidth - 4, backgroundColor: ev.color + '22' }}>
-          <View className="w-1.5 h-1.5 rounded-[3px]" style={{ backgroundColor: ev.color }} />
-          <Text className="text-[9px] font-medium shrink" style={{ color: ev.color }} numberOfLines={1}>{ev.label}</Text>
-        </View>
-      ))}
+      {/* 공휴일이 없는 날도 이 한 줄 높이를 차지해야 아래 알람 점이 모든 날 같은 높이에 찍힌다 */}
+      <Text className="text-[9px] font-medium mt-px" style={{ maxWidth: dayWidth - 4, color: dayEvents[0]?.color }} numberOfLines={1}>
+        {dayEvents[0]?.label ?? ' '}
+      </Text>
       {(() => {
         const c = alarmCounts[day.fullDate];
         const dots: string[] = [];
@@ -588,16 +561,18 @@ export default function MainCalendarScreen() {
     }).catch(() => {});
   }, [alarmVersion, todayStr]);
 
+  // 1년치를 한 번에 받아 연도가 바뀔 때만 요청한다(fetchHolidays가 연도별로 메모리 캐시).
   useEffect(() => {
-    fetchHolidays(selectedYear, selectedMonth).then((holidays) => {
+    fetchHolidays(selectedYear).then((holidays) => {
       const map: EventMap = {};
       holidays.forEach((h) => {
-        const dateStr = locdateToString(h.locdate);
-        map[dateStr] = [{ label: h.dateName, color: lightColors.destructive }];
+        // 대체공휴일은 칸이 좁아 괄호를 떼고 보여준다
+        const label = h.name.split('·').map((name) => name.replace(/\(.*\)$/, '')).join('·');
+        map[h.date] = [{ label, color: lightColors.destructive }];
       });
       setEvents((prev) => ({ ...prev, ...map }));
     });
-  }, [selectedYear, selectedMonth]);
+  }, [selectedYear]);
 
   const onLayout = useCallback((e: LayoutChangeEvent) => {
     const h = e.nativeEvent.layout.height;
