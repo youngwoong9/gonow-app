@@ -1,0 +1,7 @@
+{
+  "name": "app-settings",
+  "version": "1.0.0",
+  "description": "Local Expo module — opens GoNow's own Android settings screens (package URI) and highlights a row",
+  "main": "index.ts",
+  "types": "index.ts"
+}

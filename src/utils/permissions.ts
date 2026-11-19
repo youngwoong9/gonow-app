@@ -3,6 +3,7 @@ import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { Alert, Linking, Platform } from 'react-native';
 
+import AppSettingsModule from '@/modules/app-settings';
 import BatteryOptimizationModule from '@/modules/battery-optimization';
 import FullScreenIntentModule from '@/modules/full-screen-intent';
 import UnusedAppRestrictionsModule from '@/modules/unused-app-restrictions';
@@ -115,9 +116,25 @@ export async function checkCoreAlarmPermissions(): Promise<boolean> {
   return false;
 }
 
-// "정확한 알람" 설정 화면(전체 앱 목록)으로 이동 — 상태 확인 API는 없어서 이동만 제공.
+// 앱 정보 화면에서 반짝일 줄 — 안드로이드 설정 앱의 줄 키(비공식). 갤럭시에서 셋 다 실기기 확인
+const APP_INFO_ROW = { permissions: 'permission_settings', battery: 'battery', unusedApps: 'hibernation_switch' } as const;
+const APP_DETAILS_ACTION = 'android.settings.APPLICATION_DETAILS_SETTINGS';
+
+// gonow 앱 정보 화면을 열고 그 줄을 반짝인다 — 일반 앱은 그 다음 단계 화면(권한·위치 등)을 직접 열 수 없다
+function openAppInfoRow(row: keyof typeof APP_INFO_ROW): boolean {
+  return AppSettingsModule.open(APP_DETAILS_ACTION, APP_INFO_ROW[row]);
+}
+
+// 위치 권한 팝업이 반복 거부로 더 이상 안 뜰 때 — 앱 정보의 "권한" 줄을 반짝여 준다
+export function openAppPermissionSettings(): void {
+  if (Platform.OS === 'android' && openAppInfoRow('permissions')) return;
+  Linking.openSettings().catch(() => {});
+}
+
+// "정확한 알람" 설정 화면(gonow 전용)으로 이동 — 상태 확인 API는 없어서 이동만 제공.
 export function openExactAlarmSettings(): void {
   if (Platform.OS !== 'android') return;
+  if (AppSettingsModule.open('android.settings.REQUEST_SCHEDULE_EXACT_ALARM', null)) return;
   // sendIntent는 Promise를 반환 — await 없이 fire-and-forget하려면 반드시 .catch로
   // 받아야 함(안 그러면 일부 기기에서 해당 화면이 없을 때 Unhandled Promise Rejection 발생)
   Linking.sendIntent('android.settings.REQUEST_SCHEDULE_EXACT_ALARM').catch(() => {
@@ -125,9 +142,11 @@ export function openExactAlarmSettings(): void {
   });
 }
 
-// "배터리 최적화 제외" 목록 화면으로 이동 (앱 이름을 사용자가 직접 찾아서 눌러야 함)
+// gonow 앱 정보의 "배터리" 줄로 이동 — 전체 앱 목록에서 gonow를 찾지 않아도 된다. 바로 허용 팝업
+// (REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)은 플레이 심사 대상 권한이 필요해 쓰지 않는다.
 export function openBatteryOptimizationSettings(): void {
   if (Platform.OS !== 'android') return;
+  if (openAppInfoRow('battery')) return;
   Linking.sendIntent('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS').catch(() => {
     // 일부 기기/OS 버전에는 해당 화면이 없을 수 있음 — 무시
   });
@@ -174,11 +193,11 @@ export async function getUnusedAppRestrictionsDisabled(): Promise<boolean> {
   }
 }
 
-// "사용하지 않는 앱 관리" 화면(gonow 전용)으로 바로 이동 — 배터리 최적화 요청 인텐트와
-// 달리 별도 매니페스트 권한/스토어 심사 리스크가 없는 구글 공식 권장 패턴이라 앱 전용
-// 화면으로 바로 보낼 수 있음(전체 목록에서 사용자가 직접 찾을 필요 없음).
+// "사용하지 않는 앱 관리" 스위치로 이동 — 안드로이드 12+에서는 그 스위치가 앱 정보 화면 아래쪽에
+// 있어 그 줄까지 스크롤·반짝인다. 그 미만은 androidx가 버전별 전용 화면을 골라 주는 모듈로 연다.
 export function openUnusedAppRestrictionsSettings(): void {
   if (Platform.OS !== 'android') return;
+  if (Number(Platform.Version) >= 31 && openAppInfoRow('unusedApps')) return;
   try {
     UnusedAppRestrictionsModule.openSettings();
   } catch {
@@ -203,21 +222,18 @@ export function getFullScreenIntentGranted(): boolean {
   }
 }
 
-// "전체 화면 알림" 설정 화면(전체 앱 목록)으로 이동 — 배터리 최적화/정확한 알람과 동일한
-// 이유(앱 전용 딥링크는 패키지 URI를 Intent data로 넘겨야 하는데 RN Linking.sendIntent가
-// data 지정을 지원하지 않음, 전체 목록 대비 이득도 작음)로 전체 목록 화면만 열고 사용자가
-// gonow를 직접 찾게 한다.
+// "전체 화면 알림" 설정 화면(gonow 전용)으로 이동
 export function openFullScreenIntentSettings(): void {
   if (Platform.OS !== 'android') return;
+  if (AppSettingsModule.open('android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT', null)) return;
   Linking.sendIntent('android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT').catch(() => {
     // 일부 기기/OS 버전(Android 14 미만)에는 해당 화면이 없을 수 있음 — 앱 설정 화면으로라도 보냄
     Linking.openSettings().catch(() => {});
   });
 }
 
-// 특정 알림 채널의 시스템 설정 화면(소리/진동 변경)으로 바로 이동.
-// REQUEST_SCHEDULE_EXACT_ALARM/IGNORE_BATTERY_OPTIMIZATION_SETTINGS와 달리 이 인텐트는
-// extras로 앱+채널을 직접 지정할 수 있어서, 전체 목록이 아니라 그 채널 화면으로 바로 진입함.
+// 특정 알림 채널의 시스템 설정 화면(소리/진동 변경)으로 바로 이동 — 이 인텐트는 앱·채널을
+// Intent data가 아니라 extras로 받아서 RN Linking.sendIntent만으로도 지정할 수 있다.
 export function openChannelSettings(channelId: string): void {
   if (Platform.OS !== 'android') return;
   const packageName = Constants.expoConfig?.android?.package ?? 'com.hyeongwon.gonow';

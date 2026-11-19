@@ -4,7 +4,6 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
-  Linking,
   Platform,
   ScrollView,
   Text,
@@ -26,6 +25,7 @@ import {
   openBatteryOptimizationSettings,
   openExactAlarmSettings,
   openFullScreenIntentSettings,
+  openAppPermissionSettings,
   openLocationScanningSettings,
   openLocationServiceSettings,
   openUnusedAppRestrictionsSettings,
@@ -160,10 +160,10 @@ export default function PermissionSetupScreen() {
         // 반복 거부로 안드로이드가 팝업 자체를 더 이상 안 띄우는 상태 — 설정으로 안내
         Alert.alert(
           '위치 권한 필요',
-          '위치 권한이 반복 거부되어 팝업 대신 설정 화면에서 직접 켜주셔야 해요.\n설정 화면에서 "권한 > 위치"로 들어가 "항상 허용"으로 바꿔주세요.',
+          '위치 권한이 반복 거부되어 팝업 대신 설정 화면에서 직접 켜주셔야 해요.\n열리는 화면에서 반짝이는 "권한"을 누르고, "위치"에서 "항상 허용"을 골라주세요.',
           [
             { text: '취소', style: 'cancel' },
-            { text: '설정으로 이동', onPress: () => Linking.openSettings() },
+            { text: '설정으로 이동', onPress: openAppPermissionSettings },
           ],
         );
       }
@@ -282,7 +282,7 @@ export default function PermissionSetupScreen() {
               <Text className="text-[15px] font-bold text-foreground mb-1.5">⏰ 알람 및 리마인더 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
               <Text className="text-[13px] text-mutedForeground leading-[19px]">
                 이 설정이 꺼져있으면 출발 알람이 예정 시각보다 늦게 울릴 수 있어요.
-                열리는 화면에서 GoNow의 권한 허용을 켜주세요.
+                열리는 화면에서 권한 허용을 켜주세요.
               </Text>
               <Text className="text-[13px] font-semibold text-foreground mt-2.5">{alarmBadge}</Text>
               {alarmGranted !== true && (
@@ -295,7 +295,7 @@ export default function PermissionSetupScreen() {
             <View className="bg-input rounded-2xl p-4">
               <Text className="text-[15px] font-bold text-foreground mb-1.5">🔋 배터리 사용량 제한 해제 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
               <Text className="text-[13px] text-mutedForeground leading-[19px]">
-                목록에서 gonow를 찾아 “제한 없음”으로 바꿔주세요. 그래야 오랜 시간 뒤 알람도 끊기지 않아요.
+                열리는 화면에서 반짝이는 “배터리”를 누르고 “제한 없음”으로 바꿔주세요. 그래야 오랜 시간 뒤 알람도 끊기지 않아요.
               </Text>
               <Text className="text-[13px] font-semibold text-foreground mt-2.5">{batteryBadge}</Text>
               {batteryIgnored !== true && (
@@ -309,7 +309,7 @@ export default function PermissionSetupScreen() {
               <Text className="text-[15px] font-bold text-foreground mb-1.5">🚨 전체 화면 알림 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
               <Text className="text-[13px] text-mutedForeground leading-[19px]">
                 이 설정이 꺼져있으면 출발 마감이 임박했을 때 뜨는 2차 알림(잠금화면 위로
-                뜨는 큰 화면)이 소리만 나고 화면은 안 떠요. 목록에서 gonow를 찾아 켜주세요.
+                뜨는 큰 화면)이 소리만 나고 화면은 안 떠요. 열리는 화면에서 켜주세요.
               </Text>
               <Text className="text-[13px] font-semibold text-foreground mt-2.5">{fullScreenIntentBadge}</Text>
               {fullScreenIntentGranted !== true && (
