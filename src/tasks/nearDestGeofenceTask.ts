@@ -298,28 +298,16 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
       return;
     }
 
-    // 좌표 확보 — 원래는 캐시를 먼저 시도했으나(Doze 콜드스타트로 신규 GPS가 멈추면 복구 불가라는
-    // 우려 때문), 2026-08-13 실측 테스트 목적상 정확도가 더 중요해서 순서를 뒤집었다: 신규 GPS를
-    // 먼저 시도하고, 실패해야 캐시로 폴백한다. 그래도 "재시도 없는 단발 이벤트"라는 특성은
-    // 그대로라 캐시 폴백 + fallbackToPolling()으로 이어지는 안전망은 유지한다.
+    // 신규 GPS만 쓴다 — 마지막 위치(최대 1분 전)는 이벤트 직전 원 안쪽 좌표일 수 있어, 실패하면
+    // 틀린 좌표로 계산하는 대신 폴링이 새 GPS로 이어받게 한다.
     let coords: { latitude: number; longitude: number } | null = null;
-    // EXIT 처리에 쓰인 좌표가 캐시(getLastKnownPositionAsync)에서 왔는지 신규 GPS 호출
-    // (getCurrentPositionAsync)에서 왔는지 로그/디버그 알림에 남겨두기 위한 진단값 — 계속 유지.
-    let coordSource: 'cache' | 'fresh' = 'fresh';
     try {
       const fresh = await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), 15000);
       coords = fresh.coords;
     } catch {}
     if (!coords) {
-      coordSource = 'cache';
-      try {
-        const last = await withTimeout(Location.getLastKnownPositionAsync({ maxAge: 60000 }), 5000);
-        if (last) coords = last.coords;
-      } catch {}
-    }
-    if (!coords) {
-      dlog('NEARDEST', `key:${key} +${Date.now() - t0}ms 좌표 획득 실패 — 폴백`);
-      await sendDebugNotification('좌표 획득 실패 → 폴백', `key:${key}`);
+      dlog('NEARDEST', `key:${key} +${Date.now() - t0}ms 신규 GPS 획득 실패 — 폴백`);
+      await sendDebugNotification('신규 GPS 획득 실패 → 폴백', `key:${key}`);
       await exitNearDestGeofenceMode(key);
       await fallbackToPolling(journeyId, appointmentId);
       return;
@@ -341,8 +329,8 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
       // 2026-08-14(사용자 요청): 알림에서 "AppState:background" 같은 raw 값 대신, 화면에서 바로
       // 읽히는 "(포그라운드)"/"(백그라운드)" 표기로 제목 옆에 붙인다.
       const appStateLabel = AppState.currentState === 'active' ? '포그라운드' : '백그라운드';
-      dlog('NEARDEST', `key:${key} +${elapsed}ms /location 응답 status:${status} (${appStateLabel}, 좌표출처:${coordSource})`);
-      await sendDebugNotification(`목적지 EXIT[->READY] (${appStateLabel})`, `+${elapsed}ms key:${key} status:${status} 좌표출처:${coordSource === 'cache' ? '캐시' : '신규GPS'}`);
+      dlog('NEARDEST', `key:${key} +${elapsed}ms /location 응답 status:${status} (${appStateLabel})`);
+      await sendDebugNotification(`목적지 EXIT[->READY] (${appStateLabel})`, `+${elapsed}ms key:${key} status:${status}`);
 
       await exitNearDestGeofenceMode(key);
 
@@ -359,7 +347,7 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
         return;
       }
       dlog('NEARDEST', `key:${key} /location 호출 실패 — 폴백. 에러:${String(e)}`);
-      await sendDebugNotification('/location 호출 실패 → 폴백', `key:${key} 좌표출처:${coordSource === 'cache' ? '캐시' : '신규GPS'} 에러:${String(e)}`);
+      await sendDebugNotification('/location 호출 실패 → 폴백', `key:${key} 에러:${String(e)}`);
       await exitNearDestGeofenceMode(key);
       await fallbackToPolling(journeyId, appointmentId);
     } finally {

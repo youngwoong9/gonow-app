@@ -292,21 +292,13 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
     }
 
     let coords: { latitude: number; longitude: number } | null = null;
-    let coordSource: 'cache' | 'fresh' = 'fresh';
     try {
       const fresh = await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), 15000);
       coords = fresh.coords;
     } catch {}
     if (!coords) {
-      coordSource = 'cache';
-      try {
-        const last = await withTimeout(Location.getLastKnownPositionAsync({ maxAge: 60000 }), 5000);
-        if (last) coords = last.coords;
-      } catch {}
-    }
-    if (!coords) {
-      dlog('READY', `key:${key} +${Date.now() - t0}ms 좌표 획득 실패 — 폴백`);
-      await sendDebugNotification('좌표 획득 실패 → 폴백', `key:${key}`);
+      dlog('READY', `key:${key} +${Date.now() - t0}ms 신규 GPS 획득 실패 — 폴백`);
+      await sendDebugNotification('신규 GPS 획득 실패 → 폴백', `key:${key}`);
       await exitReadyGeofenceMode(key);
       await fallbackToPolling(journeyId, appointmentId);
       return;
@@ -334,8 +326,8 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
         : 'group';
       const elapsed = Date.now() - t0;
       const appStateLabel = AppState.currentState === 'active' ? '포그라운드' : '백그라운드';
-      dlog('READY', `key:${key} kind:${kind} +${elapsed}ms /location 응답 status:${status} (${appStateLabel}, 좌표출처:${coordSource})`);
-      await sendDebugNotification(`${kind === 'anchor' ? '앵커 EXIT[->재센터링]' : '목적지 ENTER[->NEARDEST]'} (${appStateLabel})`, `+${elapsed}ms key:${key} status:${status} 좌표출처:${coordSource === 'cache' ? '캐시' : '신규GPS'}`);
+      dlog('READY', `key:${key} kind:${kind} +${elapsed}ms /location 응답 status:${status} (${appStateLabel})`);
+      await sendDebugNotification(`${kind === 'anchor' ? '앵커 EXIT[->재센터링]' : '목적지 ENTER[->NEARDEST]'} (${appStateLabel})`, `+${elapsed}ms key:${key} status:${status}`);
 
       const navRaw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY);
       const nav = navRaw ? JSON.parse(navRaw)[key] : undefined;
@@ -400,7 +392,7 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
         return;
       }
       dlog('READY', `key:${key} /location 호출 실패 — 폴백. 에러:${String(e)}`);
-      await sendDebugNotification('/location 호출 실패 → 폴백', `key:${key} 좌표출처:${coordSource === 'cache' ? '캐시' : '신규GPS'} 에러:${String(e)}`);
+      await sendDebugNotification('/location 호출 실패 → 폴백', `key:${key} 에러:${String(e)}`);
       await exitReadyGeofenceMode(key);
       await fallbackToPolling(journeyId, appointmentId);
     } finally {

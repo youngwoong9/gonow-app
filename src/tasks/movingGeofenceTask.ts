@@ -185,22 +185,14 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
     }
 
     let coords: { latitude: number; longitude: number } | null = null;
-    let coordSource: 'cache' | 'fresh' = 'fresh';
     try {
       const fresh = await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), 15000);
       coords = fresh.coords;
     } catch {}
     if (!coords) {
-      coordSource = 'cache';
-      try {
-        const last = await withTimeout(Location.getLastKnownPositionAsync({ maxAge: 60000 }), 5000);
-        if (last) coords = last.coords;
-      } catch {}
-    }
-    if (!coords) {
       // 폴링이 계속 감시 중이므로(MOVING 유지) DEPARTING/NEARDEST처럼 별도 폴백 로직이 필요 없다 —
       // 이 보조 지오펜스만 조용히 해제하고, 다음 폴링 틱이 정상적으로 도착을 감지하게 둔다.
-      dlog('MOVING', `key:${key} +${Date.now() - t0}ms 좌표 획득 실패 — 폴링이 계속 감시 중이라 폴백 불필요`);
+      dlog('MOVING', `key:${key} +${Date.now() - t0}ms 신규 GPS 획득 실패 — 폴링이 계속 감시 중이라 폴백 불필요`);
       await exitMovingGeofenceMode(key);
       return;
     }
@@ -220,8 +212,8 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
       const status = journeyId != null ? response?.data?.journey_status : response?.data?.participant_status;
       const elapsed = Date.now() - t0;
       const appStateLabel = AppState.currentState === 'active' ? '포그라운드' : '백그라운드';
-      dlog('MOVING', `key:${key} +${elapsed}ms /location 응답 status:${status} (${appStateLabel}, 좌표출처:${coordSource})`);
-      await sendDebugNotification(`목적지 ENTER[->ARRIVED] (${appStateLabel})`, `+${elapsed}ms key:${key} status:${status} 좌표출처:${coordSource === 'cache' ? '캐시' : '신규GPS'}`);
+      dlog('MOVING', `key:${key} +${elapsed}ms /location 응답 status:${status} (${appStateLabel})`);
+      await sendDebugNotification(`목적지 ENTER[->ARRIVED] (${appStateLabel})`, `+${elapsed}ms key:${key} status:${status}`);
 
       await exitMovingGeofenceMode(key);
 
