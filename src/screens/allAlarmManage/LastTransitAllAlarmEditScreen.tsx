@@ -15,16 +15,7 @@ import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  BackHandler,
-  Platform,
-  ScrollView,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const journeysApi = createJourneysApi();
@@ -125,7 +116,7 @@ export default function LastTransitAllAlarmEditScreen() {
   // 닫혀버리는 문제 방지 — homePlace/date에서는 이 핸들러가 먼저 소비해서 edit으로 한 단계만
   // 되돌리고, edit에서는 등록하지 않아 기본 동작(router.back())에 맡긴다.
   useEffect(() => {
-    if (Platform.OS !== 'android' || view === 'edit') return;
+    if (view === 'edit') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       setView('edit');
       return true;
@@ -274,7 +265,7 @@ export default function LastTransitAllAlarmEditScreen() {
             </TouchableOpacity>
           </View>
 
-          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 }} showsVerticalScrollIndicator={false}>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
             <TouchableOpacity className="flex-row items-center gap-2.5 bg-input rounded-2xl px-[14px] py-[14px] mb-4" onPress={() => setView('date')} activeOpacity={0.7}>
               <Feather name="calendar" size={17} color={alarmTypeMeta.lastTransit.color} />
               <Text className="flex-1 text-[15px] font-semibold text-foreground">{editAlarm.date ? formatDateLabel(editAlarm.date) : '날짜 선택'}</Text>
@@ -330,7 +321,7 @@ export default function LastTransitAllAlarmEditScreen() {
             <Text className="text-base font-semibold text-foreground">날짜 선택</Text>
             <TouchableOpacity className="w-9 h-9 rounded-full items-center justify-center" style={{ backgroundColor: alarmTypeMeta.lastTransit.color }} onPress={() => setView('edit')}><Feather name="check" size={20} className="text-inverseText" /></TouchableOpacity>
           </View>
-          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 }} showsVerticalScrollIndicator={false}>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
             <MiniCalendar
               selectedDate={editAlarm.date}
               onSelectDate={(date) => { setEditAlarm((prev) => ({ ...prev, date })); setView('edit'); }}

@@ -16,7 +16,7 @@ import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const journeysApi = createJourneysApi();
@@ -75,8 +75,8 @@ function isRepeatingAlarm(repeat: string[]): boolean {
   return !repeat.includes('안함') && repeat.length > 0;
 }
 
-// className으로 못 옮기는 곳(서드파티 컴포넌트 전용 prop·Platform.OS 분기)에만 쓰는 정적 스타일.
-const contentStyle = { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 };
+// className으로 못 옮기는 곳(서드파티 컴포넌트 전용 prop)에만 쓰는 정적 스타일.
+const contentStyle = { paddingHorizontal: 16, paddingBottom: 24 };
 
 // 생성/수정은 전체 화면 라우트(LastTransitAllAlarmEditScreen)다 — 이 컴포넌트는
 // 'list'+'candidates'만 바텀시트로 남는다. 저장/삭제 후 그 화면이 bumpAlarmVersion()을

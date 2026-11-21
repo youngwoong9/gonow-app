@@ -16,16 +16,7 @@ import { useCalendarStore } from '@/src/store/calendarStore';
 import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  BackHandler,
-  Platform,
-  ScrollView,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const journeysApi = createJourneysApi();
@@ -146,7 +137,7 @@ export default function PersonalAllAlarmEditScreen() {
   // 닫혀버리는 문제 방지 — place/date에서는 이 핸들러가 먼저 소비해서 edit으로 한 단계만
   // 되돌리고, edit에서는 등록하지 않아 기본 동작(router.back())에 맡긴다.
   useEffect(() => {
-    if (Platform.OS !== 'android' || view === 'edit') return;
+    if (view === 'edit') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       setView('edit');
       return true;
@@ -286,7 +277,7 @@ export default function PersonalAllAlarmEditScreen() {
             </TouchableOpacity>
           </View>
 
-          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 }} showsVerticalScrollIndicator={false}>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
             <View className="mb-4">
               <Text className="text-xs font-semibold text-mutedForeground mb-2">어디로 가시나요?</Text>
               <TouchableOpacity className="flex-row items-center gap-2.5 bg-input rounded-2xl px-[14px] py-[14px] mb-4" onPress={openPlace} activeOpacity={0.7}>
@@ -367,7 +358,7 @@ export default function PersonalAllAlarmEditScreen() {
             <Text className="text-base font-semibold text-foreground">날짜 선택</Text>
             <TouchableOpacity className="w-9 h-9 rounded-full items-center justify-center" style={{ backgroundColor: alarmTypeMeta.personal.color }} onPress={() => setView('edit')}><Feather name="check" size={20} className="text-inverseText" /></TouchableOpacity>
           </View>
-          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 }} showsVerticalScrollIndicator={false}>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
             <MiniCalendar
               selectedDate={editAlarm.date}
               onSelectDate={(date) => { setEditAlarm((prev) => ({ ...prev, date })); setView('edit'); }}

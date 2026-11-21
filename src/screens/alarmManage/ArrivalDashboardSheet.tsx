@@ -7,14 +7,7 @@ import { formatAmPmClock } from '@/src/utils/timeFormat';
 import { Feather, FontAwesome5, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  AppState,
-  Platform,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { ActivityIndicator, AppState, Text, TouchableOpacity, View } from 'react-native';
 
 const appointmentsApi = createAppointmentsApi();
 
@@ -252,7 +245,7 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
         </View>
       ) : (
         <BottomSheetScrollView
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 }}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
           showsVerticalScrollIndicator={false}
         >
           <View className="items-center mb-[10px]">

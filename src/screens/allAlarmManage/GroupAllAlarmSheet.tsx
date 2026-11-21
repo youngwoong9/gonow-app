@@ -21,15 +21,7 @@ import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  BackHandler,
-  Platform,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { BackHandler, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 const alarmsApi = createAlarmsApi();
 const appointmentsApi = createAppointmentsApi();
@@ -113,8 +105,8 @@ interface Props {
 
 type ViewType = 'list' | 'join';
 
-// className으로 못 옮기는 곳(서드파티 컴포넌트 전용 prop·Platform.OS 분기)에만 쓰는 정적 스타일.
-const contentStyle = { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 };
+// className으로 못 옮기는 곳(서드파티 컴포넌트 전용 prop)에만 쓰는 정적 스타일.
+const contentStyle = { paddingHorizontal: 16, paddingBottom: 24 };
 
 export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEditId, initialInviteCode, onInviteCodeConsumed }: Props) {
   const router = useRouter();
@@ -203,7 +195,6 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
   // list로 한 단계만 되돌리고, list에서 누르면 그제서야 상위 핸들러가 시트 전체를 닫도록 넘긴다.
   // 경로 후보 확인(candidates)은 /route-candidates 전체 화면 라우트다.
   useEffect(() => {
-    if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (view === 'list') return false;
       setView('list');

@@ -793,7 +793,7 @@ export default function MainCalendarScreen() {
       />
 
       <View
-        className="flex-row items-center justify-between px-6 pt-3 border-t border-border bg-card ios:pb-7 android:pb-3"
+        className="flex-row items-center justify-between px-6 pt-3 border-t border-border bg-card pb-3"
         style={{ borderTopWidth: StyleSheet.hairlineWidth }}
       >
         <TouchableOpacity className="items-center justify-center min-w-[44px]" onPress={goToToday} activeOpacity={0.7}>

@@ -5,16 +5,7 @@ import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { Feather } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  StyleSheet,
-  Switch,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 
 const membersApi = createMembersApi();
 
@@ -236,5 +227,5 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
 const styles = StyleSheet.create({
   // BottomSheetScrollView 전용 prop(className 미지원) — 그대로 유지. indicator/background는
   // 라이트/다크에 따라 바뀌어야 해서 컴포넌트 안에서 colors로 계산한다(아래 참고).
-  content: { paddingBottom: Platform.OS === 'ios' ? 40 : 24 },
+  content: { paddingBottom: 24 },
 });

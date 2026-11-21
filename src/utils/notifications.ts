@@ -9,7 +9,7 @@ import notifee, {
   TimestampTrigger,
   TriggerType,
 } from '@notifee/react-native';
-import { Linking, Platform } from 'react-native';
+import { Linking } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import type { KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
@@ -452,7 +452,6 @@ export async function setDepartureSoundMode(stage: AlarmStage, mode: DepartureSo
 }
 
 async function ensureChannels(): Promise<void> {
-  if (Platform.OS !== 'android') return;
   if (channelsEnsured) return;
 
   // 앱 내 토글로만 고르므로(OS 설정 화면 노출 없음) MediaStore 등록(ensureChannelWithCustomSound)
@@ -604,7 +603,6 @@ export async function getNotificationPermissionGranted(): Promise<boolean> {
 // 팝업 없이 현재 "정확한 알람"(Exact Alarm) 권한 상태만 확인 (PermissionSetupScreen 상태 표시용)
 // Android 12 미만이면 항상 true(제약 자체가 없음)
 export async function getExactAlarmGranted(): Promise<boolean> {
-  if (Platform.OS !== 'android') return true;
   const settings = await notifee.getNotificationSettings();
   return settings.android.alarm !== AndroidNotificationSetting.DISABLED;
 }
@@ -615,10 +613,6 @@ export async function getExactAlarmGranted(): Promise<boolean> {
 // 찾아 들어가야 하는 수고를 덜어줌. PermissionSetupScreen.tsx의 "설정으로 이동" 버튼
 // 액션으로 쓰이므로 export.
 export function openAppNotificationSettings(): void {
-  if (Platform.OS !== 'android') {
-    Linking.openSettings().catch(() => {});
-    return;
-  }
   const packageName = Constants.expoConfig?.android?.package ?? 'com.hyeongwon.gonow';
   Linking.sendIntent('android.settings.APP_NOTIFICATION_SETTINGS', [
     { key: 'android.provider.extra.APP_PACKAGE', value: packageName },

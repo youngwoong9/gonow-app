@@ -4,16 +4,7 @@ import { useAuthStore } from '@/src/store/authStore';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import {
-    ActivityIndicator,
-    Alert,
-    KeyboardAvoidingView,
-    Platform,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
-} from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const membersApi = createMembersApi();
@@ -58,7 +49,7 @@ export default function ChangeNicknameScreen() {
 
       {/* 입력 영역 — autoFocus로 화면 진입 즉시 키보드가 뜨는데, KeyboardAvoidingView가
           없으면 작은 화면 기기에서 입력창이 키보드에 가려질 수 있었다(2026-08-25 발견). */}
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <KeyboardAvoidingView behavior="height">
         <View className="px-6 mt-8">
           <Text className="text-[15px] font-medium text-foreground mb-4">새로운 닉네임을 입력해주세요.</Text>
           <TextInput
@@ -74,7 +65,7 @@ export default function ChangeNicknameScreen() {
       </KeyboardAvoidingView>
 
       {/* 저장 버튼 */}
-      <View className="absolute left-0 right-0 items-center ios:bottom-12 android:bottom-8">
+      <View className="absolute left-0 right-0 items-center bottom-8">
         <TouchableOpacity
           className={`rounded-3xl py-3.5 px-12 ${(!nickname.trim() || loading) ? 'bg-muted' : 'bg-primary'}`}
           onPress={handleSave}

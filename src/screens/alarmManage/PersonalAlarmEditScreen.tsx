@@ -15,16 +15,7 @@ import { useCalendarStore } from '@/src/store/calendarStore';
 import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  BackHandler,
-  Platform,
-  ScrollView,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const journeysApi = createJourneysApi();
@@ -134,7 +125,7 @@ export default function PersonalAlarmEditScreen() {
   // 통째로 닫혀버리는 문제 방지 — place에서는 이 핸들러가 먼저 소비해서 edit으로 한 단계만
   // 되돌리고, edit에서는 등록하지 않아 기본 동작(router.back())에 맡긴다.
   useEffect(() => {
-    if (Platform.OS !== 'android' || view !== 'place') return;
+    if (view !== 'place') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       setView('edit');
       return true;
@@ -314,7 +305,7 @@ export default function PersonalAlarmEditScreen() {
           </View>
 
           <ScrollView
-            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 }}
+            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
             showsVerticalScrollIndicator={false}
           >
             <View className="mb-4">

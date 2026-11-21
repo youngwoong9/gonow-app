@@ -1,16 +1,7 @@
 import { useThemeColors } from '@/src/hooks/useThemeColors';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  BackHandler,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { BackHandler, KeyboardAvoidingView, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { createAuthApi } from '@/src/api/auth';
@@ -89,7 +80,7 @@ export default function SignUpScreen() {
   return (
     <SafeAreaView className="flex-1 bg-card">
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="height"
         className="flex-1"
       >
         <ScrollView

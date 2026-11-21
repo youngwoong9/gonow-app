@@ -1,5 +1,5 @@
 import * as Location from 'expo-location';
-import { AppState, Platform } from 'react-native';
+import { AppState } from 'react-native';
 import { useLocationPermissionStore } from '@/src/store/locationPermissionStore';
 import { getLocationAlwaysStatus } from '@/src/utils/permissions';
 import type { JourneyStatus, RouteCandidate } from '@/src/api/journeys';
@@ -495,9 +495,8 @@ class AlarmRunner {
       sendDebugNotification('GPS 호출 완료(포그라운드)', `journeyId:${this.target!.journeyId} status:${journey_status} interval: ${interval != null ? interval : '유지'} → ${this.intervalSec}초`).catch(() => {});
       dlog('FOREGROUND', `journeyId:${this.target!.journeyId} /location 응답 status:${journey_status}`);
       if (!this.target) return;
-      if (journey_status === 'NEARDEST' && Platform.OS === 'android') {
+      if (journey_status === 'NEARDEST') {
         // NEARDEST 진입 — 폴링 타이머를 재예약하지 않고 지오펜스로 감시를 넘긴다(개인/막차는 isActive 무관하게 항상 알림)
-        // 안드로이드 전용(iOS는 지오펜싱 불가라 기존 폴링 유지 — READY 분기와 동일 이유)
         // READY 지오펜스가 등록돼 있었을 수 있다(예: departing_transition FCM으로 러너를 재개시켰는데
         // 그 사이 목적지 100m 이내까지 들어온 경우) — 방치하면 READY/NEARDEST 지오펜스가 동시에 남는다.
         await exitReadyGeofenceMode(this.currentKey()!).catch(() => {});
@@ -509,10 +508,9 @@ class AlarmRunner {
         await removeActiveId(this.target.journeyId, undefined);
         await maybeSyncGpsPolling();
         dlog('NEARDEST', `key:${this.currentKey()} 포그라운드 폴링에서 지오펜스로 전환 완료`);
-      } else if (journey_status === 'DEPARTING' && Platform.OS === 'android') {
+      } else if (journey_status === 'DEPARTING') {
         // DEPARTING 진입 — 폴링 타이머를 재예약하지 않고 지오펜스로 감시를 넘긴다. 앵커 근사치
         // 근거는 departingGeofenceTask.ts의 enterDepartingGeofenceMode() 주석 참고.
-        // 안드로이드 전용(iOS는 지오펜싱 불가라 기존 폴링 유지 — READY 분기와 동일 이유)
         // READY 지오펜스 정리 이유는 위 NEARDEST 분기와 동일 — departing_transition FCM으로
         // 재개된 러너가 여기로 올 수 있는데, 그때 READY 지오펜스가 아직 안 지워져 있음.
         await exitReadyGeofenceMode(this.currentKey()!).catch(() => {});
@@ -520,15 +518,14 @@ class AlarmRunner {
         await removeActiveId(this.target.journeyId, undefined);
         await maybeSyncGpsPolling();
         dlog('DEPARTING', `key:${this.currentKey()} 포그라운드 폴링에서 지오펜스로 전환 완료 — 앵커(${lat.toFixed(6)}, ${lng.toFixed(6)})`);
-      } else if (journey_status === 'READY' && Platform.OS === 'android') {
-        // READY — 지오펜싱으로 감시 이관(Phase 3, 안드로이드 전용 — iOS는 지오펜싱 불가라
-        // 기존 폴링 유지). 방금 실제로 GPS를 찍은 좌표라 근사치 오차 없이 정확한 앵커로 등록됨.
+      } else if (journey_status === 'READY') {
+        // READY — 지오펜싱으로 감시 이관. 방금 실제로 GPS를 찍은 좌표라 근사치 오차 없이 정확한 앵커로 등록됨.
         await enterReadyGeofenceMode(this.currentKey()!, lat, lng, this.target.destLat, this.target.destLng, departure_alarm_time != null);
         await removeActiveId(this.target.journeyId, undefined);
         await maybeSyncGpsPolling();
         dlog('READY', `key:${this.currentKey()} 포그라운드 폴링에서 지오펜스로 전환 완료 — 앵커(${lat.toFixed(6)}, ${lng.toFixed(6)})`);
         // handlePersonalStatus()의 READY 분기는 "이전 상태가 READY가 아니었으면 즉시 재poll"하는
-        // 로직이 있다(iOS의 연속 폴링 체인을 잇기 위한 것) — 방금 지오펜스로 넘겼는데 이게 또
+        // 로직이 있다 — 방금 지오펜스로 넘겼는데 이게 또
         // 실제 GPS+서버 호출을 한 번 더 만들면 지오펜싱 전환의 의미가 없어진다. this.status를
         // 미리 맞춰서 그 트리거만 건너뛰게 한다(departureAlarmTime 있으면 여전히 syncStages는 됨).
         this.status = 'READY';
@@ -621,10 +618,9 @@ class AlarmRunner {
       sendDebugNotification('GPS 호출 완료(포그라운드)', `appointmentId:${this.target!.appointmentId} status:${participant_status} interval: ${interval != null ? interval : '유지'} → ${this.intervalSec}초`).catch(() => {});
       dlog('FOREGROUND', `appointmentId:${this.target!.appointmentId} /location 응답 status:${participant_status}`);
       if (!this.target) return;
-      if (participant_status === 'NEARDEST' && Platform.OS === 'android') {
+      if (participant_status === 'NEARDEST') {
         // NEARDEST 진입 — 폴링 타이머를 재예약하지 않고 지오펜스로 감시를 넘긴다.
         // 추적 자체는 isActive와 무관하게 계속하되(그룹 전체 상태 계산에 필요), 알림만 isActive를 따름
-        // 안드로이드 전용(iOS는 지오펜싱 불가라 기존 폴링 유지 — READY 분기와 동일 이유)
         // READY 지오펜스 정리 이유는 pollPersonal의 동일 분기 주석 참고(departing_transition FCM으로
         // 재개된 러너가 여기로 올 수 있음).
         await exitReadyGeofenceMode(this.currentKey()!).catch(() => {});
@@ -635,17 +631,16 @@ class AlarmRunner {
         await removeActiveId(undefined, this.target.appointmentId);
         await maybeSyncGpsPolling();
         dlog('NEARDEST', `key:${this.currentKey()} 포그라운드 폴링에서 지오펜스로 전환 완료`);
-      } else if (participant_status === 'DEPARTING' && Platform.OS === 'android') {
+      } else if (participant_status === 'DEPARTING') {
         // DEPARTING 진입 — 폴링 타이머를 재예약하지 않고 지오펜스로 감시를 넘긴다.
         // 추적 자체는 isActive와 무관하게 계속(그룹 전체 상태 계산에 필요).
-        // 안드로이드 전용(iOS는 지오펜싱 불가라 기존 폴링 유지 — READY 분기와 동일 이유)
         await exitReadyGeofenceMode(this.currentKey()!).catch(() => {});
         await enterDepartingGeofenceMode(this.currentKey()!, lat, lng, this.target.destLat, this.target.destLng);
         await removeActiveId(undefined, this.target.appointmentId);
         await maybeSyncGpsPolling();
         dlog('DEPARTING', `key:${this.currentKey()} 포그라운드 폴링에서 지오펜스로 전환 완료 — 앵커(${lat.toFixed(6)}, ${lng.toFixed(6)})`);
-      } else if (participant_status === 'READY' && Platform.OS === 'android') {
-        // READY — 지오펜싱으로 감시 이관(Phase 3, 안드로이드 전용). 추적 자체는 isActive와
+      } else if (participant_status === 'READY') {
+        // READY — 지오펜싱으로 감시 이관. 추적 자체는 isActive와
         // 무관하게 계속(그룹 전체 상태 계산에 필요).
         await enterReadyGeofenceMode(this.currentKey()!, lat, lng, this.target.destLat, this.target.destLng, departure_alarm_time != null);
         await removeActiveId(undefined, this.target.appointmentId);

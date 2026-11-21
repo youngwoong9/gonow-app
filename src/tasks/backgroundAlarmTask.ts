@@ -172,7 +172,7 @@ TaskManager.defineTask(BACKGROUND_ALARM_TASK, async ({ data, error }) => {
     const handOffToDeparting = async (key: string, journeyId?: number, appointmentId?: number) => {
       const anchor = await getReadyAnchor(key);
       if (!anchor) {
-        // READY 지오펜스가 등록 안 돼 있던 경우(iOS, 또는 등록 실패 등) — 기존 폴링 경로로
+        // READY 지오펜스가 등록 안 돼 있던 경우(등록 실패 등) — 기존 폴링 경로로
         // 폴백하면 backgroundLocationTask.ts의 기존 READY/DEPARTING 처리가 이어받는다.
         dlog('READY', `key:${key} 캐시된 앵커 없음 — 폴링으로 폴백`);
         await addActiveId(journeyId, appointmentId);

@@ -2,7 +2,7 @@ import ArrivalDashboardSheet from '@/src/screens/alarmManage/ArrivalDashboardShe
 import DailyAlarmScreen from '@/src/screens/main/DailyAlarmScreen';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { BackHandler, Platform } from 'react-native';
+import { BackHandler } from 'react-native';
 
 interface Props {
   onClose: () => void;
@@ -26,7 +26,6 @@ export default function DailyAlarmOverlay({ onClose, initialDate, autoEditKind, 
   // 상단 주석 참고) 더 이상 이 오버레이가 관리하지 않는다. 가장 위에 겹쳐 뜨는 도착
   // 대시보드만 이 오버레이에 남아있어 그것만 검사한다.
   useEffect(() => {
-    if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (showArrivalSheet) { setShowArrivalSheet(false); return true; }
       return false;

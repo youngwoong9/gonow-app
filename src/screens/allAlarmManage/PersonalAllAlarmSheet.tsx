@@ -16,7 +16,7 @@ import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icon
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const journeysApi = createJourneysApi();
@@ -75,8 +75,8 @@ function formatCardDate(dateStr: string): string {
   return `${d.getMonth() + 1}월 ${d.getDate()}일 ${DAY_LABEL[d.getDay()]}요일`;
 }
 
-// className으로 못 옮기는 곳(서드파티 컴포넌트 전용 prop·Platform.OS 분기)에만 쓰는 정적 스타일.
-const contentStyle = { paddingHorizontal: 16, paddingBottom: Platform.OS === 'ios' ? 40 : 24 };
+// className으로 못 옮기는 곳(서드파티 컴포넌트 전용 prop)에만 쓰는 정적 스타일.
+const contentStyle = { paddingHorizontal: 16, paddingBottom: 24 };
 
 export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props) {
   const router = useRouter();

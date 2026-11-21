@@ -251,7 +251,7 @@ export default function YearCalendarScreen() {
         )}
       </View>
 
-      <View className="px-6 pt-3 border-t border-border bg-card ios:pb-7 android:pb-3" style={{ borderTopWidth: StyleSheet.hairlineWidth }}>
+      <View className="px-6 pt-3 border-t border-border bg-card pb-3" style={{ borderTopWidth: StyleSheet.hairlineWidth }}>
         <TouchableOpacity className="items-center justify-center min-w-[44px] self-start" onPress={goToToday} activeOpacity={0.7}>
           <Text className="text-xl font-light text-destructive leading-6">{today.getDate()}</Text>
           <Text className="text-[11px] text-destructive font-medium">오늘</Text>

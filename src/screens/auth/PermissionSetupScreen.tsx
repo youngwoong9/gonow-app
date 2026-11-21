@@ -1,15 +1,6 @@
 import { useThemeColors } from '@/src/hooks/useThemeColors';
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  AppState,
-  Platform,
-  ScrollView,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, AppState, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
 
@@ -276,93 +267,89 @@ export default function PermissionSetupScreen() {
           )}
         </View>
 
-        {Platform.OS === 'android' && (
-          <>
-            <View className="bg-input rounded-2xl p-4">
-              <Text className="text-[15px] font-bold text-foreground mb-1.5">⏰ 알람 및 리마인더 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
-              <Text className="text-[13px] text-mutedForeground leading-[19px]">
-                이 설정이 꺼져있으면 출발 알람이 예정 시각보다 늦게 울릴 수 있어요.
-                열리는 화면에서 권한 허용을 켜주세요.
-              </Text>
-              <Text className="text-[13px] font-semibold text-foreground mt-2.5">{alarmBadge}</Text>
-              {alarmGranted !== true && (
-                <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openExactAlarmSettings}>
-                  <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
-                </TouchableOpacity>
-              )}
-            </View>
+        <View className="bg-input rounded-2xl p-4">
+          <Text className="text-[15px] font-bold text-foreground mb-1.5">⏰ 알람 및 리마인더 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
+          <Text className="text-[13px] text-mutedForeground leading-[19px]">
+            이 설정이 꺼져있으면 출발 알람이 예정 시각보다 늦게 울릴 수 있어요.
+            열리는 화면에서 권한 허용을 켜주세요.
+          </Text>
+          <Text className="text-[13px] font-semibold text-foreground mt-2.5">{alarmBadge}</Text>
+          {alarmGranted !== true && (
+            <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openExactAlarmSettings}>
+              <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
+            </TouchableOpacity>
+          )}
+        </View>
 
-            <View className="bg-input rounded-2xl p-4">
-              <Text className="text-[15px] font-bold text-foreground mb-1.5">🔋 배터리 사용량 제한 해제 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
-              <Text className="text-[13px] text-mutedForeground leading-[19px]">
-                열리는 화면에서 반짝이는 “배터리”를 누르고 “제한 없음”으로 바꿔주세요. 그래야 오랜 시간 뒤 알람도 끊기지 않아요.
-              </Text>
-              <Text className="text-[13px] font-semibold text-foreground mt-2.5">{batteryBadge}</Text>
-              {batteryIgnored !== true && (
-                <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openBatteryOptimizationSettings}>
-                  <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
-                </TouchableOpacity>
-              )}
-            </View>
+        <View className="bg-input rounded-2xl p-4">
+          <Text className="text-[15px] font-bold text-foreground mb-1.5">🔋 배터리 사용량 제한 해제 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
+          <Text className="text-[13px] text-mutedForeground leading-[19px]">
+            열리는 화면에서 반짝이는 “배터리”를 누르고 “제한 없음”으로 바꿔주세요. 그래야 오랜 시간 뒤 알람도 끊기지 않아요.
+          </Text>
+          <Text className="text-[13px] font-semibold text-foreground mt-2.5">{batteryBadge}</Text>
+          {batteryIgnored !== true && (
+            <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openBatteryOptimizationSettings}>
+              <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
+            </TouchableOpacity>
+          )}
+        </View>
 
-            <View className="bg-input rounded-2xl p-4">
-              <Text className="text-[15px] font-bold text-foreground mb-1.5">🚨 전체 화면 알림 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
-              <Text className="text-[13px] text-mutedForeground leading-[19px]">
-                이 설정이 꺼져있으면 출발 마감이 임박했을 때 뜨는 2차 알림(잠금화면 위로
-                뜨는 큰 화면)이 소리만 나고 화면은 안 떠요. 열리는 화면에서 켜주세요.
-              </Text>
-              <Text className="text-[13px] font-semibold text-foreground mt-2.5">{fullScreenIntentBadge}</Text>
-              {fullScreenIntentGranted !== true && (
-                <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openFullScreenIntentSettings}>
-                  <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
-                </TouchableOpacity>
-              )}
-            </View>
+        <View className="bg-input rounded-2xl p-4">
+          <Text className="text-[15px] font-bold text-foreground mb-1.5">🚨 전체 화면 알림 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
+          <Text className="text-[13px] text-mutedForeground leading-[19px]">
+            이 설정이 꺼져있으면 출발 마감이 임박했을 때 뜨는 2차 알림(잠금화면 위로
+            뜨는 큰 화면)이 소리만 나고 화면은 안 떠요. 열리는 화면에서 켜주세요.
+          </Text>
+          <Text className="text-[13px] font-semibold text-foreground mt-2.5">{fullScreenIntentBadge}</Text>
+          {fullScreenIntentGranted !== true && (
+            <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openFullScreenIntentSettings}>
+              <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
+            </TouchableOpacity>
+          )}
+        </View>
 
-            <View className="bg-input rounded-2xl p-4">
-              <Text className="text-[15px] font-bold text-foreground mb-1.5">🗑️ 사용하지 않는 앱 관리 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
-              <Text className="text-[13px] text-mutedForeground leading-[19px]">
-                이 옵션이 켜져 있으면 몇 달간 앱을 안 열었을 때 안드로이드가 알림·위치 권한을
-                자동으로 꺼버려요. 알람이 왜 안 울리는지 모른 채 방치되지 않으려면 꺼두는 게 좋아요.
-              </Text>
-              <Text className="text-[13px] font-semibold text-foreground mt-2.5">{unusedAppRestrictionsBadge}</Text>
-              {unusedAppRestrictionsDisabled !== true && (
-                <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openUnusedAppRestrictionsSettings}>
-                  <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
-                </TouchableOpacity>
-              )}
-            </View>
+        <View className="bg-input rounded-2xl p-4">
+          <Text className="text-[15px] font-bold text-foreground mb-1.5">🗑️ 사용하지 않는 앱 관리 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
+          <Text className="text-[13px] text-mutedForeground leading-[19px]">
+            이 옵션이 켜져 있으면 몇 달간 앱을 안 열었을 때 안드로이드가 알림·위치 권한을
+            자동으로 꺼버려요. 알람이 왜 안 울리는지 모른 채 방치되지 않으려면 꺼두는 게 좋아요.
+          </Text>
+          <Text className="text-[13px] font-semibold text-foreground mt-2.5">{unusedAppRestrictionsBadge}</Text>
+          {unusedAppRestrictionsDisabled !== true && (
+            <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openUnusedAppRestrictionsSettings}>
+              <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
+            </TouchableOpacity>
+          )}
+        </View>
 
-            <Text className="text-[13px] font-bold text-mutedForeground mt-2 mb-0.5">기기 설정</Text>
-            <View className="bg-input rounded-2xl p-4">
-              <Text className="text-[15px] font-bold text-foreground mb-1.5">📡 위치 서비스(GPS) <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
-              <Text className="text-[13px] text-mutedForeground leading-[19px]">
-                기기 자체의 위치(GPS)가 꺼져 있으면 GoNow 권한이 있어도 위치를 가져올 수 없어요.
-              </Text>
-              <Text className="text-[13px] font-semibold text-foreground mt-2.5">{locationServicesBadge}</Text>
-              {locationServicesEnabled !== true && (
-                <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openLocationServiceSettings}>
-                  <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
-                </TouchableOpacity>
-              )}
-            </View>
+        <Text className="text-[13px] font-bold text-mutedForeground mt-2 mb-0.5">기기 설정</Text>
+        <View className="bg-input rounded-2xl p-4">
+          <Text className="text-[15px] font-bold text-foreground mb-1.5">📡 위치 서비스(GPS) <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
+          <Text className="text-[13px] text-mutedForeground leading-[19px]">
+            기기 자체의 위치(GPS)가 꺼져 있으면 GoNow 권한이 있어도 위치를 가져올 수 없어요.
+          </Text>
+          <Text className="text-[13px] font-semibold text-foreground mt-2.5">{locationServicesBadge}</Text>
+          {locationServicesEnabled !== true && (
+            <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openLocationServiceSettings}>
+              <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
+            </TouchableOpacity>
+          )}
+        </View>
 
-            <View className="bg-input rounded-2xl p-4">
-              <Text className="text-[15px] font-bold text-foreground mb-1.5">📶 Wi-Fi 찾기 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
-              <Text className="text-[13px] text-mutedForeground leading-[19px]">
-                Wi-Fi가 꺼져 있어도 위치 정확도를 높이기 위해 스캔하는 기능이에요. 실내(특히
-                새벽에 집에서 첫 위치를 잡을 때)에서는 GPS만으로 오차가 클 수 있어, 이 옵션이
-                켜져 있으면 더 정확해져요.
-              </Text>
-              <Text className="text-[13px] font-semibold text-foreground mt-2.5">{wifiScanBadge}</Text>
-              {wifiScanAvailable !== true && (
-                <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openLocationScanningSettings}>
-                  <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          </>
-        )}
+        <View className="bg-input rounded-2xl p-4">
+          <Text className="text-[15px] font-bold text-foreground mb-1.5">📶 Wi-Fi 찾기 <Text className="text-xs font-semibold text-mutedForeground">(권장)</Text></Text>
+          <Text className="text-[13px] text-mutedForeground leading-[19px]">
+            Wi-Fi가 꺼져 있어도 위치 정확도를 높이기 위해 스캔하는 기능이에요. 실내(특히
+            새벽에 집에서 첫 위치를 잡을 때)에서는 GPS만으로 오차가 클 수 있어, 이 옵션이
+            켜져 있으면 더 정확해져요.
+          </Text>
+          <Text className="text-[13px] font-semibold text-foreground mt-2.5">{wifiScanBadge}</Text>
+          {wifiScanAvailable !== true && (
+            <TouchableOpacity className="mt-2.5 self-start bg-primary rounded-[20px] py-2 px-[18px]" onPress={openLocationScanningSettings}>
+              <Text className="text-primaryForeground text-[13px] font-bold">설정으로 이동</Text>
+            </TouchableOpacity>
+          )}
+        </View>
       </ScrollView>
 
       <View className="px-6 pt-3 pb-7 items-center">

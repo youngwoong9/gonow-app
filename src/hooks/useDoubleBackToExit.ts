@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react';
-import { BackHandler, Platform, ToastAndroid } from 'react-native';
+import { BackHandler, ToastAndroid } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 
 // 앱 최상위 화면(스택에 더 이상 pop할 게 없는 화면)에서 뒤로가기를 누르면 원래도 조용히
@@ -16,7 +16,6 @@ export function useDoubleBackToExit(options?: { onBackPressed?: () => boolean; m
 
   useFocusEffect(
     useCallback(() => {
-      if (Platform.OS !== 'android') return;
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
         if (onBackPressed?.()) return true;
 

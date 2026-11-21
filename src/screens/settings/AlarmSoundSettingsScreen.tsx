@@ -63,7 +63,7 @@ function ToggleAlarmCard({
         <Text className="flex-1 text-[15px] font-bold text-foreground">{title}</Text>
       </View>
       <Text className="text-[13px] text-mutedForeground leading-[19px] mt-1.5">{desc}</Text>
-      {Platform.OS === 'android' && Number(Platform.Version) >= 26 && (
+      {Number(Platform.Version) >= 26 && (
         <View className="flex-row mt-2.5 gap-1 bg-input rounded-[14px] p-1">
           {(Object.keys(MODE_LABELS) as ToggleMode[]).map((m) => (
             <TouchableOpacity
@@ -79,7 +79,7 @@ function ToggleAlarmCard({
           ))}
         </View>
       )}
-      {Platform.OS === 'android' && Number(Platform.Version) < 26 && (
+      {Number(Platform.Version) < 26 && (
         <Text className="mt-2.5 text-xs text-mutedForeground">안드로이드 8.0 미만 지원 X</Text>
       )}
     </View>

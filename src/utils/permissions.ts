@@ -14,7 +14,7 @@ import { getNotificationPermissionGranted } from '@/src/utils/notifications';
 /**
  * 안드로이드가 런타임 팝업으로 자동 승인해주지 않는 필수 설정(위치 항상 허용, 정확한 알람,
  * 배터리 최적화 제외, 사용하지 않는 앱 관리, Wi-Fi 찾기) 중 위치 관련 확인/요청 + 각종
- * 설정화면 이동을 담당하는 헬퍼. iOS는 해당 제약이 없어 위치 권한만 의미가 있다.
+ * 설정화면 이동을 담당하는 헬퍼.
  * (정확한 알람의 상태 "확인"은 notifee를 쓰는 `src/utils/notifications.ts`의
  * `getExactAlarmGranted()`에 있음 — 배터리/사용하지 않는 앱 관리/Wi-Fi 찾기 상태 확인은
  * 각각 로컬 네이티브 모듈(`modules/battery-optimization`, `modules/unused-app-restrictions`,
@@ -48,7 +48,6 @@ export async function getLocationServicesEnabled(): Promise<boolean> {
 
 // 기기 전체의 위치(GPS) 서비스 켜기/끄기 화면으로 바로 이동.
 export function openLocationServiceSettings(): void {
-  if (Platform.OS !== 'android') return;
   Linking.sendIntent('android.settings.LOCATION_SOURCE_SETTINGS').catch(() => {
     // 일부 기기/OS 버전에는 해당 화면이 없을 수 있음 — 앱 설정 화면으로라도 보냄
     Linking.openSettings().catch(() => {});
@@ -60,7 +59,6 @@ export function openLocationServiceSettings(): void {
 // 버전에 따라 없을 수 있음 — 실패하면 기존처럼 "위치" 최상위 화면으로 폴백(그 안에서
 // 한 단계 더 들어가야 함, 일부 제조사 UI는 이마저도 필요할 수 있음).
 export function openLocationScanningSettings(): void {
-  if (Platform.OS !== 'android') return;
   Linking.sendIntent('android.settings.LOCATION_SCANNING_SETTINGS').catch(() => {
     openLocationServiceSettings();
   });
@@ -127,13 +125,12 @@ function openAppInfoRow(row: keyof typeof APP_INFO_ROW): boolean {
 
 // 위치 권한 팝업이 반복 거부로 더 이상 안 뜰 때 — 앱 정보의 "권한" 줄을 반짝여 준다
 export function openAppPermissionSettings(): void {
-  if (Platform.OS === 'android' && openAppInfoRow('permissions')) return;
+  if (openAppInfoRow('permissions')) return;
   Linking.openSettings().catch(() => {});
 }
 
 // "정확한 알람" 설정 화면(gonow 전용)으로 이동 — 상태 확인 API는 없어서 이동만 제공.
 export function openExactAlarmSettings(): void {
-  if (Platform.OS !== 'android') return;
   if (AppSettingsModule.open('android.settings.REQUEST_SCHEDULE_EXACT_ALARM', null)) return;
   // sendIntent는 Promise를 반환 — await 없이 fire-and-forget하려면 반드시 .catch로
   // 받아야 함(안 그러면 일부 기기에서 해당 화면이 없을 때 Unhandled Promise Rejection 발생)
@@ -145,7 +142,6 @@ export function openExactAlarmSettings(): void {
 // gonow 앱 정보의 "배터리" 줄로 이동 — 전체 앱 목록에서 gonow를 찾지 않아도 된다. 바로 허용 팝업
 // (REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)은 플레이 심사 대상 권한이 필요해 쓰지 않는다.
 export function openBatteryOptimizationSettings(): void {
-  if (Platform.OS !== 'android') return;
   if (openAppInfoRow('battery')) return;
   Linking.sendIntent('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS').catch(() => {
     // 일부 기기/OS 버전에는 해당 화면이 없을 수 있음 — 무시
@@ -153,10 +149,8 @@ export function openBatteryOptimizationSettings(): void {
 }
 
 // 배터리 최적화 제외 상태 확인 — 로컬 네이티브 모듈(modules/battery-optimization)이
-// PowerManager.isIgnoringBatteryOptimizations()를 감싸서 제공. iOS는 해당 개념이
-// 없어 항상 true(제약 없음으로 간주).
+// PowerManager.isIgnoringBatteryOptimizations()를 감싸서 제공.
 export function getBatteryOptimizationIgnored(): boolean {
-  if (Platform.OS !== 'android') return true;
   try {
     return BatteryOptimizationModule.isIgnoringBatteryOptimizations();
   } catch {
@@ -168,9 +162,8 @@ export function getBatteryOptimizationIgnored(): boolean {
 // "Wi-Fi 찾기"(Wi-Fi가 꺼져 있어도 위치 정확도를 위해 스캔) 상태 확인 — 로컬 네이티브
 // 모듈(modules/wifi-scan-status)이 WifiManager.isScanAlwaysAvailable()을 감싸서 제공.
 // 전용 딥링크 화면은 따로 없어 기존 위치 서비스 설정 화면(openLocationServiceSettings)을
-// 그대로 재사용 — 거기서 "정확도 향상" 섹션까지 한 단계만 더 들어가면 됨. iOS는 해당 개념 없음.
+// 그대로 재사용 — 거기서 "정확도 향상" 섹션까지 한 단계만 더 들어가면 됨.
 export function getWifiScanAlwaysAvailable(): boolean {
-  if (Platform.OS !== 'android') return true;
   try {
     return WifiScanStatusModule.isScanAlwaysAvailable();
   } catch {
@@ -183,7 +176,6 @@ export function getWifiScanAlwaysAvailable(): boolean {
 // (modules/unused-app-restrictions)이 androidx PackageManagerCompat.
 // getUnusedAppRestrictionsStatus()를 감싸서 제공.
 export async function getUnusedAppRestrictionsDisabled(): Promise<boolean> {
-  if (Platform.OS !== 'android') return true;
   try {
     const enabled = await UnusedAppRestrictionsModule.isRestrictionEnabled();
     return !enabled;
@@ -196,7 +188,6 @@ export async function getUnusedAppRestrictionsDisabled(): Promise<boolean> {
 // "사용하지 않는 앱 관리" 스위치로 이동 — 안드로이드 12+에서는 그 스위치가 앱 정보 화면 아래쪽에
 // 있어 그 줄까지 스크롤·반짝인다. 그 미만은 androidx가 버전별 전용 화면을 골라 주는 모듈로 연다.
 export function openUnusedAppRestrictionsSettings(): void {
-  if (Platform.OS !== 'android') return;
   if (Number(Platform.Version) >= 31 && openAppInfoRow('unusedApps')) return;
   try {
     UnusedAppRestrictionsModule.openSettings();
@@ -213,7 +204,6 @@ export function openUnusedAppRestrictionsSettings(): void {
 // 로컬 네이티브 모듈(modules/full-screen-intent)이 NotificationManager.canUseFullScreenIntent()를
 // 감싸서 제공 — 배터리/사용하지 않는 앱 관리와 동일 패턴, 재빌드 필요.
 export function getFullScreenIntentGranted(): boolean {
-  if (Platform.OS !== 'android') return true;
   try {
     return FullScreenIntentModule.isGranted();
   } catch {
@@ -224,7 +214,6 @@ export function getFullScreenIntentGranted(): boolean {
 
 // "전체 화면 알림" 설정 화면(gonow 전용)으로 이동
 export function openFullScreenIntentSettings(): void {
-  if (Platform.OS !== 'android') return;
   if (AppSettingsModule.open('android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT', null)) return;
   Linking.sendIntent('android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT').catch(() => {
     // 일부 기기/OS 버전(Android 14 미만)에는 해당 화면이 없을 수 있음 — 앱 설정 화면으로라도 보냄
@@ -235,7 +224,6 @@ export function openFullScreenIntentSettings(): void {
 // 특정 알림 채널의 시스템 설정 화면(소리/진동 변경)으로 바로 이동 — 이 인텐트는 앱·채널을
 // Intent data가 아니라 extras로 받아서 RN Linking.sendIntent만으로도 지정할 수 있다.
 export function openChannelSettings(channelId: string): void {
-  if (Platform.OS !== 'android') return;
   const packageName = Constants.expoConfig?.android?.package ?? 'com.hyeongwon.gonow';
   Linking.sendIntent('android.settings.CHANNEL_NOTIFICATION_SETTINGS', [
     { key: 'android.provider.extra.APP_PACKAGE', value: packageName },

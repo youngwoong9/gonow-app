@@ -1,7 +1,7 @@
 import * as TaskManager from 'expo-task-manager';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AppState, Platform } from 'react-native';
+import { AppState } from 'react-native';
 import { SessionExpiredError } from '@/src/store/authStore';
 import { callWithAuth, xhrJson } from '@/src/api/client';
 import { syncStagedAlarms, cancelStagedAlarms, AlarmType, sendDebugNotification, sendErrorAlarm } from '@/src/utils/notifications';
@@ -945,7 +945,7 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
           // 확정한 경합 상황(2026-08-17 실기기 테스트로 지적됨)에서, 폴링만 정리하고 지오펜스
           // 등록을 그대로 방치하면 이미 끝난 여정에 대한 지오펜스가 기기에 계속 남는다.
           exitMovingGeofenceMode(key).catch(() => {});
-        } else if (journey_status === 'NEARDEST' && Platform.OS === 'android') {
+        } else if (journey_status === 'NEARDEST') {
           dlog('POLLING', `NEARDEST — journeyId:${id} 지오펜스로 전환, 폴링 중단`);
           // 2026-08-14(재검토, 실기기로 발견): 예전엔 여기서 lastCallTimes[key]도 지웠는데,
           // 생성 직후 경쟁에서 이 틱이 먼저 NEARDEST를 확인하고 방금 자기가 기록한 값을 곧바로
@@ -969,7 +969,7 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
           await exitReadyGeofenceMode(key).catch(() => {});
           await enterNearDestGeofenceMode(key, navInfo[key]?.destLat, navInfo[key]?.destLng, navInfo[key]?.destination);
           removeActiveId(id, undefined).catch(() => {});
-        } else if (journey_status === 'DEPARTING' && Platform.OS === 'android') {
+        } else if (journey_status === 'DEPARTING') {
           dlog('POLLING', `DEPARTING — journeyId:${id} 지오펜스로 전환, 폴링 중단`);
           // 앵커 근사치 근거는 departingGeofenceTask.ts의 enterDepartingGeofenceMode() 주석 참고
           // — 이 호출에 실제로 보낸 좌표(lat,lng)를 앵커로 씀.
@@ -978,15 +978,13 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
           removeActiveId(id, undefined).catch(() => {});
         } else if (journey_status === 'MOVING') {
           // MOVING은 폴링 유지(실시간 ETA 계산 필요) — 목적지 100m ENTER 보조 지오펜스만 추가
-          // 등록(Phase 2, 안드로이드 전용 — iOS는 폴링만으로 커버). enterMovingGeofenceMode()가
+          // 등록. enterMovingGeofenceMode()가
           // 내부적으로 이미 등록됐는지 확인하므로 매 폴링 틱마다 호출해도 안전(두 번째부터는 내부에서 조용히 skip).
           dlog('POLLING', `MOVING — journeyId:${id} 폴링 유지, 보조 지오펜스 확인/등록`);
-          if (Platform.OS === 'android') {
-            await enterMovingGeofenceMode(key, navInfo[key]?.destLat, navInfo[key]?.destLng);
-          }
+          await enterMovingGeofenceMode(key, navInfo[key]?.destLat, navInfo[key]?.destLng);
           remainingJourneys.push(id);
-        } else if (journey_status === 'READY' && Platform.OS === 'android') {
-          // READY — 지오펜싱으로 감시 이관(Phase 3, 안드로이드 전용). 방금 이 틱에서 실제로
+        } else if (journey_status === 'READY') {
+          // READY — 지오펜싱으로 감시 이관. 방금 이 틱에서 실제로
           // 보낸 좌표(lat,lng)를 앵커로 등록 — 근사치 문제 없음(정확한 GPS 판독값).
           dlog('POLLING', `READY — journeyId:${id} 지오펜스로 전환, 폴링 중단`);
           await enterReadyGeofenceMode(key, lat, lng, navInfo[key]?.destLat, navInfo[key]?.destLng, departure_alarm_time != null);
@@ -1115,7 +1113,7 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
           // 폴링이 지오펜스보다 먼저 ARRIVED를 확정한 경합 상황 대비 — 위 journey_status
           // ARRIVED 분기와 동일 이유.
           exitMovingGeofenceMode(key).catch(() => {});
-        } else if (participant_status === 'NEARDEST' && Platform.OS === 'android') {
+        } else if (participant_status === 'NEARDEST') {
           dlog('POLLING', `NEARDEST — appointmentId:${id} 지오펜스로 전환, 폴링 중단`);
           // lastCallTimes[key]는 여기서 안 지운다 — 이유는 위 journey_status NEARDEST 분기
           // 주석 참고(생성 직후 경쟁에서 중복 호출을 만들던 실기기 재현 버그).
@@ -1124,18 +1122,16 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
           await exitReadyGeofenceMode(key).catch(() => {});
           await enterNearDestGeofenceMode(key, navInfo[key]?.destLat, navInfo[key]?.destLng, navInfo[key]?.destination);
           removeActiveId(undefined, id).catch(() => {});
-        } else if (participant_status === 'DEPARTING' && Platform.OS === 'android') {
+        } else if (participant_status === 'DEPARTING') {
           dlog('POLLING', `DEPARTING — appointmentId:${id} 지오펜스로 전환, 폴링 중단`);
           await exitReadyGeofenceMode(key).catch(() => {});
           await enterDepartingGeofenceMode(key, lat, lng, navInfo[key]?.destLat, navInfo[key]?.destLng);
           removeActiveId(undefined, id).catch(() => {});
         } else if (participant_status === 'MOVING') {
           dlog('POLLING', `MOVING — appointmentId:${id} 폴링 유지, 보조 지오펜스 확인/등록`);
-          if (Platform.OS === 'android') {
-            await enterMovingGeofenceMode(key, navInfo[key]?.destLat, navInfo[key]?.destLng);
-          }
+          await enterMovingGeofenceMode(key, navInfo[key]?.destLat, navInfo[key]?.destLng);
           remainingAppointments.push(id);
-        } else if (participant_status === 'READY' && Platform.OS === 'android') {
+        } else if (participant_status === 'READY') {
           dlog('POLLING', `READY — appointmentId:${id} 지오펜스로 전환, 폴링 중단`);
           await enterReadyGeofenceMode(key, lat, lng, navInfo[key]?.destLat, navInfo[key]?.destLng, departure_alarm_time != null);
           removeActiveId(undefined, id).catch(() => {});
