@@ -18,13 +18,7 @@ import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icon
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  InteractionManager,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { Alert, InteractionManager, Text, TouchableOpacity, View } from 'react-native';
 
 const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
 const alarmsApi = createAlarmsApi();

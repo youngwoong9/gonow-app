@@ -7,16 +7,7 @@ import { Feather, FontAwesome6 } from '@expo/vector-icons';
 import notifee from '@notifee/react-native';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import {
-    Alert,
-    Linking,
-    ScrollView,
-    Share,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View
-} from 'react-native';
+import { Alert, Linking, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const ALARM_TYPES: { type: AlarmType; label: string; color: string; icon: string }[] = [

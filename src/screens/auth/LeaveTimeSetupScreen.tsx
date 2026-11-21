@@ -1,12 +1,6 @@
 import { useThemeColors } from '@/src/hooks/useThemeColors';
 import React, { useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppNavigation } from '@/src/navigation';
