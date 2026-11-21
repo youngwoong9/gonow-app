@@ -45,7 +45,7 @@ import {
 } from '@/src/tasks/backgroundLocationTask';
 import { enterNearDestGeofenceMode, exitNearDestGeofenceMode, reconcileNearDestGeofences } from '@/src/tasks/nearDestGeofenceTask';
 import { enterDepartingGeofenceMode, exitDepartingGeofenceMode, reconcileDepartingGeofences } from '@/src/tasks/departingGeofenceTask';
-import { enterMovingGeofenceMode, exitMovingGeofenceMode, reconcileMovingGeofences } from '@/src/tasks/movingGeofenceTask';
+import { enterMovingGeofenceMode, exitMovingGeofenceMode, isFarEnoughForMovingGeofence, reconcileMovingGeofences } from '@/src/tasks/movingGeofenceTask';
 import { enterReadyGeofenceMode, exitReadyGeofenceMode, reconcileReadyGeofences } from '@/src/tasks/readyGeofenceTask';
 import { dlog } from '@/src/utils/deviceLogger';
 import { emitAlarmLocationUpdate } from '@/src/services/alarmEvents';
@@ -529,6 +529,12 @@ class AlarmRunner {
         // 실제 GPS+서버 호출을 한 번 더 만들면 지오펜싱 전환의 의미가 없어진다. this.status를
         // 미리 맞춰서 그 트리거만 건너뛰게 한다(departureAlarmTime 있으면 여전히 syncStages는 됨).
         this.status = 'READY';
+      } else if (journey_status === 'MOVING' && this.target.destLat != null && this.target.destLng != null && isFarEnoughForMovingGeofence(lat, lng, this.target.destLat, this.target.destLng)) {
+        // 개인/막차는 MOVING도 지오펜스만으로 도착을 감지한다(MOVING 폴링은 그룹 대시보드 전용).
+        await enterMovingGeofenceMode(this.currentKey()!, this.target.destLat, this.target.destLng);
+        await removeActiveId(this.target.journeyId, undefined);
+        await maybeSyncGpsPolling();
+        dlog('MOVING', `key:${this.currentKey()} 포그라운드 폴링에서 지오펜스로 전환 완료`);
       } else {
         this.scheduleNextPoll();
       }

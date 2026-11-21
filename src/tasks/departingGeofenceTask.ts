@@ -205,21 +205,21 @@ export async function reconcileDepartingGeofences(activeKeys: string[]): Promise
   });
 }
 
-// MOVING 전이 — MOVING은 계속 폴링해야 하므로(실시간 속도/방향/ETA 계산 필요,
-// geofencing-migration-plan.md L21) nearDestGeofenceTask.ts의 fallbackToPolling()과 동일한 패턴:
-// 포그라운드면 살아있는 러너를 깨워 정상 poll() 루프로 복귀시키고, 백그라운드면 네이티브 GPS
-// 구독을 재개한다.
-async function resumeAsPolling(journeyId?: number, appointmentId?: number): Promise<void> {
+// 그룹 MOVING 진입(대시보드 진행률용 폴링), 개인 MOVING 목적지 경계 대기, DEPARTING/MOVING 지오펜스
+// 실패 폴백에서 폴링을 재개한다. nearDestGeofenceTask.ts의 fallbackToPolling()과 동일한 패턴:
+// 포그라운드면 살아있는 러너를 깨워 poll() 루프로 복귀시키고, 백그라운드면 네이티브 GPS 구독을 재개한다.
+// markFailure=false면 실패가 아니므로 빠른 재시도 없이 평소 간격으로 폴링한다.
+export async function resumeAsPolling(journeyId?: number, appointmentId?: number, markFailure = true): Promise<void> {
   await addActiveId(journeyId, appointmentId);
   // readyGeofenceTask.ts의 fallbackToPolling()과 동일 이유 — desiredIntervals(서버 기준값)는
   // 건드리지 않고 실패 시작 시각만 기록해 당분간만 짧게 재시도한다.
   const key = journeyId != null ? `j_${journeyId}` : `a_${appointmentId}`;
-  await markFailureStarted(key);
+  if (markFailure) await markFailureStarted(key);
   if (AppState.currentState === 'active') {
     try {
       // 순환 import 회피 — nearDestGeofenceTask.ts의 fallbackToPolling()과 동일한 동적 import 패턴
       const { alarmService } = await import('@/src/services/alarmService');
-      alarmService.resumeFromGeofence(journeyId, appointmentId, true);
+      alarmService.resumeFromGeofence(journeyId, appointmentId, markFailure);
       return;
     } catch (e: any) {
       dlog('DEPARTING', `[DEPARTING 지오펜스] alarmService 동적 import 실패 — 백그라운드 폴링으로 폴백: ${e?.message}`);
@@ -398,12 +398,17 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
       await exitDepartingGeofenceMode(key);
 
       if (status === 'MOVING') {
-        dlog('DEPARTING', `key:${key} → MOVING 확정, 폴링 재개`);
-        await resumeAsPolling(journeyId, appointmentId);
-        // MOVING 진입 시 목적지 100m ENTER 보조 지오펜스도 같이 등록(Phase 2) — 폴링(실시간 ETA용)은
-        // 그대로 유지되고, 이 지오펜스는 도착을 폴링 주기보다 더 빠르게 감지하는 용도일 뿐이다.
         const navRaw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY);
         const nav = navRaw ? JSON.parse(navRaw)[key] : undefined;
+        const hasDest = nav?.destLat != null && nav?.destLng != null;
+        // 목적지 100m ENTER 지오펜스로 도착을 감지한다. 폴링은 그룹(대시보드 진행률)만 켜고,
+        // 개인/막차는 이 지오펜스가 유일한 감지 수단이라 목적지 좌표가 없을 때만 폴링으로 대신한다.
+        if (appointmentId != null || !hasDest) {
+          dlog('DEPARTING', `key:${key} → MOVING 확정, 폴링 재개(${appointmentId != null ? '그룹 대시보드용' : '목적지 좌표 없음'})`);
+          await resumeAsPolling(journeyId, appointmentId);
+        } else {
+          dlog('DEPARTING', `key:${key} → MOVING 확정, 개인/막차 — 폴링 없이 목적지 지오펜스만 등록`);
+        }
         const { enterMovingGeofenceMode } = await import('@/src/tasks/movingGeofenceTask');
         await enterMovingGeofenceMode(key, nav?.destLat, nav?.destLng);
       } else if (status === 'ARRIVED') {

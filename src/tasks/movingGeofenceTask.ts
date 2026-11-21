@@ -5,7 +5,8 @@ import { AppState } from 'react-native';
 import { sendDebugNotification } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
 import { SESSION_READY_KEY, patchLocation, isInFlight, setInFlight, restoreForegroundServiceOnGeofenceWake } from '@/src/tasks/backgroundLocationTask';
-import { finishAsArrived } from '@/src/tasks/departingGeofenceTask';
+import { finishAsArrived, resumeAsPolling } from '@/src/tasks/departingGeofenceTask';
+import { SessionExpiredError } from '@/src/store/authStore';
 
 // nearDestGeofenceTask.ts/departingGeofenceTask.ts와 동일한 이유(Doze 모드 무한 대기 방지).
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -17,10 +18,27 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 export const MOVING_GEOFENCE_TASK = 'MOVING-GEOFENCE-TASK';
 
-// key(j_<id>|a_<id>) → 목적지 좌표. MOVING은 실시간 속도/방향/ETA 계산이 필요해 지오펜싱으로
-// 완전히 대체할 수 없다(geofencing-migration-plan.md L21) — 그래서 폴링은 그대로 유지하고, 이
-// 지오펜스는 목적지 100m 진입을 폴링 주기(30~120초)보다 더 빠르게 감지하는 "보조" 트리거일 뿐이다.
+// key(j_<id>|a_<id>) → 목적지 좌표. 목적지 100m 진입(→ARRIVED) 감지용.
+// 개인/막차: 이 지오펜스가 MOVING의 유일한 도착 감지 수단 — 실패하면 다른 지오펜스처럼 임시 폴링으로 넘긴다.
+// 그룹: MOVING 내내 대시보드용 폴링이 돌고 있어, 도착을 폴링 주기보다 빨리 잡는 보조 트리거다.
 const MOVING_GEOFENCE_REGIONS_KEY = 'gonow_moving_geofence_regions';
+
+type MovingRegion = { latitude: number; longitude: number; registeredAt?: number };
+
+// 목적지 경계 근처에선 OS(대략 위치)는 "안", 새 GPS는 "밖"으로 갈려, 재등록 즉시 ENTER가 다시
+// 오는(INITIAL_TRIGGER_ENTER) 핑퐁이 생긴다. 그래서 목적지 HANDOFF_MIN_DISTANCE_M 안에서는 지오펜스를
+// 다시 걸지 않고 폴링으로 확인한다. RAPID_REFIRE_WINDOW_MS는 OS 오차가 그보다 커서 등록 직후 또
+// 울리는 드문 경우의 무한 반복 방지용.
+const HANDOFF_MIN_DISTANCE_M = 150;
+const RAPID_REFIRE_WINDOW_MS = 60 * 1000;
+
+export function isFarEnoughForMovingGeofence(lat: number, lng: number, destLat: number, destLng: number): boolean {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(destLat - lat);
+  const dLng = toRad(destLng - lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat)) * Math.cos(toRad(destLat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h)) > HANDOFF_MIN_DISTANCE_M;
+}
 
 // nearDestGeofenceTask.ts/departingGeofenceTask.ts와 동일한 패턴 — 포그라운드/백그라운드가 이
 // 목록을 동시에 고칠 수 있어 직렬화.
@@ -47,7 +65,7 @@ function withKeyLock(key: string, fn: () => Promise<void>): Promise<void> {
   return run;
 }
 
-async function loadRegions(): Promise<Record<string, { latitude: number; longitude: number }>> {
+async function loadRegions(): Promise<Record<string, MovingRegion>> {
   try {
     const raw = await AsyncStorage.getItem(MOVING_GEOFENCE_REGIONS_KEY);
     return raw ? JSON.parse(raw) : {};
@@ -56,7 +74,7 @@ async function loadRegions(): Promise<Record<string, { latitude: number; longitu
   }
 }
 
-async function saveRegionsAndSync(regions: Record<string, { latitude: number; longitude: number }>): Promise<void> {
+async function saveRegionsAndSync(regions: Record<string, MovingRegion>): Promise<void> {
   await AsyncStorage.setItem(MOVING_GEOFENCE_REGIONS_KEY, JSON.stringify(regions));
   const entries = Object.entries(regions);
   if (entries.length === 0) {
@@ -69,10 +87,17 @@ async function saveRegionsAndSync(regions: Record<string, { latitude: number; lo
     latitude: coords.latitude,
     longitude: coords.longitude,
     radius: 100,
-    notifyOnEnter: true, // 목적지 100m 진입 → ARRIVED 보조 감지(폴링도 계속 별도로 감시 중)
+    notifyOnEnter: true, // 목적지 100m 진입 → ARRIVED
     notifyOnExit: false,
   }));
   await Location.startGeofencingAsync(MOVING_GEOFENCE_TASK, geofenceRegions);
+}
+
+// 그룹은 폴링이 계속 감시 중이라 해제만으로 충분하고, 개인/막차만 폴링으로 넘긴다.
+async function fallbackIfJourney(key: string, journeyId: number | undefined, markFailure: boolean): Promise<void> {
+  if (journeyId == null) return;
+  dlog('MOVING', `key:${key} 개인/막차 — 폴링으로 전환(${markFailure ? '실패 폴백' : '목적지 경계 대기'})`);
+  await resumeAsPolling(journeyId, undefined, markFailure);
 }
 
 function parseKey(key: string): { journeyId?: number; appointmentId?: number } {
@@ -82,9 +107,8 @@ function parseKey(key: string): { journeyId?: number; appointmentId?: number } {
 }
 
 // MOVING 진입 시 포그라운드(alarmService.ts)/백그라운드(backgroundLocationTask.ts)/DEPARTING EXIT
-// (departingGeofenceTask.ts) 공통 호출. 폴링은 그대로 유지되므로(위 참고) ACTIVE_JOURNEYS_KEY/
-// ACTIVE_APPOINTMENTS_KEY는 건드리지 않는다 — 순수 보조 트리거 등록일 뿐. regions[key] 존재
-// 여부로 이미 등록됐는지 확인하므로, 매 폴링 틱마다 반복 호출해도 안전(2번째부터는 조용히 skip).
+// (departingGeofenceTask.ts) 공통 호출. 폴링 목록(ACTIVE_*_KEY)은 호출부가 관리한다. regions[key]
+// 존재 여부로 이미 등록됐는지 확인하므로, 매 폴링 틱마다 반복 호출해도 안전(2번째부터는 조용히 skip).
 export function enterMovingGeofenceMode(
   key: string,
   destLat: number | undefined,
@@ -97,7 +121,7 @@ export function enterMovingGeofenceMode(
     }
     const regions = await loadRegions();
     if (regions[key]) return;
-    regions[key] = { latitude: destLat, longitude: destLng };
+    regions[key] = { latitude: destLat, longitude: destLng, registeredAt: Date.now() };
     await saveRegionsAndSync(regions);
     dlog('MOVING', `key:${key} 등록 완료 (${destLat.toFixed(6)}, ${destLng.toFixed(6)})`);
   });
@@ -156,10 +180,13 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
     const errorMsg = region?.error ?? 'unknown';
     dlog('MOVING', `지오펜스 등록 실패 감지 — ${errorMsg}`);
     await sendDebugNotification('MOVING 지오펜스 등록 실패 감지', String(errorMsg));
-    // 폴링이 어차피 계속 돌고 있어(MOVING은 폴링 유지) 별도 폴백이 불필요 — 등록 목록만 비운다.
+    const affectedKeys = Object.keys(await loadRegions());
     await withRegionLock(async () => {
       await saveRegionsAndSync({});
     });
+    for (const affectedKey of affectedKeys) {
+      await fallbackIfJourney(affectedKey, parseKey(affectedKey).journeyId, true);
+    }
     return;
   }
 
@@ -178,8 +205,8 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
   await withKeyLock(key, async () => {
     // departingGeofenceTask.ts와 동일한 순서 — "이미 처리됨" 여부부터 확인해서, 동시 발화로
     // 스킵될 이벤트가 불필요하게 GPS 조회 등 뒷단 작업을 먼저 하지 않게 한다.
-    const stillRegistered = key in (await loadRegions());
-    if (!stillRegistered) {
+    const registered = (await loadRegions())[key];
+    if (!registered) {
       dlog('MOVING', `key:${key} 이미 처리됨(동시 발화) — skip`);
       return;
     }
@@ -190,15 +217,13 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
       coords = fresh.coords;
     } catch {}
     if (!coords) {
-      // 폴링이 계속 감시 중이므로(MOVING 유지) DEPARTING/NEARDEST처럼 별도 폴백 로직이 필요 없다 —
-      // 이 보조 지오펜스만 조용히 해제하고, 다음 폴링 틱이 정상적으로 도착을 감지하게 둔다.
-      dlog('MOVING', `key:${key} +${Date.now() - t0}ms 신규 GPS 획득 실패 — 폴링이 계속 감시 중이라 폴백 불필요`);
+      dlog('MOVING', `key:${key} +${Date.now() - t0}ms 신규 GPS 획득 실패`);
       await exitMovingGeofenceMode(key);
+      await fallbackIfJourney(key, journeyId, true);
       return;
     }
 
-    // MOVING은 폴링과 이 보조 지오펜스가 동시에 같은 key를 건드릴 수 있어 다른 지오펜스
-    // 태스크보다 겹침 위험이 더 크다 — 진행 중 상태 확인이 특히 중요.
+    // 그룹은 폴링과 이 지오펜스가 동시에 같은 key를 건드릴 수 있어 진행 중 상태 확인이 특히 중요.
     if (await isInFlight(key)) {
       dlog('MOVING', `key:${key} 이미 진행 중(폴링과 겹침) — 스킵`);
       return;
@@ -220,15 +245,20 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
       if (status === 'ARRIVED') {
         dlog('MOVING', `key:${key} → ARRIVED 확정, 정리`);
         await finishAsArrived(key, journeyId, appointmentId);
+      } else if (journeyId != null
+        && isFarEnoughForMovingGeofence(coords.latitude, coords.longitude, registered.latitude, registered.longitude)
+        && Date.now() - (registered.registeredAt ?? 0) >= RAPID_REFIRE_WINDOW_MS) {
+        dlog('MOVING', `key:${key} 아직 MOVING, 목적지에서 ${HANDOFF_MIN_DISTANCE_M}m 밖 — 지오펜스 재등록`);
+        await enterMovingGeofenceMode(key, registered.latitude, registered.longitude);
+      } else {
+        // 목적지 경계 근처(또는 등록 직후 재발화)라 재등록하면 핑퐁 — 평소 간격 폴링으로 확인하다가,
+        // 폴링이 HANDOFF_MIN_DISTANCE_M 밖에서 MOVING을 받으면 지오펜스로 돌아온다.
+        await fallbackIfJourney(key, journeyId, false);
       }
-      // 여전히 MOVING이면 별도 조치 없음 — 폴링이 계속 감시 중이라 다음 틱에서 자연히 재확인된다.
-      // 이 지오펜스를 다시 등록하지 않는 이유: 이미 경계 안에 있는 상태로 재등록하면 ENTER가 다시
-      // 발생하지 않을 수 있어서다(geofencing-migration-plan.md "지오펜스 등록 시점의 일반 원칙" —
-      // 버그41과 동일 클래스의 문제). MOVING은 폴링이라는 안전망이 이미 있어 재등록 리스크를 감수할
-      // 필요가 없다(DEPARTING/NEARDEST는 폴링이 꺼져 있어 재등록이 필수였던 것과 다른 점).
     } catch (e) {
-      dlog('MOVING', `key:${key} /location 호출 실패 — 폴링이 계속 감시 중이라 폴백 불필요. 에러:${String(e)}`);
+      dlog('MOVING', `key:${key} /location 호출 실패. 에러:${String(e)}`);
       await exitMovingGeofenceMode(key);
+      if (!(e instanceof SessionExpiredError)) await fallbackIfJourney(key, journeyId, true);
     } finally {
       await setInFlight(key, false);
     }

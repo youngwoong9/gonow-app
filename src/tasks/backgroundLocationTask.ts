@@ -11,7 +11,7 @@ import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import type { KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { enterNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { enterDepartingGeofenceMode } from '@/src/tasks/departingGeofenceTask';
-import { enterMovingGeofenceMode, exitMovingGeofenceMode } from '@/src/tasks/movingGeofenceTask';
+import { enterMovingGeofenceMode, exitMovingGeofenceMode, isFarEnoughForMovingGeofence } from '@/src/tasks/movingGeofenceTask';
 import { enterReadyGeofenceMode, exitReadyGeofenceMode } from '@/src/tasks/readyGeofenceTask';
 import { dlog } from '@/src/utils/deviceLogger';
 import ForegroundService from '@/modules/foreground-service';
@@ -977,12 +977,18 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
           await enterDepartingGeofenceMode(key, lat, lng, navInfo[key]?.destLat, navInfo[key]?.destLng);
           removeActiveId(id, undefined).catch(() => {});
         } else if (journey_status === 'MOVING') {
-          // MOVING은 폴링 유지(실시간 ETA 계산 필요) — 목적지 100m ENTER 보조 지오펜스만 추가
-          // 등록. enterMovingGeofenceMode()가
-          // 내부적으로 이미 등록됐는지 확인하므로 매 폴링 틱마다 호출해도 안전(두 번째부터는 내부에서 조용히 skip).
-          dlog('POLLING', `MOVING — journeyId:${id} 폴링 유지, 보조 지오펜스 확인/등록`);
-          await enterMovingGeofenceMode(key, navInfo[key]?.destLat, navInfo[key]?.destLng);
-          remainingJourneys.push(id);
+          // 개인/막차는 MOVING도 목적지 100m ENTER 지오펜스만으로 도착을 감지한다(MOVING 폴링은 그룹
+          // 대시보드 전용). 지오펜스 실패 폴백 등으로 폴링 중 MOVING을 받으면 여기서 다시 넘긴다.
+          const destLat = navInfo[key]?.destLat;
+          const destLng = navInfo[key]?.destLng;
+          if (destLat != null && destLng != null && isFarEnoughForMovingGeofence(lat, lng, destLat, destLng)) {
+            dlog('POLLING', `MOVING — journeyId:${id} 지오펜스로 전환, 폴링 중단`);
+            await enterMovingGeofenceMode(key, destLat, destLng);
+            removeActiveId(id, undefined).catch(() => {});
+          } else {
+            dlog('POLLING', `MOVING — journeyId:${id} 폴링 유지(${destLat == null ? '목적지 좌표 없음' : '목적지 근처'})`);
+            remainingJourneys.push(id);
+          }
         } else if (journey_status === 'READY') {
           // READY — 지오펜싱으로 감시 이관. 방금 이 틱에서 실제로
           // 보낸 좌표(lat,lng)를 앵커로 등록 — 근사치 문제 없음(정확한 GPS 판독값).
