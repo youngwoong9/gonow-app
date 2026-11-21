@@ -28,7 +28,6 @@ export function useDoubleBackToExit(options?: { onBackPressed?: () => boolean; m
         return true; // 이번 뒤로가기는 소비 — 기본 동작을 1회 막음
       });
       return () => sub.remove();
-      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [onBackPressed, message])
   );
 }

@@ -1,18 +1,8 @@
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
-import {
-  FlatList,
-  LayoutChangeEvent,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  useWindowDimensions,
-  View
-} from 'react-native';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const COL_GAP = 12;
@@ -148,7 +138,13 @@ const YearPage = memo(function YearPage({
 });
 
 export default function YearCalendarScreen() {
-  const today = new Date();
+  const now = new Date();
+  const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+  // MainCalendarScreen과 같은 이유로 날짜가 바뀔 때만 새 객체를 만든다.
+  const today = useMemo(() => {
+    const [y, m, d] = todayKey.split('-').map(Number);
+    return new Date(y, m, d);
+  }, [todayKey]);
   const router = useRouter();
   const { setYearMonth } = useCalendarStore();
 
@@ -186,7 +182,7 @@ export default function YearCalendarScreen() {
   const handleMonthPress = useCallback((year: number, month: number) => {
     setYearMonth(year, month);
     router.back();
-  }, []);
+  }, [setYearMonth, router]);
 
   const goToToday = useCallback(() => {
     if (isAtTodayRef.current) {
@@ -196,7 +192,7 @@ export default function YearCalendarScreen() {
       flatListRef.current?.scrollToOffset({ offset: CENTER_INDEX * containerHeightRef.current, animated: true });
       isAtTodayRef.current = true;
     }
-  }, [containerHeight]);
+  }, [today, setYearMonth, router]);
 
   const renderItem = useCallback(({ item }: { item: number }) => {
     const y = today.getFullYear() - CENTER_INDEX + item;
@@ -210,7 +206,7 @@ export default function YearCalendarScreen() {
         onMonthPress={handleMonthPress}
       />
     );
-  }, [containerHeight, handleMonthPress]);
+  }, [containerHeight, handleMonthPress, today]);
 
   return (
     <SafeAreaView className="flex-1 bg-card">

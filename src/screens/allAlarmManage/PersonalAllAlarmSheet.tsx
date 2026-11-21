@@ -113,11 +113,10 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
     } finally {
       setLoaded(true);
     }
-    // alarmVersion 의존 이유: alarmService가 GPS 응답을 받을 때마다(target_time 등 로컬 패치로는
-    // 못 따라잡는 값 포함) 이 값을 올려서 여기서도 다시 불러오게 한다.
-  }, [alarmVersion]);
+  }, []);
 
-  useEffect(() => { loadAlarms(); }, [loadAlarms]);
+  // alarmService가 GPS 응답마다(로컬 패치로 못 따라잡는 target_time 등 포함) alarmVersion을 올려 다시 불러오게 한다.
+  useEffect(() => { loadAlarms(); }, [loadAlarms, alarmVersion]);
 
   // 생성/수정 직후엔 서버가 아직 GPS 응답을 못 받아서 departureAlarmTime이 비어있는 채로
   // 카드가 렌더된다 — alarmService가 실제 GPS 응답을 받는 시점에 재조회 없이 바로 반영한다.

@@ -307,8 +307,13 @@ export default function MainCalendarScreen() {
   // 개인/막차/그룹 아이콘·색상은 alarmTypeMeta.ts가 유일한 소스 — 카드 배지와 항상 같은 값을 쓴다.
   // (테마 불변값이라 STATIC_KIND_META 모듈 상수를 그대로 쓴다 — 파일 상단 주석 참고)
   const KIND_META = STATIC_KIND_META;
-  const today = new Date();
-  const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  // 날짜가 바뀔 때만 새 객체 — 훅 의존성에 넣어도 매 렌더 재실행되지 않고, 자정 이후 첫 렌더에서 갱신된다.
+  const today = useMemo(() => {
+    const [y, m, d] = todayStr.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }, [todayStr]);
   const router = useRouter();
 
   const { selectedYear, selectedMonth, setSelectedDate, setYearMonth, alarmVersion } = useCalendarStore();
@@ -362,13 +367,13 @@ export default function MainCalendarScreen() {
     let y = selectedYear, m = selectedMonth - 1;
     if (m === 0) { m = 12; y -= 1; }
     setYearMonth(y, m);
-  }, [selectedYear, selectedMonth]);
+  }, [selectedYear, selectedMonth, setYearMonth]);
 
   const goNextMonth = useCallback(() => {
     let y = selectedYear, m = selectedMonth + 1;
     if (m === 13) { m = 1; y += 1; }
     setYearMonth(y, m);
-  }, [selectedYear, selectedMonth]);
+  }, [selectedYear, selectedMonth, setYearMonth]);
 
   useEffect(() => {
     if (!isMountedRef.current) return;
@@ -403,7 +408,7 @@ export default function MainCalendarScreen() {
       pendingScrollRef.current = false;
       flatListRef.current?.scrollToOffset({ offset: clampedIndex * containerHeight, animated: true });
     }
-  }, [containerHeight, selectedYear, selectedMonth]);
+  }, [containerHeight, currentIndex]);
 
   useEffect(() => {
     // 달력 표시 범위: 오늘 기준 ±24개월
@@ -559,7 +564,7 @@ export default function MainCalendarScreen() {
         ...(home.data ?? []).map((item) => ({ kind: 'lastTransit' as const, item })),
       ]));
     }).catch(() => {});
-  }, [alarmVersion, todayStr]);
+  }, [alarmVersion, todayStr, today, KIND_META]);
 
   // 1년치를 한 번에 받아 연도가 바뀔 때만 요청한다(fetchHolidays가 연도별로 메모리 캐시).
   useEffect(() => {
@@ -586,7 +591,7 @@ export default function MainCalendarScreen() {
   // 다음 달이 화면에 51% 이상 보이는 순간 바로 발동해서(전환 애니메이션이 채 끝나기 전) 상단
   // 월 표시/건수 갱신이 스와이프 동작과 훨씬 가깝게 맞아떨어진다(2026-08-24, "숫자가 한 템포
   // 늦게 바뀐다" 피드백으로 발견).
-  const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: Array<{ item: number; isViewable: boolean }> }) => {
+  const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: { item: number; isViewable: boolean }[] }) => {
     const visible = viewableItems.find((v) => v.isViewable);
     if (visible == null) return;
     const { year, month } = getYearMonthFromIndex(today.getFullYear(), today.getMonth() + 1, visible.item);
@@ -598,7 +603,7 @@ export default function MainCalendarScreen() {
     }
     setYearMonth(year, month);
     isAtTodayRef.current = year === today.getFullYear() && month === today.getMonth() + 1;
-  }, [selectedYear, selectedMonth]);
+  }, [selectedYear, selectedMonth, setYearMonth, today]);
 
   const goToToday = useCallback(() => {
     if (isAtTodayRef.current) {
@@ -610,7 +615,7 @@ export default function MainCalendarScreen() {
       setSelectedDate(todayStr);
       isAtTodayRef.current = true;
     }
-  }, [todayStr]);
+  }, [todayStr, today, setYearMonth, setSelectedDate]);
 
   // 그룹 초대 유니버설 링크(app/_layout.tsx가 AsyncStorage에 저장해둠)로 들어온 경우 그룹 탭을
   // 참여 화면이 이미 열린 채로 띄운다(2026-09-05 — 이전엔 날짜별 오버레이를 거쳤는데, 참여를
@@ -700,7 +705,7 @@ export default function MainCalendarScreen() {
         alarmCounts={alarmCounts}
       />
     );
-  }, [containerHeight, events, alarmCounts, todayStr]);
+  }, [containerHeight, events, alarmCounts, todayStr, today, setSelectedDate]);
 
   return (
     <SafeAreaView className="flex-1 bg-card">
