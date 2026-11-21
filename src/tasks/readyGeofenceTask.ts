@@ -17,6 +17,8 @@ import {
   markAsGeofenceRegistrationError,
   formatGeofenceError,
   restoreForegroundServiceOnGeofenceWake,
+  isPermanentLocationFailure,
+  stopTrackingOnPermanentFailure,
 } from '@/src/tasks/backgroundLocationTask';
 import { enterNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { enterDepartingGeofenceMode, finishAsArrived } from '@/src/tasks/departingGeofenceTask';
@@ -389,6 +391,11 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
       if (e instanceof SessionExpiredError) {
         dlog('READY', `key:${key} 세션 만료 — 폴백 없이 지오펜스만 해제`);
         await exitReadyGeofenceMode(key);
+        return;
+      }
+      if (isPermanentLocationFailure(e)) {
+        await exitReadyGeofenceMode(key);
+        await stopTrackingOnPermanentFailure(key, journeyId, appointmentId, e);
         return;
       }
       dlog('READY', `key:${key} /location 호출 실패 — 폴백. 에러:${String(e)}`);

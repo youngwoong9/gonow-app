@@ -16,6 +16,8 @@ import {
   markAsGeofenceRegistrationError,
   formatGeofenceError,
   restoreForegroundServiceOnGeofenceWake,
+  isPermanentLocationFailure,
+  stopTrackingOnPermanentFailure,
 } from '@/src/tasks/backgroundLocationTask';
 
 // Doze 모드에서 위치 요청이 응답 없이 무한 대기할 수 있어(실측으로 확인됨 — 백그라운드/종료
@@ -344,6 +346,11 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
       if (e instanceof SessionExpiredError) {
         dlog('NEARDEST', `key:${key} 세션 만료 — 폴백 없이 지오펜스만 해제`);
         await exitNearDestGeofenceMode(key);
+        return;
+      }
+      if (isPermanentLocationFailure(e)) {
+        await exitNearDestGeofenceMode(key);
+        await stopTrackingOnPermanentFailure(key, journeyId, appointmentId, e);
         return;
       }
       dlog('NEARDEST', `key:${key} /location 호출 실패 — 폴백. 에러:${String(e)}`);

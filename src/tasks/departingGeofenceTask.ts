@@ -19,6 +19,8 @@ import {
   markAsGeofenceRegistrationError,
   formatGeofenceError,
   restoreForegroundServiceOnGeofenceWake,
+  isPermanentLocationFailure,
+  stopTrackingOnPermanentFailure,
 } from '@/src/tasks/backgroundLocationTask';
 
 // nearDestGeofenceTask.ts와 동일한 이유(Doze 모드 무한 대기 방지) — 상세 주석은 그쪽 참고.
@@ -430,6 +432,11 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
       if (e instanceof SessionExpiredError) {
         dlog('DEPARTING', `key:${key} 세션 만료 — 폴백 없이 지오펜스만 해제`);
         await exitDepartingGeofenceMode(key);
+        return;
+      }
+      if (isPermanentLocationFailure(e)) {
+        await exitDepartingGeofenceMode(key);
+        await stopTrackingOnPermanentFailure(key, journeyId, appointmentId, e);
         return;
       }
       dlog('DEPARTING', `key:${key} /location 호출 실패 — 폴백. 에러:${String(e)}`);

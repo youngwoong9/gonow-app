@@ -514,6 +514,25 @@ export function notifyTrackingStopped(e: any, destination: string | undefined): 
   sendErrorAlarm('출발 알림을 보낼 수 없어요', `${target} 출발 시간을 직접 확인해 주세요.`).catch(() => {});
 }
 
+// 지오펜스 태스크가 /location 영구 실패(삭제된 알람 등)를 받았을 때 폴백 폴링 없이 바로 추적을 끝낸다.
+// 폴링의 영구 실패 분기와 같은 정리 — 해당 지오펜스 해제는 호출부가 한다.
+export async function stopTrackingOnPermanentFailure(key: string, journeyId: number | undefined, appointmentId: number | undefined, e: any): Promise<void> {
+  dlog('POLLING', `[지오펜스] key:${key} 서버 거부(${e?.status}, code:${e?.code}) — 폴백 없이 추적 종료`);
+  const navRaw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY).catch(() => null);
+  const destination: string | undefined = navRaw ? JSON.parse(navRaw)[key]?.destination : undefined;
+  notifyTrackingStopped(e, destination);
+  try {
+    // 프로세스가 살아있으면 메모리에 남은 러너도 지운다(진짜 헤드리스면 러너가 없어 no-op).
+    const { alarmService } = await import('@/src/services/alarmService');
+    alarmService.forgetIfExists(journeyId, appointmentId);
+  } catch {}
+  await cancelStagedAlarms(key).catch(() => {});
+  await removeAlarmNavInfo(key).catch(() => {});
+  await removeActiveId(journeyId, appointmentId).catch(() => {});
+  await clearFailureStarted(key).catch(() => {});
+  if (!(await hasAnyTrackedAlarm())) await stopBackgroundLocationUpdates().catch(() => {});
+}
+
 // 포그라운드 폴링·백그라운드 폴링·지오펜스 태스크 공용. 토큰은 저장소에서 직접 읽으므로 헤드리스에서도 동작한다.
 // 세션이 확정 만료되면 SessionExpiredError — 호출부는 폴백/재시도 없이 멈춰야 한다(정리는 이미 시작됨).
 export function patchLocation(path: string, lat: number, lng: number) {

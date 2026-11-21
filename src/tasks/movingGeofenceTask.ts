@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 import { sendDebugNotification } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
-import { SESSION_READY_KEY, patchLocation, isInFlight, setInFlight, restoreForegroundServiceOnGeofenceWake } from '@/src/tasks/backgroundLocationTask';
+import { SESSION_READY_KEY, patchLocation, isInFlight, setInFlight, restoreForegroundServiceOnGeofenceWake, isPermanentLocationFailure, stopTrackingOnPermanentFailure } from '@/src/tasks/backgroundLocationTask';
 import { finishAsArrived, resumeAsPolling } from '@/src/tasks/departingGeofenceTask';
 import { SessionExpiredError } from '@/src/store/authStore';
 
@@ -258,7 +258,12 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
     } catch (e) {
       dlog('MOVING', `key:${key} /location 호출 실패. 에러:${String(e)}`);
       await exitMovingGeofenceMode(key);
-      if (!(e instanceof SessionExpiredError)) await fallbackIfJourney(key, journeyId, true);
+      if (e instanceof SessionExpiredError) return;
+      if (isPermanentLocationFailure(e)) {
+        await stopTrackingOnPermanentFailure(key, journeyId, appointmentId, e);
+        return;
+      }
+      await fallbackIfJourney(key, journeyId, true);
     } finally {
       await setInFlight(key, false);
     }
