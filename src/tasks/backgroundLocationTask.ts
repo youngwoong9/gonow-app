@@ -1153,8 +1153,16 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
           await enterDepartingGeofenceMode(key, lat, lng, navInfo[key]?.destLat, navInfo[key]?.destLng);
           removeActiveId(undefined, id).catch(() => {});
         } else if (participant_status === 'MOVING') {
-          dlog('POLLING', `MOVING — appointmentId:${id} 폴링 유지, 보조 지오펜스 확인/등록`);
-          await enterMovingGeofenceMode(key, navInfo[key]?.destLat, navInfo[key]?.destLng);
+          // 그룹 MOVING은 대시보드용 폴링 유지. 보조 지오펜스는 목적지 150m 밖일 때만 건다 —
+          // 경계 근처에서 걸면 등록 즉시 울려 매 틱 핑퐁한다. 이미 등록돼 있으면 내부에서 skip.
+          const destLat = navInfo[key]?.destLat;
+          const destLng = navInfo[key]?.destLng;
+          if (destLat != null && destLng != null && isFarEnoughForMovingGeofence(lat, lng, destLat, destLng)) {
+            dlog('POLLING', `MOVING — appointmentId:${id} 폴링 유지, 보조 지오펜스 확인/등록`);
+            await enterMovingGeofenceMode(key, destLat, destLng);
+          } else {
+            dlog('POLLING', `MOVING — appointmentId:${id} 폴링 유지(목적지 근처라 보조 지오펜스 생략)`);
+          }
           remainingAppointments.push(id);
         } else if (participant_status === 'READY') {
           dlog('POLLING', `READY — appointmentId:${id} 지오펜스로 전환, 폴링 중단`);

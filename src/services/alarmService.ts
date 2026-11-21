@@ -656,6 +656,11 @@ class AlarmRunner {
         // 분기의 동일한 주석 참고.
         this.status = 'READY';
       } else {
+        // 그룹 MOVING: 보조 지오펜스가 경계 근처 재발화로 해제됐어도 150m 밖이면 다시 건다(백그라운드 틱과 동일).
+        if (participant_status === 'MOVING' && this.target.destLat != null && this.target.destLng != null
+          && isFarEnoughForMovingGeofence(lat, lng, this.target.destLat, this.target.destLng)) {
+          enterMovingGeofenceMode(this.currentKey()!, this.target.destLat, this.target.destLng).catch(() => {});
+        }
         this.scheduleNextPoll();
       }
       await this.handleGroupStatus(participant_status, preparation_time, estimated_arrival, interval, which_station, departure_alarm_time);

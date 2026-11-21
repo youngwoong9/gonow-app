@@ -21,6 +21,7 @@ export const MOVING_GEOFENCE_TASK = 'MOVING-GEOFENCE-TASK';
 // key(j_<id>|a_<id>) → 목적지 좌표. 목적지 100m 진입(→ARRIVED) 감지용.
 // 개인/막차: 이 지오펜스가 MOVING의 유일한 도착 감지 수단 — 실패하면 다른 지오펜스처럼 임시 폴링으로 넘긴다.
 // 그룹: MOVING 내내 대시보드용 폴링이 돌고 있어, 도착을 폴링 주기보다 빨리 잡는 보조 트리거다.
+// 재등록 규칙(목적지 150m 밖 + 등록 1분 경과)은 둘 다 같다 — 그룹도 경계 밖에선 빠른 도착 감지를 유지한다.
 const MOVING_GEOFENCE_REGIONS_KEY = 'gonow_moving_geofence_regions';
 
 type MovingRegion = { latitude: number; longitude: number; registeredAt?: number };
@@ -245,14 +246,13 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
       if (status === 'ARRIVED') {
         dlog('MOVING', `key:${key} → ARRIVED 확정, 정리`);
         await finishAsArrived(key, journeyId, appointmentId);
-      } else if (journeyId != null
-        && isFarEnoughForMovingGeofence(coords.latitude, coords.longitude, registered.latitude, registered.longitude)
+      } else if (isFarEnoughForMovingGeofence(coords.latitude, coords.longitude, registered.latitude, registered.longitude)
         && Date.now() - (registered.registeredAt ?? 0) >= RAPID_REFIRE_WINDOW_MS) {
         dlog('MOVING', `key:${key} 아직 MOVING, 목적지에서 ${HANDOFF_MIN_DISTANCE_M}m 밖 — 지오펜스 재등록`);
         await enterMovingGeofenceMode(key, registered.latitude, registered.longitude);
       } else {
         // 목적지 경계 근처(또는 등록 직후 재발화)라 재등록하면 핑퐁 — 평소 간격 폴링으로 확인하다가,
-        // 폴링이 HANDOFF_MIN_DISTANCE_M 밖에서 MOVING을 받으면 지오펜스로 돌아온다.
+        // 폴링이 HANDOFF_MIN_DISTANCE_M 밖에서 MOVING을 받으면 지오펜스를 다시 건다(그룹은 폴링이 이미 돌고 있음).
         await fallbackIfJourney(key, journeyId, false);
       }
     } catch (e) {
