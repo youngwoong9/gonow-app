@@ -167,11 +167,11 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
     } finally {
       setLoaded(true);
     }
-  }, [viewDate, alarmVersion]);
+  }, [viewDate]);
 
   useEffect(() => {
     loadAlarms();
-  }, [loadAlarms]);
+  }, [loadAlarms, alarmVersion]);
 
   // 생성/수정 직후엔 서버가 아직 GPS 응답을 못 받아서 departureAlarmTime이 비어있는 채로
   // 화면이 렌더된다 — 이후 alarmService가 실제 GPS 응답을 받는 시점(수 초~수십 초 뒤)에
