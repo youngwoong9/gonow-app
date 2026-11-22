@@ -236,10 +236,10 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
         alarmService.start({ alarmType, destination: alarm.place, journeyId: alarm.journeyId, destLat: alarm.destLat, destLng: alarm.destLng, transportMode: toTransportMode(alarm.transport === 'car'), isLastMode: alarm.isLastMode, repeatDays: alarm.repeatDays });
       }
     } else if (alarm.appointmentId) {
+      // 그룹 스위치는 다른 참가자의 도착 알림 수신 여부(서버 발송 대상)만 바꾼다 — 내 추적·출발 알람은 그대로.
       appointmentsApi.toggleParticipantAlarm(alarm.appointmentId, newEnabled).catch(() => {
         setter((prev) => prev.map((a) => a.id === alarm.id ? { ...a, enabled: !newEnabled } : a));
       });
-      alarmService.setActive(newEnabled, undefined, alarm.appointmentId);
     }
   };
 

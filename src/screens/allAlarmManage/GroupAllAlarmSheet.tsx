@@ -269,7 +269,6 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
     setAlarms((prev) => prev.map((a) => a.id === id ? { ...a, enabled: newValue } : a));
     try {
       await appointmentsApi.toggleParticipantAlarm(alarm.appointmentId, newValue);
-      alarmService.setActive(newValue, undefined, alarm.appointmentId);
     } catch {
       setAlarms((prev) => prev.map((a) => a.id === id ? { ...a, enabled: alarm.enabled } : a));
     }
