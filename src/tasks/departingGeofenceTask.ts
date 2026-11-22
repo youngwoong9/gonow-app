@@ -9,13 +9,14 @@ import {
   SESSION_READY_KEY,
   ALARM_NAV_INFO_KEY,
   patchLocation,
-  addActiveId,
   removeActiveId,
   removeOrParkAlarmNavInfo,
-  startGpsPolling,
-  isInFlight,
+  waitAndBeginLocationCall,
+  reflectLocationResponse,
   setInFlight,
-  markFailureStarted,
+  clearFailureStarted,
+  resumeKeyPolling,
+  syncTrackingResources,
   markAsGeofenceRegistrationError,
   formatGeofenceError,
   restoreForegroundServiceOnGeofenceWake,
@@ -127,7 +128,7 @@ function parseKey(key: string): { journeyId?: number; appointmentId?: number } {
   return {};
 }
 
-// DEPARTING 진입 시 포그라운드(alarmService.ts)/백그라운드(backgroundLocationTask.ts) 공통 호출.
+// DEPARTING 진입 시 폴링(backgroundLocationTask.ts)과 지오펜스 태스크 공통 호출.
 //
 // anchorLat/Lng 근사치에 대한 참고(지오펜싱 확장 2단계 — READY는 아직 폴링 기반):
 // READY가 지오펜싱으로 전환되기 전까지는(geofencing-migration-plan.md Phase 3, 미착수) 서버가
@@ -207,57 +208,11 @@ export async function reconcileDepartingGeofences(activeKeys: string[]): Promise
   });
 }
 
-// 그룹 MOVING 진입(대시보드 진행률용 폴링), 개인 MOVING 목적지 경계 대기, DEPARTING/MOVING 지오펜스
-// 실패 폴백에서 폴링을 재개한다. nearDestGeofenceTask.ts의 fallbackToPolling()과 동일한 패턴:
-// 포그라운드면 살아있는 러너를 깨워 poll() 루프로 복귀시키고, 백그라운드면 네이티브 GPS 구독을 재개한다.
-// markFailure=false면 실패가 아니므로 빠른 재시도 없이 평소 간격으로 폴링한다.
-export async function resumeAsPolling(journeyId?: number, appointmentId?: number, markFailure = true): Promise<void> {
-  await addActiveId(journeyId, appointmentId);
-  // readyGeofenceTask.ts의 fallbackToPolling()과 동일 이유 — desiredIntervals(서버 기준값)는
-  // 건드리지 않고 실패 시작 시각만 기록해 당분간만 짧게 재시도한다.
-  const key = journeyId != null ? `j_${journeyId}` : `a_${appointmentId}`;
-  if (markFailure) await markFailureStarted(key);
-  if (AppState.currentState === 'active') {
-    try {
-      // 순환 import 회피 — nearDestGeofenceTask.ts의 fallbackToPolling()과 동일한 동적 import 패턴
-      const { alarmService } = await import('@/src/services/alarmService');
-      alarmService.resumeFromGeofence(journeyId, appointmentId, markFailure);
-      return;
-    } catch (e: any) {
-      dlog('DEPARTING', `[DEPARTING 지오펜스] alarmService 동적 import 실패 — 백그라운드 폴링으로 폴백: ${e?.message}`);
-    }
-  }
-  await startGpsPolling().catch((e) => {
-    dlog('DEPARTING', `[DEPARTING 지오펜스] 폴백 위치추적 시작 실패: ${e?.message}`);
-  });
-}
-
-// ARRIVED 전이(목적지 100m 진입) — 더 이상 위치로 할 일이 없으므로 완전히 정리한다. 포그라운드에
-// 살아있는 러너가 있으면 원래 흐름(AlarmRunner.handlePersonalStatus/handleGroupStatus)이
-// cancelRemainingStages()+stop()까지 정확히 처리하도록 resumeFromGeofence()로 넘긴다 — 이 호출이
-// poll()을 한 번 더 만들지만 서버 응답은 멱등이라 무해하다(nearDestGeofenceTask.ts도 이미 같은
-// 방식으로 EXIT 처리와 별개로 재확인 poll을 트리거하는 전례가 있음). 백그라운드/러너가 없을 땐
-// backgroundLocationTask.ts의 ARRIVED 분기와 동일하게 직접 정리한다.
-// movingGeofenceTask.ts(MOVING→ARRIVED 보조 지오펜스)도 동일한 정리 로직이 필요해 재사용한다 —
-// ARRIVED 도달 시 할 일은 어느 상태에서 왔든 똑같기 때문(멱등한 알람 종료 절차).
+// ARRIVED 전이(목적지 100m 진입) — 더 이상 위치로 할 일이 없으므로 완전히 정리한다. READY/DEPARTING/MOVING
+// 지오펜스 전부 이 함수를 공유한다(해당 지오펜스 해제는 호출부가 한다).
 export async function finishAsArrived(key: string, journeyId?: number, appointmentId?: number): Promise<void> {
-  if (AppState.currentState === 'active') {
-    try {
-      const { alarmService } = await import('@/src/services/alarmService');
-      if (alarmService.isRunning(journeyId, appointmentId)) {
-        alarmService.resumeFromGeofence(journeyId, appointmentId);
-        return;
-      }
-    } catch (e: any) {
-      dlog('DEPARTING', `[DEPARTING 지오펜스] alarmService 동적 import 실패 — 직접 정리로 폴백: ${e?.message}`);
-    }
-  }
-  // 프로세스가 살아있는데(스와이프만 하고 완전 종료는 아닌 흔한 케이스) 백그라운드라 위 분기를
-  // 못 탄 경우, AlarmManager.runners에 좀비 러너가 남을 수 있다 — 지우지 않으면 다음 회차
-  // 진입 시 isRunning()이 잘못 true를 반환해서 새 러너 시작 자체가 스킵된다(notifications.ts의
-  // 백그라운드 도착확인 경로는 이미 forgetIfExists()로 이걸 방어하고 있었는데, 이 함수는 빠져
-  // 있었음 — 2026-08-18 코드 리뷰 중 발견). 진짜 헤드리스면 alarmService 동적 import 자체가
-  // 실패하거나 러너가 애초에 없어 조용히 no-op.
+  // 프로세스가 살아있으면 메모리 러너도 지운다 — 남겨두면 다음 회차 진입 시 isRunning()이 잘못 true를 반환해
+  // 새 러너 시작이 스킵된다. 진짜 헤드리스면 러너가 없어 no-op.
   try {
     const { alarmService } = await import('@/src/services/alarmService');
     alarmService.forgetIfExists(journeyId, appointmentId);
@@ -271,6 +226,9 @@ export async function finishAsArrived(key: string, journeyId?: number, appointme
   const parked = await removeOrParkAlarmNavInfo(key).catch(() => false);
   dlog('DEPARTING', `key:${key} ARRIVED 정리 — ${parked ? '반복 여정, nav info 파킹(버그45)' : 'nav info 제거'}`);
   await removeActiveId(journeyId, appointmentId).catch(() => {});
+  await clearFailureStarted(key).catch(() => {});
+  // 마지막 알람이었으면 GPS 구독과 FGS도 끈다.
+  await syncTrackingResources().catch(() => {});
 }
 
 TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
@@ -304,7 +262,7 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
     });
     for (const affectedKey of affectedKeys) {
       const parsed = parseKey(affectedKey);
-      await resumeAsPolling(parsed.journeyId, parsed.appointmentId);
+      await resumeKeyPolling(parsed.journeyId, parsed.appointmentId);
     }
     return;
   }
@@ -352,21 +310,30 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
       dlog('DEPARTING', `key:${key} +${Date.now() - t0}ms 신규 GPS 획득 실패 — 폴백`);
       await sendDebugNotification('신규 GPS 획득 실패 → 폴백', `key:${key}`);
       await exitDepartingGeofenceMode(key);
-      await resumeAsPolling(journeyId, appointmentId);
+      await resumeKeyPolling(journeyId, appointmentId);
       return;
     }
 
-    // readyGeofenceTask.ts와 동일 — 폴링 드라이버와 공유하는 진행 중 상태 확인.
-    if (await isInFlight(key)) {
-      dlog('DEPARTING', `key:${key} 이미 진행 중 — 스킵`);
+    // readyGeofenceTask.ts와 동일 — 진행 중인 호출이 끝나길 기다렸다 이 이벤트의 새 위치로 보낸다.
+    const { began, waitedMs } = await waitAndBeginLocationCall(key);
+    if (!began) {
+      dlog('DEPARTING', `key:${key} 진행 중인 호출이 ${waitedMs}ms 안에 안 끝남 — 스킵`);
       return;
     }
-    await setInFlight(key, true);
+    if (waitedMs > 0) {
+      if (!(key in (await loadRegions()))) {
+        await setInFlight(key, false);
+        dlog('DEPARTING', `key:${key} ${waitedMs}ms 대기 중 폴링이 먼저 처리 — 스킵`);
+        return;
+      }
+      dlog('DEPARTING', `key:${key} 진행 중인 호출 ${waitedMs}ms 대기 후 이어서 처리`);
+    }
     try {
       const response = journeyId != null
         ? await patchLocation(`/api/journeys/${journeyId}/location`, coords.latitude, coords.longitude)
         : await patchLocation(`/api/appointments/${appointmentId}/participants/location`, coords.latitude, coords.longitude);
 
+      reflectLocationResponse(key, journeyId, appointmentId, response?.data);
       const status = journeyId != null ? response?.data?.journey_status : response?.data?.participant_status;
       const departureAlarmTime = response?.data?.departure_alarm_time;
       const elapsed = Date.now() - t0;
@@ -383,11 +350,9 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
         const preparationTime = response?.data?.preparation_time;
         const whichStation = response?.data?.which_station;
         const destName = response?.data?.dest_name;
-        const alarmType: AlarmType = journeyId != null
-          ? (response?.data?.journey_type === 'LAST_TRANSIT' ? 'lastTransit' : 'personal')
-          : 'group';
         const navRawForSync = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY);
         const navForSync = navRawForSync ? JSON.parse(navRawForSync)[key] : undefined;
+        const alarmType: AlarmType = journeyId == null ? 'group' : navForSync?.isLastMode ? 'lastTransit' : 'personal';
         dlog('DEPARTING', `key:${key} 여전히 DEPARTING — 단계별 알람 동기화`);
         await syncStagedAlarms(
           key, alarmType, destName ?? navForSync?.destination,
@@ -407,7 +372,8 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
         // 개인/막차는 이 지오펜스가 유일한 감지 수단이라 목적지 좌표가 없을 때만 폴링으로 대신한다.
         if (appointmentId != null || !hasDest) {
           dlog('DEPARTING', `key:${key} → MOVING 확정, 폴링 재개(${appointmentId != null ? '그룹 대시보드용' : '목적지 좌표 없음'})`);
-          await resumeAsPolling(journeyId, appointmentId);
+          // 실패가 아닌 정상 전이라 빠른 재시도 없이 평소 간격으로 폴링한다.
+          await resumeKeyPolling(journeyId, appointmentId, false);
         } else {
           dlog('DEPARTING', `key:${key} → MOVING 확정, 개인/막차 — 폴링 없이 목적지 지오펜스만 등록`);
         }
@@ -425,7 +391,7 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
         if (nav?.destLat != null && nav?.destLng != null) {
           await enterDepartingGeofenceMode(key, coords.latitude, coords.longitude, nav.destLat, nav.destLng);
         } else {
-          await resumeAsPolling(journeyId, appointmentId);
+          await resumeKeyPolling(journeyId, appointmentId);
         }
       }
     } catch (e) {
@@ -442,7 +408,7 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
       dlog('DEPARTING', `key:${key} /location 호출 실패 — 폴백. 에러:${String(e)}`);
       await sendDebugNotification('/location 호출 실패 → 폴백', `key:${key} 에러:${String(e)}`);
       await exitDepartingGeofenceMode(key);
-      await resumeAsPolling(journeyId, appointmentId);
+      await resumeKeyPolling(journeyId, appointmentId);
     } finally {
       await setInFlight(key, false);
     }

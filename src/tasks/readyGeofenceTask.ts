@@ -9,11 +9,10 @@ import {
   SESSION_READY_KEY,
   ALARM_NAV_INFO_KEY,
   patchLocation,
-  addActiveId,
-  startGpsPolling,
-  isInFlight,
+  resumeKeyPolling,
+  waitAndBeginLocationCall,
+  reflectLocationResponse,
   setInFlight,
-  markFailureStarted,
   markAsGeofenceRegistrationError,
   formatGeofenceError,
   restoreForegroundServiceOnGeofenceWake,
@@ -202,32 +201,9 @@ export async function reconcileReadyGeofences(activeKeys: string[]): Promise<voi
   });
 }
 
-// 지오펜스 등록/GPS 실패 시 폴백 — READY는 원래 폴링 상태였으므로(Phase 3 이전과 동일 경로)
-// 그냥 일반 폴링으로 되돌리면 backgroundLocationTask.ts/alarmService.ts의 기존 READY 처리가
-// 그대로 이어받는다(신규 코드 불필요, else 분기가 이미 처리). departingGeofenceTask.ts의
-// resumeAsPolling()과 동일한 패턴 — 포그라운드에선 AlarmRunner가 GPS를 전담하므로(코드베이스
-// 전역 불변식), 여기서 무조건 네이티브 구독을 켜버리면 포그라운드 중에도 이중으로 GPS가
-// 돌게 된다. 포그라운드면 살아있는 러너를 먼저 깨우고, 그게 안 되면(백그라운드거나 러너가
-// 아예 없을 때) 네이티브 폴링으로 대체한다.
+// 지오펜스 등록/GPS 실패 시 폴백 — 폴링이 다음 응답(READY)에서 지오펜스를 다시 건다.
 async function fallbackToPolling(journeyId?: number, appointmentId?: number): Promise<void> {
-  await addActiveId(journeyId, appointmentId);
-  // desiredIntervals(서버 기준값)는 건드리지 않고 "실패 시작 시각"만 기록한다 — resolveRetryIntervalSec()가
-  // 이 값 기준으로 당분간(처음 3분) 짧은 간격으로 재시도하게 하고, 첫 폴링이 성공하면 바로
-  // 해제돼 기준값으로 돌아간다(backgroundLocationTask.ts 참고).
-  const key = journeyId != null ? `j_${journeyId}` : `a_${appointmentId}`;
-  await markFailureStarted(key);
-  if (AppState.currentState === 'active') {
-    try {
-      const { alarmService } = await import('@/src/services/alarmService');
-      alarmService.resumeFromGeofence(journeyId, appointmentId, true);
-      return;
-    } catch (e: any) {
-      dlog('READY', `alarmService 동적 import 실패 — 백그라운드 폴링으로 폴백: ${e?.message}`);
-    }
-  }
-  await startGpsPolling().catch((e) => {
-    dlog('READY', `폴백 위치추적 시작 실패: ${e?.message}`);
-  });
+  await resumeKeyPolling(journeyId, appointmentId);
 }
 
 TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
@@ -306,26 +282,32 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
       return;
     }
 
-    // 폴링 드라이버와 공유하는 진행 중 상태 확인 — 폴백으로 전환된 폴링과 이 지오펜스 콜백이
-    // 거의 동시에 겹치는 걸 막는다(isInFlight 정의부, backgroundLocationTask.ts 참고).
-    if (await isInFlight(key)) {
-      dlog('READY', `key:${key} 이미 진행 중 — 스킵`);
+    // 폴링 드라이버와 공유하는 진행 중 상태 — 겹친 호출은 이 이벤트 이전 위치를 보낸 것이라 스킵하면
+    // 이번 이탈을 놓친다. 끝나길 기다렸다가, 그사이 폴링이 처리해 지오펜스가 해제됐으면 그만둔다.
+    const { began, waitedMs } = await waitAndBeginLocationCall(key);
+    if (!began) {
+      dlog('READY', `key:${key} 진행 중인 호출이 ${waitedMs}ms 안에 안 끝남 — 스킵`);
       return;
     }
-    await setInFlight(key, true);
+    if (waitedMs > 0) {
+      if (!(key in (await loadRegions()))) {
+        await setInFlight(key, false);
+        dlog('READY', `key:${key} ${waitedMs}ms 대기 중 폴링이 먼저 처리 — 스킵`);
+        return;
+      }
+      dlog('READY', `key:${key} 진행 중인 호출 ${waitedMs}ms 대기 후 이어서 처리`);
+    }
     try {
       const response = journeyId != null
         ? await patchLocation(`/api/journeys/${journeyId}/location`, coords.latitude, coords.longitude)
         : await patchLocation(`/api/appointments/${appointmentId}/participants/location`, coords.latitude, coords.longitude);
 
+      reflectLocationResponse(key, journeyId, appointmentId, response?.data);
       const status = journeyId != null ? response?.data?.journey_status : response?.data?.participant_status;
       const departureAlarmTime = response?.data?.departure_alarm_time;
       const preparationTime = response?.data?.preparation_time;
       const whichStation = response?.data?.which_station;
       const destName = response?.data?.dest_name;
-      const alarmType: AlarmType = journeyId != null
-        ? (response?.data?.journey_type === 'LAST_TRANSIT' ? 'lastTransit' : 'personal')
-        : 'group';
       const elapsed = Date.now() - t0;
       const appStateLabel = AppState.currentState === 'active' ? '포그라운드' : '백그라운드';
       dlog('READY', `key:${key} kind:${kind} +${elapsed}ms /location 응답 status:${status} (${appStateLabel})`);
@@ -333,6 +315,7 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
 
       const navRaw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY);
       const nav = navRaw ? JSON.parse(navRaw)[key] : undefined;
+      const alarmType: AlarmType = journeyId == null ? 'group' : nav?.isLastMode ? 'lastTransit' : 'personal';
 
       // backgroundLocationTask.ts의 순수 GPS 폴링 루프와 달리, 이 지오펜스 태스크는 READY의
       // 실제 상시 재계산 경로(500m 앵커 EXIT)인데도 지금까지 syncStagedAlarms()를 호출하지

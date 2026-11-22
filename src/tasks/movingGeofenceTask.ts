@@ -4,8 +4,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 import { sendDebugNotification } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
-import { SESSION_READY_KEY, patchLocation, isInFlight, setInFlight, restoreForegroundServiceOnGeofenceWake, isPermanentLocationFailure, stopTrackingOnPermanentFailure } from '@/src/tasks/backgroundLocationTask';
-import { finishAsArrived, resumeAsPolling } from '@/src/tasks/departingGeofenceTask';
+import { SESSION_READY_KEY, patchLocation, waitAndBeginLocationCall, reflectLocationResponse, setInFlight, restoreForegroundServiceOnGeofenceWake, isPermanentLocationFailure, stopTrackingOnPermanentFailure, resumeKeyPolling, markAsGeofenceRegistrationError } from '@/src/tasks/backgroundLocationTask';
+import { finishAsArrived } from '@/src/tasks/departingGeofenceTask';
 import { SessionExpiredError } from '@/src/store/authStore';
 
 // nearDestGeofenceTask.ts/departingGeofenceTask.ts와 동일한 이유(Doze 모드 무한 대기 방지).
@@ -91,14 +91,18 @@ async function saveRegionsAndSync(regions: Record<string, MovingRegion>): Promis
     notifyOnEnter: true, // 목적지 100m 진입 → ARRIVED
     notifyOnExit: false,
   }));
-  await Location.startGeofencingAsync(MOVING_GEOFENCE_TASK, geofenceRegions);
+  try {
+    await Location.startGeofencingAsync(MOVING_GEOFENCE_TASK, geofenceRegions);
+  } catch (e) {
+    throw markAsGeofenceRegistrationError(e);
+  }
 }
 
 // 그룹은 폴링이 계속 감시 중이라 해제만으로 충분하고, 개인/막차만 폴링으로 넘긴다.
 async function fallbackIfJourney(key: string, journeyId: number | undefined, markFailure: boolean): Promise<void> {
   if (journeyId == null) return;
   dlog('MOVING', `key:${key} 개인/막차 — 폴링으로 전환(${markFailure ? '실패 폴백' : '목적지 경계 대기'})`);
-  await resumeAsPolling(journeyId, undefined, markFailure);
+  await resumeKeyPolling(journeyId, undefined, markFailure);
 }
 
 function parseKey(key: string): { journeyId?: number; appointmentId?: number } {
@@ -107,7 +111,7 @@ function parseKey(key: string): { journeyId?: number; appointmentId?: number } {
   return {};
 }
 
-// MOVING 진입 시 포그라운드(alarmService.ts)/백그라운드(backgroundLocationTask.ts)/DEPARTING EXIT
+// MOVING 진입 시 폴링(backgroundLocationTask.ts)/DEPARTING EXIT
 // (departingGeofenceTask.ts) 공통 호출. 폴링 목록(ACTIVE_*_KEY)은 호출부가 관리한다. regions[key]
 // 존재 여부로 이미 등록됐는지 확인하므로, 매 폴링 틱마다 반복 호출해도 안전(2번째부터는 조용히 skip).
 export function enterMovingGeofenceMode(
@@ -123,7 +127,14 @@ export function enterMovingGeofenceMode(
     const regions = await loadRegions();
     if (regions[key]) return;
     regions[key] = { latitude: destLat, longitude: destLng, registeredAt: Date.now() };
-    await saveRegionsAndSync(regions);
+    try {
+      await saveRegionsAndSync(regions);
+    } catch (e) {
+      // 저장소부터 먼저 쓰므로 롤백하지 않으면 위 "이미 등록" 검사가 다음 시도를 영원히 막는다.
+      delete regions[key];
+      await AsyncStorage.setItem(MOVING_GEOFENCE_REGIONS_KEY, JSON.stringify(regions)).catch(() => {});
+      throw e;
+    }
     dlog('MOVING', `key:${key} 등록 완료 (${destLat.toFixed(6)}, ${destLng.toFixed(6)})`);
   });
 }
@@ -224,17 +235,26 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
       return;
     }
 
-    // 그룹은 폴링과 이 지오펜스가 동시에 같은 key를 건드릴 수 있어 진행 중 상태 확인이 특히 중요.
-    if (await isInFlight(key)) {
-      dlog('MOVING', `key:${key} 이미 진행 중(폴링과 겹침) — 스킵`);
+    // 그룹은 MOVING 내내 폴링이 돌아 겹치기 쉽다 — 폴링이 보낸 건 진입 전 위치라 기다렸다 새 위치로 다시 보낸다.
+    const { began, waitedMs } = await waitAndBeginLocationCall(key);
+    if (!began) {
+      dlog('MOVING', `key:${key} 진행 중인 호출이 ${waitedMs}ms 안에 안 끝남 — 스킵`);
       return;
     }
-    await setInFlight(key, true);
+    if (waitedMs > 0) {
+      if (!(key in (await loadRegions()))) {
+        await setInFlight(key, false);
+        dlog('MOVING', `key:${key} ${waitedMs}ms 대기 중 폴링이 먼저 처리 — 스킵`);
+        return;
+      }
+      dlog('MOVING', `key:${key} 진행 중인 호출 ${waitedMs}ms 대기 후 이어서 처리`);
+    }
     try {
       const response = journeyId != null
         ? await patchLocation(`/api/journeys/${journeyId}/location`, coords.latitude, coords.longitude)
         : await patchLocation(`/api/appointments/${appointmentId}/participants/location`, coords.latitude, coords.longitude);
 
+      reflectLocationResponse(key, journeyId, appointmentId, response?.data);
       const status = journeyId != null ? response?.data?.journey_status : response?.data?.participant_status;
       const elapsed = Date.now() - t0;
       const appStateLabel = AppState.currentState === 'active' ? '포그라운드' : '백그라운드';

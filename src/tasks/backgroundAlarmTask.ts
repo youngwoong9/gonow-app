@@ -9,6 +9,8 @@ import {
   ALARM_NAV_INFO_KEY,
   saveAlarmNavInfo,
   fetchAppointmentDestination,
+  resetPollingState,
+  pollOnceNow,
 } from '@/src/tasks/backgroundLocationTask';
 import { exitNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { getReadyAnchor, exitReadyGeofenceMode } from '@/src/tasks/readyGeofenceTask';
@@ -150,8 +152,12 @@ TaskManager.defineTask(BACKGROUND_ALARM_TASK, async ({ data, error }) => {
       console.log(`[BACKGROUND_ALARM_TASK] appointmentId:${appointmentId} 목적지 재조회 오류: ${e?.message ?? e}`);
     }
 
+    // 이전 일정의 마지막 호출 시각·서버 주기가 남아 있으면 게이트가 재계산을 최대 인터벌만큼 미룬다.
+    await resetPollingState(key);
     await addActiveId(undefined, appointmentId);
     await startGpsPolling();
+    // 다음 틱을 기다리지 않고 지금 위치로 바로 계산한다. 백그라운드 측정이 안 되면 내부 폴백이 구독에 넘긴다.
+    await pollOnceNow(key, 'host_edit_fcm').catch(() => {});
     return;
   }
 

@@ -13,8 +13,8 @@ const appointmentsApi = createAppointmentsApi();
 
 const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
 
-// 실제 좌표 갱신 주기(MOVING 기준 플라스크 동적 interval)보다 빠르게 돌려봐야 체감 차이가
-// 없어 네이버지도 경로 카드와 동일한 15초로 고정.
+// 이 조회가 서버에 "내가 대시보드를 보는 중" 표시(TTL 40초)를 남겨 다른 참가자들의 폴링을 15초로 당긴다 —
+// 이 주기를 늘리면 서버 TTL도 함께 검토할 것. 네이버지도 경로 카드와 동일한 15초.
 const AUTO_REFRESH_INTERVAL_MS = 15000;
 
 // 이 중 하나라도 있으면 다음 폴링에서 뭔가 바뀔 가능성이 있다는 뜻 — SCHEDULED/ARRIVED만

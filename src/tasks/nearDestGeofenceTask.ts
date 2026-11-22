@@ -8,11 +8,10 @@ import { dlog } from '@/src/utils/deviceLogger';
 import {
   SESSION_READY_KEY,
   patchLocation,
-  addActiveId,
-  startGpsPolling,
-  isInFlight,
+  resumeKeyPolling,
+  waitAndBeginLocationCall,
+  reflectLocationResponse,
   setInFlight,
-  markFailureStarted,
   markAsGeofenceRegistrationError,
   formatGeofenceError,
   restoreForegroundServiceOnGeofenceWake,
@@ -37,8 +36,8 @@ export const NEARDEST_GEOFENCE_TASK = 'NEARDEST-GEOFENCE-TASK';
 // 등록된 region의 단일 진실 공급원(source of truth) 역할을 한다.
 const NEARDEST_GEOFENCE_REGIONS_KEY = 'gonow_neardest_geofence_regions'; // Record<key, {latitude, longitude}>
 
-// 포그라운드(alarmService.ts NEARDEST 최초 감지·EXIT 응답 처리)와 백그라운드
-// (backgroundLocationTask.ts NEARDEST 최초 감지)가 이 목록을 동시에 고칠 수 있어
+// 폴링(backgroundLocationTask.ts NEARDEST 최초 감지)과 이 파일의 EXIT 처리가
+// 이 목록을 동시에 고칠 수 있어
 // backgroundLocationTask.ts의 withNavInfoLock과 동일한 패턴으로 직렬화한다.
 let regionLockQueue: Promise<void> = Promise.resolve();
 function withRegionLock(fn: () => Promise<void>): Promise<void> {
@@ -102,17 +101,12 @@ function parseKey(key: string): { journeyId?: number; appointmentId?: number } {
   return {};
 }
 
-// NEARDEST 최초 진입 시 포그라운드(alarmService.ts)/백그라운드(backgroundLocationTask.ts)
-// 공통으로 호출 — 지오펜스 등록 + 도착 확인 알림 발송을 여기 한 곳으로 모아서, 기존에
-// 백그라운드 경로엔 도착 확인 알림이 아예 없던 결함도 같이 해소한다.
+// NEARDEST 최초 진입 시 폴링(backgroundLocationTask.ts)이 호출 — 지오펜스 등록과 도착 확인 알림 발송을 여기 한 곳에서 한다.
 export function enterNearDestGeofenceMode(
   key: string,
   destLat: number | undefined,
   destLng: number | undefined,
   destination: string | undefined,
-  // 그룹 참가자 개인 알람 스위치(isActive) 반영용 — false면 지오펜스 등록/추적은 그대로 하되
-  // 알림만 억제(기존 handleGroupStatus의 "추적은 계속, 알림만 끔" 정책과 동일하게 유지)
-  notify = true,
 ): Promise<void> {
   return withRegionLock(async () => {
     if (destLat == null || destLng == null) {
@@ -138,7 +132,6 @@ export function enterNearDestGeofenceMode(
     }
     dlog('NEARDEST', `key:${key} 등록 완료 (${destLat.toFixed(6)}, ${destLng.toFixed(6)})`);
 
-    if (!notify) return;
     const { journeyId, appointmentId } = parseKey(key);
     sendArrivalCheckAlarm(destination ?? '목적지', journeyId, appointmentId).catch(() => {});
   });
@@ -184,52 +177,8 @@ export async function reconcileNearDestGeofences(activeKeys: string[]): Promise<
 // 되돌린다 — 지오펜스 EXIT는 폴링과 달리 재시도가 없는 단발 이벤트라, 실패를 그냥 버리지
 // 않고 알려진 안정적 경로(기존 폴링)로 폴백시키는 게 안전하다.
 async function fallbackToPolling(journeyId?: number, appointmentId?: number): Promise<void> {
-  // 2026-08-14(재검토, 실기기로 발견 — 되돌림): 예전엔 여기서 DESIRED_INTERVALS_KEY를 강제로
-  // 지워서 EXIT 직후 기본값(30초)부터 다시 시작하게 했는데, 지운 직후 서버가 "interval:null"
-  // (변경 없음)로 응답하면 복구가 안 돼 영구히 그 값에 갇히는 부작용이 있었다. 지금은
-  // desiredIntervals(서버 기준값) 자체를 절대 안 건드리고, 실패 시작 시각만 별도로 기록해
-  // 당분간만 짧게 재시도한다(markFailureStarted/resolveRetryIntervalSec, backgroundLocationTask.ts
-  // 참고) — READY/DEPARTING 폴백과 동일한 방식이라 NEARDEST만 다르게 취급할 이유가 없다.
-  const key = journeyId != null ? `j_${journeyId}` : `a_${appointmentId}`;
-  await markFailureStarted(key);
-
-  // backgroundLocationTask.ts의 잠금 걸린 공용 함수를 그대로 재사용 — 백그라운드 틱/alarmService
-  // 시작·종료와 같은 큐를 타야 통째 덮어쓰기로 서로의 갱신을 유실시키는 일이 없다.
-  await addActiveId(journeyId, appointmentId);
-
-  if (AppState.currentState === 'active') {
-    // 2026-08-14: 화면에 뜨는 알림은 EXIT 처리 완료 알림(AppState 필드 포함, 위 TaskManager.defineTask
-    // 안)에 이미 나가므로 여기서 별도 알림을 또 보내면 사실상 같은 정보가 알림 두 개로 쪼개져
-    // 나오는 것 — adb로 상세 추적할 때만 필요한 로그로 남긴다.
-    dlog('NEARDEST', `[NEARDEST 지오펜스] fallbackToPolling — 포그라운드 경로(resumeFromGeofence) 선택 — j:${journeyId ?? '-'} a:${appointmentId ?? '-'}`);
-    try {
-      // 순환 import 회피 — notifications.ts의 onBackgroundEvent와 동일한 동적 import 패턴
-      const { alarmService } = await import('@/src/services/alarmService');
-      alarmService.resumeFromGeofence(journeyId, appointmentId, true);
-      return;
-    } catch (e: any) {
-      // dev-client(Metro 번들러) 환경은 일부 모듈을 그때그때 Metro 서버에서 받아오는데, USB가
-      // 빠져있거나 같은 네트워크가 아니면 이 동적 import 자체가 실패한다(실측:
-      // LoadBundleFromServerRequestError — 2026-08-13 실외 테스트 중 재현, 예외가 안 잡혀서
-      // TaskManager 태스크 전체가 죽었었음). EAS 빌드(프로덕션/preview)는 모든 JS가 빌드
-      // 시점에 정적으로 번들링돼 있어 이 실패 자체가 발생하지 않는 dev-client 전용 케이스다.
-      // 여기서 그냥 던지면 addActiveId()까지는 이미 반영됐는데도 폴링이 전혀 재개 안 된 채
-      // 다음 포그라운드 전환까지 방치되므로, 실패 시 아래 백그라운드 폴링 경로로 폴백시켜
-      // 최소한의 복구 수단을 보장한다.
-      dlog('NEARDEST', `[NEARDEST 지오펜스] alarmService 동적 import 실패 — 백그라운드 폴링으로 폴백: ${e?.message}`);
-    }
-  }
-
-  // backgroundLocationTask.ts의 공용 함수를 그대로 재사용 — foregroundService 옵션 없이만
-  // 시작하므로(Android 정책상 백그라운드에서 포그라운드 서비스 시작 불가) 여기서도 안전하고,
-  // 2026-08-14(버그3/8)부터는 하드코딩된 30초 대신 getMinDesiredIntervalMs() 기준 동적
-  // interval로 시작한다 — 방금 위에서 addActiveId()로 이 key를 추가했으니 그 값이 이미
-  // 최솟값 계산에 반영된다. 이미 실행 중이면 내부에서 interval 변경 여부만 확인하고 필요
-  // 시에만 재시작하므로 매번 호출해도 안전.
-  dlog('NEARDEST', `[NEARDEST 지오펜스] fallbackToPolling — 백그라운드 경로(startGpsPolling) 선택 — j:${journeyId ?? '-'} a:${appointmentId ?? '-'}`);
-  await startGpsPolling().catch((e) => {
-    dlog('NEARDEST', `[NEARDEST 지오펜스] 폴백 위치추적 시작 실패: ${e?.message}`);
-  });
+  dlog('NEARDEST', `[NEARDEST 지오펜스] fallbackToPolling — j:${journeyId ?? '-'} a:${appointmentId ?? '-'}`);
+  await resumeKeyPolling(journeyId, appointmentId);
 }
 
 TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
@@ -315,17 +264,26 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
       return;
     }
 
-    // readyGeofenceTask.ts와 동일 — 폴링 드라이버와 공유하는 진행 중 상태 확인.
-    if (await isInFlight(key)) {
-      dlog('NEARDEST', `key:${key} 이미 진행 중 — 스킵`);
+    // readyGeofenceTask.ts와 동일 — 진행 중인 호출이 끝나길 기다렸다 이 이벤트의 새 위치로 보낸다.
+    const { began, waitedMs } = await waitAndBeginLocationCall(key);
+    if (!began) {
+      dlog('NEARDEST', `key:${key} 진행 중인 호출이 ${waitedMs}ms 안에 안 끝남 — 스킵`);
       return;
     }
-    await setInFlight(key, true);
+    if (waitedMs > 0) {
+      if (!(key in (await loadRegions()))) {
+        await setInFlight(key, false);
+        dlog('NEARDEST', `key:${key} ${waitedMs}ms 대기 중 폴링이 먼저 처리 — 스킵`);
+        return;
+      }
+      dlog('NEARDEST', `key:${key} 진행 중인 호출 ${waitedMs}ms 대기 후 이어서 처리`);
+    }
     try {
       const response = journeyId != null
         ? await patchLocation(`/api/journeys/${journeyId}/location`, coords.latitude, coords.longitude)
         : await patchLocation(`/api/appointments/${appointmentId}/participants/location`, coords.latitude, coords.longitude);
 
+      reflectLocationResponse(key, journeyId, appointmentId, response?.data);
       const status = journeyId != null ? response?.data?.journey_status : response?.data?.participant_status;
       const elapsed = Date.now() - t0;
       // 2026-08-14(사용자 요청): 알림에서 "AppState:background" 같은 raw 값 대신, 화면에서 바로
