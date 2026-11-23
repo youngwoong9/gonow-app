@@ -208,8 +208,9 @@ export type JourneyDetail = {
   transport_type: TransportType;
   repeat_days: number;
   is_active: boolean;
-  // 서버 캐시(RouteCandidateStore)에서 복원한 값 — 로그아웃/재설치로 로컬 캐시(routeCandidatesStore)가
-  // 비어있을 때 복원 플로우가 이 상세조회로 다시 채운다. 캐시가 없으면(ARRIVED 이후 등) 전부 null.
+  // 서버 캐시(RouteCandidateStore, 다음 새벽 5시 만료)에서 복원한 값 — 앱을 켤 때 복원 플로우
+  // (restoreReadyAlarms)가 스위치 OFF 알람까지 포함해 이 상세조회로 인메모리 routeCandidatesStore를 채운다. 캐시가 없으면
+  // (ARRIVED 이후, 5시 만료 등) 전부 null.
   candidates?: RouteCandidate[];
   no_candidates_reason?: string | null;
   origin_name?: string | null;

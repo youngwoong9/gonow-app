@@ -354,7 +354,7 @@ class AlarmManager {
     }
     // 러너가 이번 세션에서 실제 폴링에 한 번도 성공 못 했으면 status가 start()의 초기값
     // 'SCHEDULED' 그대로다 — 이 상태에서는 lastPreparationTime도 아직 진짜 값이 아니라
-    // start()가 넣어둔 기본값 0이라(콜드스타트 직후, routeCandidatesStore에 영속된 후보
+    // start()가 넣어둔 기본값 0이라(콜드스타트 직후, 서버에서 복원한 후보
     // 카드를 첫 폴링이 끝나기 전에 곧바로 탭하면 재현됨), 그대로
     // syncStages를 돌리면 준비시간 0분으로 잘못 예약된다. 서버엔 이미 selectPriority가
     // departureAlarmTime을 반영했으니, 로컬 재등록은 다음 실제 폴링(곧 온다)에 맡기고
@@ -521,19 +521,38 @@ setAlarmRunnerBridge({
   forget: (journeyId, appointmentId) => alarmService.forgetIfExists(journeyId, appointmentId),
 });
 
-// 로컬 캐시(routeCandidatesStore)가 이미 있으면 서버를 다시 안 부른다 — 상세조회 복원은
-// 로그아웃/재설치 등으로 로컬 캐시를 잃었을 때만 의미가 있다.
+// 인메모리 routeCandidatesStore에 이미 있거나(이번 앱 실행 중 폴링이 채운 경우) 이미 한 번
+// 시도했는데 서버에도 후보가 없었으면 다시 부르지 않는다 — 앱을 새로 켜면 저장소가 비어 있어
+// 서버 캐시로 채워진다.
 async function hydrateCandidatesFromServer(
   key: string,
   fetchCache: () => Promise<{ candidates?: RouteCandidate[] | null; noCandidatesReason?: string | null; originName?: string | null } | null>,
 ): Promise<void> {
-  if (useRouteCandidatesStore.getState().getCandidates(key)) return;
+  const store = useRouteCandidatesStore.getState();
+  if (store.getCandidates(key) || store.hydrateTried[key]) return;
   try {
     const cache = await fetchCache();
     if (!cache) return;
-    await useRouteCandidatesStore.getState().setCandidates(key, cache.candidates ?? null, null, cache.noCandidatesReason ?? null, cache.originName ?? null);
+    await store.setCandidates(key, cache.candidates ?? null, null, cache.noCandidatesReason ?? null, cache.originName ?? null);
+    if (!useRouteCandidatesStore.getState().getCandidates(key)) store.markHydrateTried(key);
   } catch (e: any) {
     dlog('FOREGROUND', `[restoreReadyAlarms] 후보 캐시 복원 실패 — key:${key}, reason:${e?.message ?? e}`);
+  }
+}
+
+async function hydrateCandidatesForAlarm(a: AlarmItem): Promise<void> {
+  if (a.alarm_type === 'GROUP' && a.appointment_id != null) {
+    await hydrateCandidatesFromServer(`a_${a.appointment_id}`, async () => {
+      const detail = await createAppointmentsApi().getAppointment(a.appointment_id!);
+      if (!detail.data) return null;
+      return { candidates: detail.data.my_candidates, noCandidatesReason: detail.data.my_no_candidates_reason, originName: detail.data.my_origin_name };
+    });
+  } else if (a.journey_id != null) {
+    await hydrateCandidatesFromServer(`j_${a.journey_id}`, async () => {
+      const detail = await createJourneysApi().getJourney(a.journey_id!);
+      if (!detail.data) return null;
+      return { candidates: detail.data.candidates, noCandidatesReason: detail.data.no_candidates_reason, originName: detail.data.origin_name };
+    });
   }
 }
 
@@ -550,8 +569,6 @@ async function hydrateCandidatesFromServer(
 // 재사용하도록 전체 알람 목록을 그대로 돌려준다.
 export async function restoreReadyAlarms(): Promise<AlarmItem[]> {
   const alarmsApi = createAlarmsApi();
-  const journeysApi = createJourneysApi();
-  const appointmentsApi = createAppointmentsApi();
 
   let allAlarms: AlarmItem[];
   try {
@@ -582,11 +599,7 @@ export async function restoreReadyAlarms(): Promise<AlarmItem[]> {
 
   for (const a of readyItems) {
     if (a.alarm_type === 'GROUP' && a.appointment_id != null) {
-      await hydrateCandidatesFromServer(`a_${a.appointment_id}`, async () => {
-        const detail = await appointmentsApi.getAppointment(a.appointment_id!);
-        if (!detail.data) return null;
-        return { candidates: detail.data.my_candidates, noCandidatesReason: detail.data.my_no_candidates_reason, originName: detail.data.my_origin_name };
-      });
+      await hydrateCandidatesForAlarm(a);
       if (alarmService.isRunning(undefined, a.appointment_id)) {
         dlog('FOREGROUND', `[restoreReadyAlarms] appointmentId:${a.appointment_id} 이미 실행 중 — start() 스킵`);
         continue;
@@ -598,11 +611,7 @@ export async function restoreReadyAlarms(): Promise<AlarmItem[]> {
       dlog('FOREGROUND', `[restoreReadyAlarms] appointmentId:${a.appointment_id} start() 호출`);
       alarmService.start({ alarmType: 'group', destination: a.dest_name, appointmentId: a.appointment_id, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING') });
     } else if (a.alarm_type === 'LAST_TRANSIT' && a.journey_id != null) {
-      await hydrateCandidatesFromServer(`j_${a.journey_id}`, async () => {
-        const detail = await journeysApi.getJourney(a.journey_id!);
-        if (!detail.data) return null;
-        return { candidates: detail.data.candidates, noCandidatesReason: detail.data.no_candidates_reason, originName: detail.data.origin_name };
-      });
+      await hydrateCandidatesForAlarm(a);
       if (alarmService.isRunning(a.journey_id)) {
         dlog('FOREGROUND', `[restoreReadyAlarms] journeyId:${a.journey_id}(LAST_TRANSIT) 이미 실행 중 — start() 스킵`);
         continue;
@@ -614,11 +623,7 @@ export async function restoreReadyAlarms(): Promise<AlarmItem[]> {
       dlog('FOREGROUND', `[restoreReadyAlarms] journeyId:${a.journey_id}(LAST_TRANSIT) start() 호출`);
       alarmService.start({ alarmType: 'lastTransit', destination: a.dest_name, journeyId: a.journey_id, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING'), isLastMode: true, repeatDays: a.repeat_days ?? undefined });
     } else if (a.alarm_type === 'PERSONAL' && a.journey_id != null) {
-      await hydrateCandidatesFromServer(`j_${a.journey_id}`, async () => {
-        const detail = await journeysApi.getJourney(a.journey_id!);
-        if (!detail.data) return null;
-        return { candidates: detail.data.candidates, noCandidatesReason: detail.data.no_candidates_reason, originName: detail.data.origin_name };
-      });
+      await hydrateCandidatesForAlarm(a);
       if (alarmService.isRunning(a.journey_id)) {
         dlog('FOREGROUND', `[restoreReadyAlarms] journeyId:${a.journey_id}(PERSONAL) 이미 실행 중 — start() 스킵`);
         continue;
@@ -635,6 +640,11 @@ export async function restoreReadyAlarms(): Promise<AlarmItem[]> {
   // alarmService.start()는 runner를 map에 동기적으로 등록하므로, 위 루프 직후 시점에 이미
   // 새로 복원된 알람들이 반영돼있음 — 여기서 FGS 필요 여부 재점검
   alarmService.syncForegroundService().catch(() => {});
+
+  // 추적이 꺼진(스위치 OFF) 알람도 서버에 후보 캐시가 남아 있으므로 경로 화면에서 볼 수 있게 채운다.
+  const untrackedWithCandidates = allAlarms.filter((a) =>
+    ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'].includes(a.my_status) && !readyItems.includes(a));
+  await Promise.all(untrackedWithCandidates.map((a) => hydrateCandidatesForAlarm(a)));
 
   return allAlarms;
 }
