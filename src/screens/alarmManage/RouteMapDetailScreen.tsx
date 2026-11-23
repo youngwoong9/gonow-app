@@ -18,6 +18,7 @@ import {
 import { useMyLocationOverlay, fitCameraToCoords, RouteEndpointMarker, StationMarker } from '@/src/components/alarmManage/routeMapShared';
 import { useThemeColors, useIsDarkMode, type ThemeColors } from '@/src/hooks/useThemeColors';
 import { dlog } from '@/src/utils/deviceLogger';
+import { loadRouteShapeCached, routeShapeCacheKey } from '@/src/utils/routeShapeCache';
 import { Feather, Ionicons, MaterialIcons } from '@expo/vector-icons';
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import {
@@ -102,9 +103,9 @@ function RouteMapDetailContent({ candidate, destination, originName, onBack }: {
   const mapRef = useRef<NaverMapViewRef>(null);
   const { myPosition, locationOverlay } = useMyLocationOverlay();
 
-  // SUBWAY/BUS 공통 — 승차 구간 좌표를 후보 계산 시점에 안 실어보낸다(loadLane 지연
-  // 로딩) — 이 화면이 열릴 때(=유저가 실제로 "동선 보기"를 눌렀을 때)만 온디맨드로
-  // 받아온다. 응답은 요청 legs와 길이·순서가 항상 같다(실패한 leg는 null) — 색은
+  // SUBWAY/BUS 공통 — 승차 구간 좌표를 후보 응답에 안 실어보낸다 — 이 화면이 열릴
+  // 때(=유저가 실제로 "동선 보기"를 눌렀을 때)만 온디맨드로 받아온다(서버가 후보 계산 때
+  // 저장해 둔 값을 읽을 뿐 외부 호출은 없다). 응답은 요청 legs와 길이·순서가 항상 같다(실패한 leg는 null) — 색은
   // 이 응답이 아니라 같은 인덱스의
   // 요청 legs(= candidate.ride_lane_legs)의 mode/bus_type으로 결정한다.
   const [rideLegs, setRideLegs] = useState<({ line_name: string; coords: { lat: number; lng: number }[] } | null)[] | null>(null);
@@ -117,9 +118,13 @@ function RouteMapDetailContent({ candidate, destination, originName, onBack }: {
     setLoadingRideCoords(true);
     const modes = legs.map((l) => l.mode ?? 'SUBWAY').join(',');
     dlog('ROUTE_SHAPE', `[요청] route_id=${candidate.route_id} legs=${legs.length}(${modes})`);
-    journeysApi.getSubwayRouteShape(legs)
-      .then((res) => {
-        const result = res.data?.legs ?? [];
+    const { promise, hit } = loadRouteShapeCached(
+      routeShapeCacheKey(candidate.route_id, legs),
+      () => journeysApi.getSubwayRouteShape(legs).then((res) => res.data?.legs ?? []),
+    );
+    if (hit) dlog('ROUTE_SHAPE', `[메모리 캐시 히트] route_id=${candidate.route_id}`);
+    promise
+      .then((result) => {
         if (!cancelled) setRideLegs(result);
         const failed = result.filter((r) => !r || r.coords.length < 2).length;
         dlog('ROUTE_SHAPE', `[응답] route_id=${candidate.route_id} 성공=${result.length - failed}/${result.length} 실패=${failed}`);
@@ -207,7 +212,7 @@ function RouteMapDetailContent({ candidate, destination, originName, onBack }: {
   // leg의 endName(환승역)만 뽑는다 — 중간 환승역은 "leg[i].endName == leg[i+1].startName"이
   // 항상 성립하므로(같은 물리적 역), 마지막 leg만 건너뛰면 중복 없이 전부 나온다. 좌표는
   // 온디맨드로 받아온 rideLegs[i]의 첫/끝 좌표를 쓴다 — leg 자체의 좌표(candidate.ride_lane_legs)엔
-  // 좌표가 없고 이름만 있다(동선 보기 지연 로딩 설계).
+  // 좌표가 없고 이름만 있다(동선 보기 온디맨드 조회 설계).
   const stationMarkers = useMemo(() => {
     if (!legs || legs.length === 0 || !rideLegs) return [];
     const markers: { lat: number; lng: number; name: string; color: string; mode: 'SUBWAY' | 'BUS' }[] = [];
@@ -226,8 +231,8 @@ function RouteMapDetailContent({ candidate, destination, originName, onBack }: {
         const mode = nextLeg.mode === 'BUS' ? 'BUS' : 'SUBWAY';
         const color = mode === 'BUS' ? BUS_SEGMENT_COLOR : getSubwayLineColor(nextLeg.lane_id);
         // 좌표도 색과 마찬가지로 "다음 leg"를 기준으로 삼는다 — leg i(방금 탄 구간)와
-        // leg i+1(갈아탈 구간)은 각자 독립적인 ODsay loadLane 호출로 따로 받아온
-        // 좌표라, leg i의 끝점이 leg i+1이 실제로 그려지는 시작점과 다를 수 있다(색은
+        // leg i+1(갈아탈 구간)은 각자 독립적인 leg 단위 좌표라, leg i의 끝점이
+        // leg i+1이 실제로 그려지는 시작점과 다를 수 있다(색은
         // 다음 노선인데 위치는 "방금 탄 구간 끝"에 찍혀서 환승 직전처럼 보이는 문제).
         // leg i+1 좌표가 아직 없으면(온디맨드 로딩
         // 중/실패) leg i의 끝점으로 폴백한다.
