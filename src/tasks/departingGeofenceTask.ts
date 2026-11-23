@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 import { SessionExpiredError } from '@/src/store/authStore';
 import { sendDebugNotification, cancelStagedAlarms, syncStagedAlarms, AlarmType } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
+import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
 import {
   SESSION_READY_KEY,
   ALARM_NAV_INFO_KEY,
@@ -23,14 +24,6 @@ import {
   isPermanentLocationFailure,
   stopTrackingOnPermanentFailure,
 } from '@/src/tasks/backgroundLocationTask';
-
-// nearDestGeofenceTask.ts와 동일한 이유(Doze 모드 무한 대기 방지) — 상세 주석은 그쪽 참고.
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`timeout after ${ms}ms`)), ms)),
-  ]);
-}
 
 export const DEPARTING_GEOFENCE_TASK = 'DEPARTING-GEOFENCE-TASK';
 
@@ -303,8 +296,7 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
     // 좌표 확보 — nearDestGeofenceTask.ts와 동일하게 신규 GPS만 쓰고, 실패하면 폴링으로 넘긴다.
     let coords: { latitude: number; longitude: number } | null = null;
     try {
-      const fresh = await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), 15000);
-      coords = fresh.coords;
+      coords = await getAccurateCurrentPosition('DEPARTING 지오펜스');
     } catch {}
     if (!coords) {
       dlog('DEPARTING', `key:${key} +${Date.now() - t0}ms 신규 GPS 획득 실패 — 폴백`);

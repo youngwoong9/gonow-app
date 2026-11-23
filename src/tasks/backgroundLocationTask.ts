@@ -15,6 +15,7 @@ import { enterDepartingGeofenceMode, exitDepartingGeofenceMode } from '@/src/tas
 import { enterMovingGeofenceMode, exitMovingGeofenceMode, isFarEnoughForMovingGeofence } from '@/src/tasks/movingGeofenceTask';
 import { enterReadyGeofenceMode, exitReadyGeofenceMode } from '@/src/tasks/readyGeofenceTask';
 import { dlog } from '@/src/utils/deviceLogger';
+import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
 import ForegroundService from '@/modules/foreground-service';
 import { getLocationAlwaysStatus } from '@/src/utils/permissions';
 
@@ -31,7 +32,6 @@ const DEFAULT_POLL_INTERVAL_SEC = 30;
 // 안드로이드는 timeInterval보다 일찍 위치를 주기도 해서(실측 277s/300s), 주기 그대로 비교하면 한 주기를
 // 통째로 건너뛴다. 일찍 보내는 손해(호출 1번)가 건너뛰는 손해(갱신 공백 2배)보다 훨씬 작아 여유를 둔다.
 const INTERVAL_GATE_RATIO = 0.8;
-const GPS_FIX_TIMEOUT_MS = 15000;
 // 네이티브 구독에 지금 등록된 timeInterval(ms) — Location API가 "등록된 값"을 조회하는
 // 방법을 제공하지 않아서 직접 추적한다. startGpsPolling()이 이 값과 새로 계산한 값을
 // 비교해서 다르면만 stop→restart한다.
@@ -842,14 +842,6 @@ function appStateLabel(): string {
   return AppState.currentState === 'active' ? '포그라운드' : '백그라운드';
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<T>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timeout after ${ms}ms`)), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
 // 출구 안내 실기기 확인용 — 서버가 실제로 뭘 보냈는지 logcat만으로 확인하기 위함.
 function summarizeCandidatesForLog(candidates: any[]): string {
   const bySrc: Record<string, number> = {};
@@ -1072,7 +1064,7 @@ export async function pollOnceNow(key: string, reason: string): Promise<void> {
   dlog('POLLING', `[즉시 폴링] key:${key} 사유:${reason} (${appStateLabel()})`);
   let coords: { latitude: number; longitude: number };
   try {
-    coords = (await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), GPS_FIX_TIMEOUT_MS)).coords;
+    coords = await getAccurateCurrentPosition('즉시 폴링');
   } catch (e: any) {
     const permission = await getLocationAlwaysStatus();
     if (permission !== 'granted') {

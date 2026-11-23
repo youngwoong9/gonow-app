@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 import { SessionExpiredError } from '@/src/store/authStore';
 import { sendArrivalCheckAlarm, sendDebugNotification } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
+import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
 import {
   SESSION_READY_KEY,
   patchLocation,
@@ -18,16 +19,6 @@ import {
   isPermanentLocationFailure,
   stopTrackingOnPermanentFailure,
 } from '@/src/tasks/backgroundLocationTask';
-
-// Doze 모드에서 위치 요청이 응답 없이 무한 대기할 수 있어(실측으로 확인됨 — 백그라운드/종료
-// 상태에서 EXIT 콜백이 몇십 분씩 안 오다가 포그라운드 복귀 순간 한꺼번에 처리되는 증상), 반드시
-// 타임아웃을 걸어서 "실패"로 확정지어야 catch 경로(폴백)로 넘어갈 수 있다.
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`timeout after ${ms}ms`)), ms)),
-  ]);
-}
 
 export const NEARDEST_GEOFENCE_TASK = 'NEARDEST-GEOFENCE-TASK';
 
@@ -253,8 +244,7 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
     // 틀린 좌표로 계산하는 대신 폴링이 새 GPS로 이어받게 한다.
     let coords: { latitude: number; longitude: number } | null = null;
     try {
-      const fresh = await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), 15000);
-      coords = fresh.coords;
+      coords = await getAccurateCurrentPosition('NEARDEST 지오펜스');
     } catch {}
     if (!coords) {
       dlog('NEARDEST', `key:${key} +${Date.now() - t0}ms 신규 GPS 획득 실패 — 폴백`);

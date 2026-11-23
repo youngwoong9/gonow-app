@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 import { SessionExpiredError } from '@/src/store/authStore';
 import { sendDebugNotification, syncStagedAlarms, AlarmType } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
+import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
 import {
   SESSION_READY_KEY,
   ALARM_NAV_INFO_KEY,
@@ -21,14 +22,6 @@ import {
 } from '@/src/tasks/backgroundLocationTask';
 import { enterNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { enterDepartingGeofenceMode, finishAsArrived } from '@/src/tasks/departingGeofenceTask';
-
-// nearDestGeofenceTask.ts/departingGeofenceTask.ts와 동일한 이유(Doze 모드 무한 대기 방지).
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`timeout after ${ms}ms`)), ms)),
-  ]);
-}
 
 export const READY_GEOFENCE_TASK = 'READY-GEOFENCE-TASK';
 
@@ -271,8 +264,7 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
 
     let coords: { latitude: number; longitude: number } | null = null;
     try {
-      const fresh = await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), 15000);
-      coords = fresh.coords;
+      coords = await getAccurateCurrentPosition('READY 지오펜스');
     } catch {}
     if (!coords) {
       dlog('READY', `key:${key} +${Date.now() - t0}ms 신규 GPS 획득 실패 — 폴백`);
