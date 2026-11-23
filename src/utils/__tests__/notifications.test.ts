@@ -22,6 +22,7 @@ jest.mock('@notifee/react-native', () => {
   const notifee = {
     createChannel: jest.fn(async () => {}),
     createChannelGroup: jest.fn(async () => {}),
+    deleteChannel: jest.fn(async () => {}),
     displayNotification: create,
     createTriggerNotification: create,
     cancelTriggerNotification: remove,
