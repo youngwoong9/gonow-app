@@ -6,6 +6,7 @@ import { SessionExpiredError } from '@/src/store/authStore';
 import { sendDebugNotification, syncStagedAlarms, AlarmType } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
 import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
+import { isStaleAnchorExit } from '@/src/utils/geoDistance';
 import {
   SESSION_READY_KEY,
   ALARM_NAV_INFO_KEY,
@@ -272,6 +273,19 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
       await exitReadyGeofenceMode(key);
       await fallbackToPolling(journeyId, appointmentId);
       return;
+    }
+
+    // 재센터링은 key를 해제하지 않아 위의 "이미 처리됨" 검사가 통하지 않는다. 같은 앵커 EXIT가 중복
+    // 도착하면 방금 재센터링한 앵커 위에서 /location이 또 나가므로, 앵커와 거의 같은 위치면 건너뛴다.
+    if (kind === 'anchor') {
+      const anchor = (await loadRegions())[key]?.anchor;
+      if (anchor) {
+        const { stale, distanceM } = isStaleAnchorExit(anchor, coords);
+        if (stale) {
+          dlog('READY', `key:${key} 앵커 EXIT인데 현재 위치가 앵커에서 ${Math.round(distanceM)}m — 낡은 이벤트로 보고 스킵`);
+          return;
+        }
+      }
     }
 
     // 폴링 드라이버와 공유하는 진행 중 상태 — 겹친 호출은 이 이벤트 이전 위치를 보낸 것이라 스킵하면
