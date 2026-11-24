@@ -1,5 +1,6 @@
 import * as Location from 'expo-location';
 import { Alert, Linking } from 'react-native';
+import { haversineMeters, type LatLng } from '@/src/utils/geoDistance';
 
 // 카카오맵 공식 딥링크 스펙 기준 소문자 값 (docs/reference/kakao-map-deeplink-spec.md 참고)
 export type KakaoMapTransportMode = 'car' | 'publictransit';
@@ -7,11 +8,6 @@ export type KakaoMapTransportMode = 'car' | 'publictransit';
 /** DRIVING 여부(boolean)를 카카오맵 딥링크 모드로 변환 — 호출부마다 반복되던 삼항연산자를 통일. */
 export function toTransportMode(isDriving: boolean): KakaoMapTransportMode {
   return isDriving ? 'car' : 'publictransit';
-}
-
-interface Coordinate {
-  lat: number;
-  lng: number;
 }
 
 // 대중교통 딥링크인데 출발지-목적지가 도보나 다름없는 거리면 대중교통 대신 도보(foot)로
@@ -22,19 +18,8 @@ interface Coordinate {
 // 대상에서 제외.
 const TRANSIT_WALK_FALLBACK_THRESHOLD_M = 700;
 
-function haversineMeters(a: Coordinate, b: Coordinate): number {
-  const R = 6_371_000;
-  const toRad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = toRad(b.lat - a.lat);
-  const dLng = toRad(b.lng - a.lng);
-  const sinLat = Math.sin(dLat / 2);
-  const sinLng = Math.sin(dLng / 2);
-  const h = sinLat * sinLat + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLng * sinLng;
-  return R * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
-}
-
-function buildKakaoMapRouteUrls(origin: Coordinate, dest: Coordinate, mode: KakaoMapTransportMode | 'foot') {
-  const params = `sp=${origin.lat},${origin.lng}&ep=${dest.lat},${dest.lng}&by=${mode}`;
+function buildKakaoMapRouteUrls(origin: LatLng, dest: LatLng, mode: KakaoMapTransportMode | 'foot') {
+  const params = `sp=${origin.latitude},${origin.longitude}&ep=${dest.latitude},${dest.longitude}&by=${mode}`;
   return {
     appUrl: `kakaomap://route?${params}`,
     // 앱 미설치 시 웹 폴백 — 카카오 공식 "모바일웹 URL Scheme". 파라미터 구조가 앱과 동일해서 그대로 대응됨.
@@ -53,7 +38,7 @@ export function handleNavigateAlarm(
   isDriving: boolean,
 ): Promise<boolean> {
   if (destLat == null || destLng == null) return Promise.resolve(false);
-  return openKakaoMapRoute({ lat: destLat, lng: destLng }, toTransportMode(isDriving));
+  return openKakaoMapRoute({ latitude: destLat, longitude: destLng }, toTransportMode(isDriving));
 }
 
 /**
@@ -61,7 +46,7 @@ export function handleNavigateAlarm(
  * 위치 권한이 없거나 GPS/딥링크 실행에 실패하면 사용자에게 안내하고 false를 반환한다.
  */
 export async function openKakaoMapRoute(
-  dest: Coordinate,
+  dest: LatLng,
   mode: KakaoMapTransportMode,
 ): Promise<boolean> {
   const { status } = await Location.getForegroundPermissionsAsync();
@@ -70,7 +55,7 @@ export async function openKakaoMapRoute(
     return false;
   }
 
-  let origin: Coordinate;
+  let origin: LatLng;
   try {
     // 이 버튼은 어쩌다 한 번 누르는 수동 액션이라(READY/DEPARTING/NEARDEST는 애초에
     // 폴링을 안 하고, MOVING도 폴링 주기가 3초~5분으로 가변적이라 캐시 신선도를 보장 못함
@@ -80,7 +65,7 @@ export async function openKakaoMapRoute(
     // result_code 104(5m 이내 거부) 같은 좁은 임계값들과 비교하면 Balanced의 오차가
     // 결코 작지 않다(버그48 참고).
     const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-    origin = { lat: loc.coords.latitude, lng: loc.coords.longitude };
+    origin = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
   } catch {
     Alert.alert('현재 위치를 가져올 수 없어요', '잠시 후 다시 시도해주세요.');
     return false;
