@@ -80,4 +80,14 @@ describe('마커 직접 조작', () => {
     expect(parked).toEqual({ [parkedDefinitionKey(7)]: { repeatDays: 3, definitionId: 7 } });
     expect(removeParkedDefinitionEntry(parked, 7)).toEqual({});
   });
+
+  it('removeParkedDefinitionEntry는 같은 규칙의 회차 엔트리도 지우고 다른 규칙은 남긴다', () => {
+    const map: Record<string, Entry> = {
+      j_1: { repeatDays: 127, definitionId: 7 },
+      [parkedDefinitionKey(7)]: { repeatDays: 127, definitionId: 7 },
+      j_2: { repeatDays: 127, definitionId: 8 },
+      a_3: { destination: '그룹' },
+    };
+    expect(removeParkedDefinitionEntry(map, 7)).toEqual({ j_2: { repeatDays: 127, definitionId: 8 }, a_3: { destination: '그룹' } });
+  });
 });

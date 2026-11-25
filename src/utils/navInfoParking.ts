@@ -35,7 +35,10 @@ export function parkDefinitionEntry<T extends NavEntry>(map: Record<string, T>, 
   return { ...map, [parkedDefinitionKey(definitionId)]: info };
 }
 
-export function removeParkedDefinitionEntry<T>(map: Record<string, T>, definitionId: number): Record<string, T> {
-  const { [parkedDefinitionKey(definitionId)]: _removed, ...rest } = map;
-  return rest as Record<string, T>;
+// 파킹 마커뿐 아니라 같은 규칙의 회차 엔트리(j_)도 지운다 — 규칙이 사라졌는데 회차 엔트리만 남으면 추적 대상으로 오인된다.
+export function removeParkedDefinitionEntry<T extends NavEntry>(map: Record<string, T>, definitionId: number): Record<string, T> {
+  const markerKey = parkedDefinitionKey(definitionId);
+  return Object.fromEntries(
+    Object.entries(map).filter(([key, entry]) => key !== markerKey && entry?.definitionId !== definitionId),
+  ) as Record<string, T>;
 }

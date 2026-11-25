@@ -329,6 +329,11 @@ class AlarmManager {
   stopDefinition(definitionId: number | undefined, journeyId?: number): void {
     if (journeyId != null) this.stop(journeyId);
     if (definitionId == null) return;
+    // 목록이 새 회차가 생기기 전에 로드됐다면 journeyId가 비어 있을 수 있어 규칙 ID로도 러너를 찾아 멈춘다
+    const siblingJourneyIds = [...this.runners.entries()]
+      .filter(([key, runner]) => key.startsWith('j_') && runner.getDefinitionId() === definitionId)
+      .map(([key]) => Number(key.slice(2)));
+    siblingJourneyIds.forEach((id) => { if (id !== journeyId) this.stop(id); });
     (async () => {
       const removed = await removeParkedDefinition(definitionId);
       dlog('FOREGROUND', `[AlarmManager.stopDefinition] definitionId:${definitionId} journeyId:${journeyId ?? '없음'} 마커제거:${removed}`);
