@@ -17,6 +17,8 @@ import {
   stopGpsPolling,
   saveAlarmNavInfo,
   removeAlarmNavInfo,
+  removeOrParkAlarmNavInfo,
+  removeParkedDefinition,
   clearAlarmNavInfo,
   hasAnyTrackedAlarm,
   hasAlarmNavInfo,
@@ -47,6 +49,8 @@ interface AlarmTarget {
   alarmType: AlarmType;
   destination: string;
   journeyId?: number;
+  // 개인/막차 전용 — 규칙 ID. 반복 알람의 파킹 마커 키이자 "같은 규칙의 어제 회차" 판별 기준.
+  definitionId?: number;
   appointmentId?: number;
   destLat?: number;
   destLng?: number;
@@ -93,6 +97,7 @@ class AlarmRunner {
       transportMode: target.transportMode,
       isLastMode: target.isLastMode,
       repeatDays: target.repeatDays,
+      definitionId: target.definitionId,
     });
     // 같은 key로 여정이 재시작될 때 이전 세션의 미처리 지오펜스가 남아있을 수 있어 방어적으로 정리
     await exitNearDestGeofenceMode(navKey).catch(() => {});
@@ -154,6 +159,10 @@ class AlarmRunner {
     return this.target?.repeatDays;
   }
 
+  getDefinitionId(): number | undefined {
+    return this.target?.definitionId;
+  }
+
   cancelRemainingStages(): void {
     const key = this.currentKey();
     if (key) cancelStagedAlarms(key).catch(() => {});
@@ -208,6 +217,7 @@ class AlarmManager {
     }
     this.starting.add(k);
     try {
+      this.stopSiblingRunners(k, target.definitionId);
       if (this.runners.has(k)) {
         dlog('FOREGROUND', `[AlarmManager.start] 기존 runner 교체 — key:${k}`);
         const old = this.runners.get(k)!;
@@ -261,6 +271,12 @@ class AlarmManager {
       dlog('FOREGROUND', `[AlarmManager.stop] key:${k} repeatDays:${runner.getRepeatDays() ?? 0} 파킹:${preserve}`);
       runner.stop(preserve);
       this.runners.delete(k);
+      if (preserve) {
+        // runner.stop(true)는 nav info를 건드리지 않으므로, 여기서 회차 엔트리를 규칙 마커로 옮긴다.
+        removeOrParkAlarmNavInfo(k)
+          .then((parked) => dlog('FOREGROUND', `[AlarmManager.stop] 파킹 결과 — key:${k} parked:${parked}`))
+          .catch(() => {});
+      }
     } else if (preserveIfRepeating) {
       // 러너가 이미 없는데 ARRIVED 의미로 stop()이 불림 — 이미 파킹돼 있거나(중복 이벤트) 애초에
       // 추적 대상이 아니었던 key다. "삭제/비활성화" 의도가 아니므로 nav info를 건드리지 않는다 —
@@ -292,6 +308,32 @@ class AlarmManager {
     }
     this.recentlyStoppedAt.set(k, Date.now());
     setTimeout(() => this.recentlyStoppedAt.delete(k), RECENTLY_STOPPED_WINDOW_MS);
+  }
+
+  // 같은 규칙의 어제 회차 러너가 아직 남아 있으면 정리한다(회차 ID가 매일 바뀌는 모델 대비) — 오늘 회차가
+  // 시작되는 시점에 어제 키의 폴링·지오펜스·nav info를 남겨 두면 추적 대상이 둘로 갈라진다.
+  private stopSiblingRunners(newKey: string, definitionId?: number): void {
+    if (definitionId == null) return;
+    this.runners.forEach((runner, key) => {
+      if (key === newKey || runner.getDefinitionId() !== definitionId) return;
+      dlog('FOREGROUND', `[AlarmManager.start] 같은 규칙(definitionId:${definitionId})의 이전 회차 러너 정리 — key:${key}`);
+      runner.setOnFinish(() => {});
+      runner.stop();
+      this.runners.delete(key);
+      removeActiveId(Number(key.slice(2)), undefined).catch(() => {});
+    });
+  }
+
+  // 알람 관리(삭제·OFF) 지점 전용. 반복 알람이 ARRIVED로 파킹돼 있으면(회차 러너가 없음) 규칙 마커를 지우고,
+  // 남은 알람이 없으면 FGS까지 내린다. journeyId가 있으면 그 회차 추적도 함께 멈춘다.
+  stopDefinition(definitionId: number | undefined, journeyId?: number): void {
+    if (journeyId != null) this.stop(journeyId);
+    if (definitionId == null) return;
+    (async () => {
+      const removed = await removeParkedDefinition(definitionId);
+      dlog('FOREGROUND', `[AlarmManager.stopDefinition] definitionId:${definitionId} journeyId:${journeyId ?? '없음'} 마커제거:${removed}`);
+      if (removed) await this.reconcileGpsAfterRunnerGone(`[AlarmManager.stopDefinition] 파킹 마커 제거 후 — definitionId:${definitionId}`);
+    })().catch(() => {});
   }
 
   // runner가 방금 사라진(onFinish) 또는 애초에 없었던(stop()의 파킹 방어 분기) 시점에 공통으로
@@ -621,7 +663,7 @@ export async function restoreReadyAlarms(): Promise<AlarmItem[]> {
         continue;
       }
       dlog('FOREGROUND', `[restoreReadyAlarms] journeyId:${a.journey_id}(LAST_TRANSIT) start() 호출`);
-      alarmService.start({ alarmType: 'lastTransit', destination: a.dest_name, journeyId: a.journey_id, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING'), isLastMode: true, repeatDays: a.repeat_days ?? undefined });
+      alarmService.start({ alarmType: 'lastTransit', destination: a.dest_name, journeyId: a.journey_id, definitionId: a.definition_id ?? undefined, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING'), isLastMode: true, repeatDays: a.repeat_days ?? undefined });
     } else if (a.alarm_type === 'PERSONAL' && a.journey_id != null) {
       await hydrateCandidatesForAlarm(a);
       if (alarmService.isRunning(a.journey_id)) {
@@ -633,7 +675,7 @@ export async function restoreReadyAlarms(): Promise<AlarmItem[]> {
         continue;
       }
       dlog('FOREGROUND', `[restoreReadyAlarms] journeyId:${a.journey_id}(PERSONAL) start() 호출`);
-      alarmService.start({ alarmType: 'personal', destination: a.dest_name, journeyId: a.journey_id, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING'), repeatDays: a.repeat_days ?? undefined });
+      alarmService.start({ alarmType: 'personal', destination: a.dest_name, journeyId: a.journey_id, definitionId: a.definition_id ?? undefined, destLat: a.dest_lat, destLng: a.dest_lng, transportMode: toTransportMode(a.transport_type === 'DRIVING'), repeatDays: a.repeat_days ?? undefined });
     }
   }
 

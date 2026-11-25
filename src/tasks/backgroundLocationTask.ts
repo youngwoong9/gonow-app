@@ -18,6 +18,16 @@ import { dlog } from '@/src/utils/deviceLogger';
 import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
 import ForegroundService from '@/modules/foreground-service';
 import { getLocationAlwaysStatus } from '@/src/utils/permissions';
+import {
+  isRepeatingJourney,
+  parkDefinitionEntry,
+  parkOrRemoveNavEntry,
+  removeParkedDefinitionEntry,
+  saveNavEntry,
+} from '@/src/utils/navInfoParking';
+import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
+
+export { isRepeatingJourney };
 
 export const BACKGROUND_LOCATION_TASK = 'BACKGROUND-LOCATION-TASK';
 export const ACTIVE_JOURNEYS_KEY = 'gonow_active_journeys';
@@ -51,6 +61,8 @@ export type AlarmNavInfo = {
   // 개인/막차(Journey) 전용 — 반복 요일 비트마스크(0/undefined면 반복 없음). 그룹(Appointment)은
   // 항상 undefined. ARRIVED 도달 시 nav info를 "파킹"(다음 회차까지 유지)할지 판단하는 근거(버그45).
   repeatDays?: number;
+  // 개인/막차 전용 — 규칙 ID. 반복 알람의 파킹 마커(d_<definitionId>)를 회차 ID와 무관하게 유지하는 키.
+  definitionId?: number;
 };
 
 // 읽고→고치고→쓰는 구조라, alarmService.start()가 여러 개 동시에 불리면(예: 새벽 5시
@@ -71,9 +83,39 @@ export function saveAlarmNavInfo(key: string, info: AlarmNavInfo): Promise<void>
     try {
       const raw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY);
       const map: Record<string, AlarmNavInfo> = raw ? JSON.parse(raw) : {};
-      map[key] = info;
-      await AsyncStorage.setItem(ALARM_NAV_INFO_KEY, JSON.stringify(map));
+      await AsyncStorage.setItem(ALARM_NAV_INFO_KEY, JSON.stringify(saveNavEntry(map, key, info)));
+      if (info.definitionId != null) dlog('POLLING', `[saveAlarmNavInfo] key:${key} definitionId:${info.definitionId} — 같은 규칙의 파킹 마커 정리`);
     } catch {}
+  });
+}
+
+// 반복 알람의 ARRIVED 마커를 규칙 ID로 직접 기록(재로그인 복원 전용) — 회차 엔트리 없이 FGS 유지 근거만 남긴다.
+export function parkAlarmDefinition(definitionId: number, info: AlarmNavInfo): Promise<void> {
+  return withNavInfoLock(async () => {
+    try {
+      const raw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY);
+      const map: Record<string, AlarmNavInfo> = raw ? JSON.parse(raw) : {};
+      await AsyncStorage.setItem(ALARM_NAV_INFO_KEY, JSON.stringify(parkDefinitionEntry(map, definitionId, { ...info, definitionId })));
+      dlog('POLLING', `[parkAlarmDefinition] definitionId:${definitionId} 파킹 마커 기록`);
+    } catch {}
+  });
+}
+
+// 반복 알람이 삭제·OFF될 때 파킹 마커를 제거한다. 반환값: 실제로 지운 마커가 있었는지.
+export function removeParkedDefinition(definitionId: number): Promise<boolean> {
+  return withNavInfoLock(async () => {
+    try {
+      const raw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY);
+      if (!raw) return false;
+      const map: Record<string, AlarmNavInfo> = JSON.parse(raw);
+      const next = removeParkedDefinitionEntry(map, definitionId);
+      if (Object.keys(next).length === Object.keys(map).length) return false;
+      await AsyncStorage.setItem(ALARM_NAV_INFO_KEY, JSON.stringify(next));
+      dlog('POLLING', `[removeParkedDefinition] definitionId:${definitionId} 파킹 마커 제거`);
+      return true;
+    } catch {
+      return false;
+    }
   });
 }
 
@@ -125,12 +167,10 @@ export function removeOrParkAlarmNavInfo(key: string): Promise<boolean> {
       }
       const map: Record<string, AlarmNavInfo> = JSON.parse(raw);
       dlog('POLLING', `[removeOrParkAlarmNavInfo] key:${key} — 엔트리:${map[key] ? '있음' : '없음'} repeatDays:${map[key]?.repeatDays ?? 0}`);
-      const parking = isRepeatingJourney(map[key]?.repeatDays);
-      if (!parking) {
-        delete map[key];
-        await AsyncStorage.setItem(ALARM_NAV_INFO_KEY, JSON.stringify(map));
-      }
-      return parking;
+      const { map: next, parked } = parkOrRemoveNavEntry(map, key);
+      if (next !== map) await AsyncStorage.setItem(ALARM_NAV_INFO_KEY, JSON.stringify(next));
+      dlog('POLLING', `[removeOrParkAlarmNavInfo] key:${key} definitionId:${map[key]?.definitionId ?? '없음'} 파킹:${parked}`);
+      return parked;
     } catch {
       return false;
     }
@@ -149,13 +189,6 @@ export async function hasAlarmNavInfo(key: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-// repeatDays 비트마스크가 "반복"을 의미하는지 판단하는 단일 기준 — alarmService.ts(포그라운드
-// ARRIVED 처리)와 이 파일의 헤드리스 틱(백그라운드 ARRIVED 처리) 양쪽에서 재사용해서 "무엇을
-// 반복으로 볼지" 판단이 어긋나지 않게 한다(버그45).
-export function isRepeatingJourney(repeatDays?: number | null): boolean {
-  return !!repeatDays;
 }
 
 // ALARM_NAV_INFO_KEY는 NEARDEST로 폴링이 멈춘 알람도 계속 남아있다(ARRIVED/삭제 때만 지움) —
@@ -603,6 +636,28 @@ export async function stopTrackingOnPermanentFailure(key: string, journeyId: num
 // 세션이 확정 만료되면 SessionExpiredError — 호출부는 폴백/재시도 없이 멈춰야 한다(정리는 이미 시작됨).
 export function patchLocation(path: string, lat: number, lng: number) {
   return callWithAuth((token) => patchLocationWithRetry(path, token, lat, lng));
+}
+
+// 새벽 5시 READY 전환 FCM(헤드리스)에서 오늘 회차의 목적지·이동수단·규칙 ID를 읽는다. 회차 ID가 매일 바뀌면
+// 전날 nav info가 없어 폴링/지오펜스가 목적지를 못 읽으므로 여기서 새로 채운다. 실패하면 null — 호출부는 기존 값으로 폴백한다.
+export async function fetchJourneyNavInfo(journeyId: number): Promise<AlarmNavInfo | null> {
+  try {
+    const res = await callWithAuth((token) => xhrJson('GET', `/api/journeys/${journeyId}`, token, undefined, GET_APPOINTMENT_TIMEOUT_MS));
+    const d = res?.data;
+    if (!d) return null;
+    return {
+      destLat: d.dest_lat,
+      destLng: d.dest_lng,
+      destination: d.dest_name,
+      transportMode: toTransportMode(d.transport_type === 'DRIVING'),
+      isLastMode: d.journey_type === 'LAST_TRANSIT',
+      repeatDays: d.repeat_days ?? undefined,
+      definitionId: d.definition_id ?? undefined,
+    };
+  } catch (e: any) {
+    dlog('POLLING', `[fetchJourneyNavInfo] journeyId:${journeyId} 실패: ${e?.message ?? e}`);
+    return null;
+  }
 }
 
 // backgroundAlarmTask.ts의 방장 수정 FCM(participant_status) 처리용. 실패하면 null — 호출부는 기존 navInfo로 폴백한다.

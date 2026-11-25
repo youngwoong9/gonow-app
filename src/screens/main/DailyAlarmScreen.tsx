@@ -234,9 +234,9 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
         setter((prev) => prev.map((a) => a.id === alarm.id ? { ...a, enabled: !newEnabled } : a));
       });
       if (!newEnabled) {
-        if (alarm.journeyId != null) alarmService.stop(alarm.journeyId);
+        alarmService.stopDefinition(alarm.definitionId, alarm.journeyId);
       } else if (alarm.journeyId != null && !!alarm.myStatus && ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'].includes(alarm.myStatus)) {
-        alarmService.start({ alarmType, destination: alarm.place, journeyId: alarm.journeyId, destLat: alarm.destLat, destLng: alarm.destLng, transportMode: toTransportMode(alarm.transport === 'car'), isLastMode: alarm.isLastMode, repeatDays: alarm.repeatDays });
+        alarmService.start({ alarmType, destination: alarm.place, journeyId: alarm.journeyId, definitionId: alarm.definitionId, destLat: alarm.destLat, destLng: alarm.destLng, transportMode: toTransportMode(alarm.transport === 'car'), isLastMode: alarm.isLastMode, repeatDays: alarm.repeatDays });
       }
     } else if (alarm.appointmentId) {
       // 그룹 스위치는 다른 참가자의 도착 알림 수신 여부(서버 발송 대상)만 바꾼다 — 내 추적·출발 알람은 그대로.
@@ -295,7 +295,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
               try {
                 await journeysApi.deleteDefinition(alarm.definitionId, alarm.journeyId); // 후보 카드 캐시 정리는 deleteDefinition이 처리
                 // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
-                if (alarm.journeyId != null) alarmService.stop(alarm.journeyId);
+                alarmService.stopDefinition(alarm.definitionId, alarm.journeyId);
               } catch (e) { Alert.alert('삭제 실패', getErrorMessage(e, '다시 시도해주세요.')); return; }
               setPersonal(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
@@ -433,7 +433,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
               try {
                 await journeysApi.deleteDefinition(alarm.definitionId, alarm.journeyId); // 후보 카드 캐시 정리는 deleteDefinition이 처리
                 // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
-                if (alarm.journeyId != null) alarmService.stop(alarm.journeyId);
+                alarmService.stopDefinition(alarm.definitionId, alarm.journeyId);
               } catch (e) { Alert.alert('삭제 실패', getErrorMessage(e, '다시 시도해주세요.')); return; }
               setLastTransit(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();

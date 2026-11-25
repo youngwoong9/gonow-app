@@ -9,6 +9,7 @@ import {
   ALARM_NAV_INFO_KEY,
   saveAlarmNavInfo,
   fetchAppointmentDestination,
+  fetchJourneyNavInfo,
   resetPollingState,
   pollOnceNow,
 } from '@/src/tasks/backgroundLocationTask';
@@ -212,6 +213,18 @@ TaskManager.defineTask(BACKGROUND_ALARM_TASK, async ({ data, error }) => {
     : [];
 
   if (journeyIds.length === 0 && appointmentIds.length === 0) return;
+
+  // 오늘 회차의 목적지·규칙 ID를 새로 받아 nav info를 채운다 — 회차 ID가 매일 바뀌면 어제 키의 파킹 엔트리로는
+  // 폴링·지오펜스가 목적지를 못 읽는다. 같은 규칙의 파킹 마커도 이 저장에서 함께 지워진다.
+  await Promise.all(journeyIds.map(async (id) => {
+    const nav = await fetchJourneyNavInfo(id);
+    if (!nav) {
+      dlog('READY', `[BACKGROUND_ALARM_TASK] journeyId:${id} 회차 조회 실패 — 기존 nav info로 폴백`);
+      return;
+    }
+    await saveAlarmNavInfo(`j_${id}`, nav);
+    dlog('READY', `[BACKGROUND_ALARM_TASK] journeyId:${id} nav info 기록 — definitionId:${nav.definitionId ?? '없음'} repeatDays:${nav.repeatDays ?? 0}`);
+  }));
 
   // 기존 active IDs와 병합 — addActiveId가 이미 "있으면 skip" 처리하므로 그냥 각각 호출하면 됨
   await Promise.all([

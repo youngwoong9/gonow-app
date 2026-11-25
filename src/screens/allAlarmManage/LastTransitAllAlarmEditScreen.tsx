@@ -205,7 +205,7 @@ export default function LastTransitAllAlarmEditScreen() {
         : await journeysApi.createLastTransit(payload);
       const action = trackingActionAfterSave(res.data.today, isEditMode ? editAlarm.journeyId : undefined);
       if (action.type === 'start') {
-        alarmService.start({ alarmType: 'lastTransit', destination: editAlarm.home_name, journeyId: action.journeyId, destLat: editAlarm.home_lat, destLng: editAlarm.home_lng, transportMode: toTransportMode(false), isLastMode: true, repeatDays: payload.repeat_days });
+        alarmService.start({ alarmType: 'lastTransit', destination: editAlarm.home_name, journeyId: action.journeyId, definitionId: res.data.definition_id, destLat: editAlarm.home_lat, destLng: editAlarm.home_lng, transportMode: toTransportMode(false), isLastMode: true, repeatDays: payload.repeat_days });
       } else if (action.type === 'stop') {
         alarmService.stop(action.journeyId);
       }
@@ -232,7 +232,7 @@ export default function LastTransitAllAlarmEditScreen() {
       try {
         await journeysApi.deleteDefinition(editAlarm.definitionId, editAlarm.journeyId);
         // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
-        if (editAlarm.journeyId != null) alarmService.stop(editAlarm.journeyId);
+        alarmService.stopDefinition(editAlarm.definitionId, editAlarm.journeyId);
       } catch (e: any) { Alert.alert('삭제 실패', extractApiErrorMessage(e?.message ?? '', '다시 시도해주세요.')); return; }
     }
     bumpAlarmVersion();

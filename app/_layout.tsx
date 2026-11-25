@@ -353,7 +353,7 @@ export default function RootLayout() {
                 return;
               }
               const type: AlarmType = res.data.journey_type === 'LAST_TRANSIT' ? 'lastTransit' : 'personal';
-              await alarmService.start({ alarmType: type, destination: res.data.dest_name, journeyId: id, destLat: res.data.dest_lat, destLng: res.data.dest_lng, transportMode: toTransportMode(res.data.transport_type === 'DRIVING'), isLastMode: type === 'lastTransit', repeatDays: res.data.repeat_days ?? undefined });
+              await alarmService.start({ alarmType: type, destination: res.data.dest_name, journeyId: id, definitionId: res.data.definition_id ?? undefined, destLat: res.data.dest_lat, destLng: res.data.dest_lng, transportMode: toTransportMode(res.data.transport_type === 'DRIVING'), isLastMode: type === 'lastTransit', repeatDays: res.data.repeat_days ?? undefined });
             } catch (e) {
               dlog('FOREGROUND', `[FCM] journeyId:${id} start 실패 error:${e}`);
             }

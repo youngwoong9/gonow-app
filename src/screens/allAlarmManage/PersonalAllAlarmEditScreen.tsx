@@ -226,7 +226,7 @@ export default function PersonalAllAlarmEditScreen() {
         : await journeysApi.createPersonal(payload);
       const action = trackingActionAfterSave(res.data.today, isEditMode ? editAlarm.journeyId : undefined);
       if (action.type === 'start') {
-        alarmService.start({ alarmType: 'personal', destination: payload.dest_name, journeyId: action.journeyId, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car'), repeatDays: payload.repeat_days });
+        alarmService.start({ alarmType: 'personal', destination: payload.dest_name, journeyId: action.journeyId, definitionId: res.data.definition_id, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car'), repeatDays: payload.repeat_days });
       } else if (action.type === 'stop') {
         alarmService.stop(action.journeyId);
       }
@@ -244,7 +244,7 @@ export default function PersonalAllAlarmEditScreen() {
       try {
         await journeysApi.deleteDefinition(editAlarm.definitionId, editAlarm.journeyId);
         // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
-        if (editAlarm.journeyId != null) alarmService.stop(editAlarm.journeyId);
+        alarmService.stopDefinition(editAlarm.definitionId, editAlarm.journeyId);
       } catch (e) { Alert.alert('삭제 실패', getErrorMessage(e, '다시 시도해주세요.')); return; }
     }
     bumpAlarmVersion();

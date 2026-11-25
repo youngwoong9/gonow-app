@@ -8,7 +8,7 @@ import { alarmService, restoreReadyAlarms } from '@/src/services/alarmService';
 import { clearSession, saveSession, useAuthStore } from '@/src/store/authStore';
 import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
-import { isRepeatingJourney, saveAlarmNavInfo, startAlarmForegroundService } from '@/src/tasks/backgroundLocationTask';
+import { isRepeatingJourney, parkAlarmDefinition, startAlarmForegroundService } from '@/src/tasks/backgroundLocationTask';
 import { dlog } from '@/src/utils/deviceLogger';
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { sendErrorAlarm } from '@/src/utils/notifications';
@@ -47,10 +47,9 @@ async function restoreAlarmsAfterLogin(): Promise<void> {
 
     // 반복 여정의 ARRIVED(다음 회차 대기) 알람 — 로그아웃(stopAll)이 파킹 엔트리까지 지우므로
     // 재로그인 시 nav info를 다시 채우지 않으면 다음 회차에 FGS를 못 켠다(버그45 재발 경로).
-    const parkedRepeatItems = alarms.filter((a) => a.my_status === 'ARRIVED' && a.is_active && isRepeatingJourney(a.repeat_days));
+    const parkedRepeatItems = alarms.filter((a) => a.my_status === 'ARRIVED' && a.is_active && a.definition_id != null && isRepeatingJourney(a.repeat_days));
     for (const a of parkedRepeatItems) {
-      const key = a.alarm_type === 'GROUP' ? `a_${a.appointment_id}` : `j_${a.journey_id}`;
-      await saveAlarmNavInfo(key, {
+      await parkAlarmDefinition(a.definition_id as number, {
         destLat: a.dest_lat,
         destLng: a.dest_lng,
         destination: a.dest_name,
@@ -58,7 +57,7 @@ async function restoreAlarmsAfterLogin(): Promise<void> {
         isLastMode: a.alarm_type === 'LAST_TRANSIT',
         repeatDays: a.repeat_days ?? undefined,
       });
-      dlog('FOREGROUND', `[loginSession] 반복 여정 파킹 복원 — key:${key} repeatDays:${a.repeat_days}`);
+      dlog('FOREGROUND', `[loginSession] 반복 여정 파킹 복원 — definitionId:${a.definition_id} repeatDays:${a.repeat_days}`);
     }
     // 파킹만 복원되고 다른 활성 알람이 없으면 restoreReadyAlarms가 FGS를 새로 켜지 않는다
     if (parkedRepeatItems.length > 0) {
