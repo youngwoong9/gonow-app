@@ -28,6 +28,8 @@ const membersApi = createMembersApi();
 
 type AlarmCard = {
   id: string;
+  // 관리(수정·삭제·스위치)는 definitionId, 추적(/location·후보 카드)은 journeyId
+  definitionId?: number;
   journeyId?: number;
   appointmentId?: number;
   ampm: string;
@@ -53,7 +55,8 @@ type AlarmCard = {
 function toAlarmCard(item: AlarmItem): AlarmCard {
   const { ampm, hour, minute } = targetTimeToAmpmHourMinute(item.target_time);
   return {
-    id: String(item.journey_id ?? item.appointment_id),
+    id: String(item.definition_id ?? item.appointment_id),
+    definitionId: item.definition_id ?? undefined,
     journeyId: item.journey_id ?? undefined,
     appointmentId: item.appointment_id ?? undefined,
     ampm,
@@ -81,11 +84,11 @@ interface Props {
   // 날짜의 카드가 잠깐 보였다가 방금 탭한 날짜로 바뀌는 깜빡임이 있었다(2026-09-05 발견).
   initialDate: string;
   onPersonalAdd: () => void;
-  onPersonalEdit: (journeyId: number, alarm: AlarmCard) => void;
+  onPersonalEdit: (definitionId: number, alarm: AlarmCard) => void;
   onGroupAdd: () => void;
   onGroupEdit: (appointmentId: number, alarm: AlarmCard) => void;
   onLastTransitAdd: () => void;
-  onLastTransitEdit: (journeyId: number, alarm: AlarmCard) => void;
+  onLastTransitEdit: (definitionId: number, alarm: AlarmCard) => void;
   onArrivalPress: (appointmentId: number) => void;
   // "다가오는 일정" 카드 탭 등 외부에서 특정 알람의 수정 화면으로 바로 이어서 열고 싶을 때
   // 사용 — 이 날짜의 알람 목록이 로드되면 해당 id를 찾아 카드 탭과 동일한 경로로 수정 시트를 연다.
@@ -226,13 +229,13 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   const toggleAlarm = (setter: React.Dispatch<React.SetStateAction<AlarmCard[]>>, alarm: AlarmCard, alarmType: 'personal' | 'lastTransit' = 'personal') => {
     const newEnabled = !alarm.enabled;
     setter((prev) => prev.map((a) => a.id === alarm.id ? { ...a, enabled: newEnabled } : a));
-    if (alarm.journeyId) {
-      journeysApi.toggleActive(alarm.journeyId, newEnabled).catch(() => {
+    if (alarm.definitionId) {
+      journeysApi.toggleActive(alarm.definitionId, newEnabled).catch(() => {
         setter((prev) => prev.map((a) => a.id === alarm.id ? { ...a, enabled: !newEnabled } : a));
       });
       if (!newEnabled) {
-        alarmService.stop(alarm.journeyId);
-      } else if (!!alarm.myStatus && ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'].includes(alarm.myStatus)) {
+        if (alarm.journeyId != null) alarmService.stop(alarm.journeyId);
+      } else if (alarm.journeyId != null && !!alarm.myStatus && ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'].includes(alarm.myStatus)) {
         alarmService.start({ alarmType, destination: alarm.place, journeyId: alarm.journeyId, destLat: alarm.destLat, destLng: alarm.destLng, transportMode: toTransportMode(alarm.transport === 'car'), isLastMode: alarm.isLastMode, repeatDays: alarm.repeatDays });
       }
     } else if (alarm.appointmentId) {
@@ -288,11 +291,11 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
           </View>
           {!loaded ? <AlarmCardSkeleton /> : personal.map((alarm) => (
             <SwipeableAlarmCard key={alarm.id} colors={colors} onDelete={async () => {
-              if (!alarm.journeyId) return;
+              if (!alarm.definitionId) return;
               try {
-                await journeysApi.deleteJourney(alarm.journeyId); // 후보 카드 캐시 정리는 deleteJourney가 처리
+                await journeysApi.deleteDefinition(alarm.definitionId, alarm.journeyId); // 후보 카드 캐시 정리는 deleteDefinition이 처리
                 // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
-                alarmService.stop(alarm.journeyId);
+                if (alarm.journeyId != null) alarmService.stop(alarm.journeyId);
               } catch (e) { Alert.alert('삭제 실패', getErrorMessage(e, '다시 시도해주세요.')); return; }
               setPersonal(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
@@ -327,7 +330,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car', destLat: alarm.destLat, destLng: alarm.destLng });
                 }}
                 onEditPress={() => {
-                  alarm.journeyId && onPersonalEdit(alarm.journeyId, alarm);
+                  alarm.definitionId && onPersonalEdit(alarm.definitionId, alarm);
                 }}
                 navigating={navigatingId === alarm.id}
                 onNavigatePress={() => handleNavigate(alarm)}
@@ -426,11 +429,11 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
           </View>
           {!loaded ? <AlarmCardSkeleton /> : lastTransit.map((alarm) => (
             <SwipeableAlarmCard key={alarm.id} onDelete={async () => {
-              if (!alarm.journeyId) return;
+              if (!alarm.definitionId) return;
               try {
-                await journeysApi.deleteJourney(alarm.journeyId); // 후보 카드 캐시 정리는 deleteJourney가 처리
+                await journeysApi.deleteDefinition(alarm.definitionId, alarm.journeyId); // 후보 카드 캐시 정리는 deleteDefinition이 처리
                 // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
-                alarmService.stop(alarm.journeyId);
+                if (alarm.journeyId != null) alarmService.stop(alarm.journeyId);
               } catch (e) { Alert.alert('삭제 실패', getErrorMessage(e, '다시 시도해주세요.')); return; }
               setLastTransit(prev => prev.filter(a => a.id !== alarm.id));
               bumpAlarmVersion();
@@ -466,7 +469,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, destLat: alarm.destLat, destLng: alarm.destLng });
                 }}
                 onEditPress={() => {
-                  alarm.journeyId && onLastTransitEdit(alarm.journeyId, alarm);
+                  alarm.definitionId && onLastTransitEdit(alarm.definitionId, alarm);
                 }}
                 navigating={navigatingId === alarm.id}
                 onNavigatePress={() => handleNavigate(alarm)}

@@ -7,6 +7,10 @@ function clearJourneyCandidates(journeyId: number): void {
   useRouteCandidatesStore.getState().clear(`j_${journeyId}`).catch(() => {});
 }
 
+function clearTodayCandidates(today: { journey_id: number } | null | undefined): void {
+  if (today) clearJourneyCandidates(today.journey_id);
+}
+
 export type TransportType = 'TRANSIT' | 'DRIVING';
 
 export type PersonalJourneyPayload = {
@@ -33,13 +37,34 @@ export type LastTransitJourneyPayload = {
 
 export type JourneyStatus = 'SCHEDULED' | 'READY' | 'DEPARTING' | 'MOVING' | 'ARRIVED' | 'NEARDEST';
 
-export type JourneyResponse = {
+export type TodayJourney = {
+  journey_id: number;
+  journey_status: JourneyStatus;
+};
+
+// 알람 관리(생성/수정) 응답 — definition_id가 관리용 ID, today는 지금 추적할 회차(없으면 null).
+export type DefinitionSaveResponse = {
   message: string;
   data: {
-    journey_id: number;
-    journey_status: JourneyStatus;
+    definition_id: number;
+    today: TodayJourney | null;
   };
 };
+
+export type TrackingAction =
+  | { type: 'start'; journeyId: number }
+  | { type: 'stop'; journeyId: number }
+  | { type: 'none' };
+
+// 저장 직후 추적을 어떻게 할지 — 오늘 회차가 READY면 시작, 회차가 없거나 SCHEDULED면 수정 전에
+// 추적하던 회차를 정지한다(생성 직후엔 정지할 대상이 없다).
+export function trackingActionAfterSave(today: TodayJourney | null, previousJourneyId?: number): TrackingAction {
+  if (today?.journey_status === 'READY') return { type: 'start', journeyId: today.journey_id };
+  if (previousJourneyId != null && (today == null || today.journey_status === 'SCHEDULED')) {
+    return { type: 'stop', journeyId: previousJourneyId };
+  }
+  return { type: 'none' };
+}
 
 // 구간별 진행 막대바 렌더링용 — 도보→역까지가 첫 구간,
 // 목적지까지 도보가 마지막 구간으로 이미 포함된 전체 여정 순서. line_name은 BUS
@@ -221,6 +246,30 @@ export type JourneyDetailResponse = {
   data: JourneyDetail;
 };
 
+// 수정 화면용 규칙 상세 — 추적 상태/후보 카드는 담기지 않는다(그건 회차 상세 JourneyDetail).
+export type DefinitionDetail = {
+  definition_id: number;
+  journey_type: 'PERSONAL' | 'LAST_TRANSIT';
+  title: string | null;
+  plan_date: string;
+  calendar_date: string;
+  // 개인은 'HH:mm:ss', 막차는 null
+  target_time_of_day: string | null;
+  dest_name: string;
+  dest_address: string;
+  dest_lat: number;
+  dest_lng: number;
+  transport_type: TransportType;
+  repeat_days: number;
+  is_active: boolean;
+  today: TodayJourney | null;
+};
+
+export type DefinitionDetailResponse = {
+  message: string;
+  data: DefinitionDetail;
+};
+
 const DAY_BITS: Record<string, number> = {
   '월요일마다': 1,
   '화요일마다': 2,
@@ -320,6 +369,17 @@ export function targetTimeToAmpmHourMinute(targetTime: string | null): { ampm: s
   };
 }
 
+// 규칙의 target_time_of_day('HH:mm:ss')를 휠 값으로 — targetTimeToAmpmHourMinute와 같은 표기를 쓴다.
+export function timeOfDayToAmpmHourMinute(timeOfDay: string | null): { ampm: string; hour: string; minute: string } {
+  if (timeOfDay == null) return targetTimeToAmpmHourMinute(null);
+  const [h, m] = timeOfDay.split(':').map((v) => parseInt(v, 10));
+  return {
+    ampm: h < 12 ? '오전' : '오후',
+    hour: String(h % 12 || 12),
+    minute: String(m).padStart(2, '0'),
+  };
+}
+
 export function toTargetTime(planDate: string, ampm: string, hour: string, minute: string): string {
   let h = parseInt(hour, 10);
   if (ampm === '오전') {
@@ -335,34 +395,38 @@ export function createJourneysApi() {
 
   return {
     createPersonal: (body: PersonalJourneyPayload) =>
-      request<JourneyResponse>('/api/journeys/personal', {
+      request<DefinitionSaveResponse>('/api/journey-definitions/personal', {
         method: 'POST',
         body: JSON.stringify(body),
       }),
 
-    updatePersonal: (journeyId: number, body: PersonalJourneyPayload) =>
-      request<JourneyResponse>(`/api/journeys/personal/${journeyId}`, {
+    updatePersonal: (definitionId: number, body: PersonalJourneyPayload) =>
+      request<DefinitionSaveResponse>(`/api/journey-definitions/personal/${definitionId}`, {
         method: 'PUT',
         body: JSON.stringify(body),
-      }).then((res) => { clearJourneyCandidates(journeyId); return res; }),
+      }).then((res) => { clearTodayCandidates(res.data?.today); return res; }),
 
+    // 회차(오늘 추적 대상) 상세 — 후보 카드 복원과 목적지 조회용. 수정 화면은 getDefinition을 쓴다.
     getJourney: (journeyId: number) =>
       request<JourneyDetailResponse>(`/api/journeys/${journeyId}`, { method: 'GET' }),
 
+    getDefinition: (definitionId: number) =>
+      request<DefinitionDetailResponse>(`/api/journey-definitions/${definitionId}`, { method: 'GET' }),
+
     createLastTransit: (body: LastTransitJourneyPayload) =>
-      request<JourneyResponse>('/api/journeys/last-transit', {
+      request<DefinitionSaveResponse>('/api/journey-definitions/last-transit', {
         method: 'POST',
         body: JSON.stringify(body),
       }),
 
-    updateLastTransit: (journeyId: number, body: LastTransitJourneyPayload) =>
-      request<JourneyResponse>(`/api/journeys/last-transit/${journeyId}`, {
+    updateLastTransit: (definitionId: number, body: LastTransitJourneyPayload) =>
+      request<DefinitionSaveResponse>(`/api/journey-definitions/last-transit/${definitionId}`, {
         method: 'PUT',
         body: JSON.stringify(body),
-      }).then((res) => { clearJourneyCandidates(journeyId); return res; }),
+      }).then((res) => { clearTodayCandidates(res.data?.today); return res; }),
 
-    toggleActive: (journeyId: number, isActive: boolean) =>
-      request<{ status: boolean; message: string; data: null }>(`/api/journeys/${journeyId}/active`, {
+    toggleActive: (definitionId: number, isActive: boolean) =>
+      request<{ status: boolean; message: string; data: null }>(`/api/journey-definitions/${definitionId}/active`, {
         method: 'PATCH',
         body: JSON.stringify({ is_active: isActive }),
       }),
@@ -377,10 +441,11 @@ export function createJourneysApi() {
         body: JSON.stringify({ departure_alarm_time: departureAlarmTime }),
       }),
 
-    deleteJourney: (journeyId: number) =>
-      request<{ status: boolean; message: string; data: null }>(`/api/journeys/${journeyId}`, {
+    // 후보 카드 캐시는 회차(추적) ID로 저장돼 있어서, 규칙 삭제 때 그 회차 ID를 같이 받아 비운다.
+    deleteDefinition: (definitionId: number, trackingJourneyId?: number | null) =>
+      request<{ status: boolean; message: string; data: null }>(`/api/journey-definitions/${definitionId}`, {
         method: 'DELETE',
-      }).then((res) => { clearJourneyCandidates(journeyId); return res; }),
+      }).then((res) => { if (trackingJourneyId != null) clearJourneyCandidates(trackingJourneyId); return res; }),
 
     // "동선 보기" 탭 시점에만 호출되는 온디맨드 승차 구간 좌표 조회 — 후보 카드의
     // ride_lane_legs를 그대로 되돌려 보내면 실제 선로/도로 곡선을 받는다. journeyId와

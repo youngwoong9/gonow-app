@@ -2,7 +2,7 @@ import { useThemeColors } from '@/src/hooks/useThemeColors';
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
 import { SegmentedToggle } from '@/src/components/common/SegmentedToggle';
 import { WheelPicker } from '@/src/components/common/WheelPicker';
-import { createJourneysApi, ensureFutureDateTime, JourneyDetail, maskToRepeatDays, PersonalJourneyPayload, repeatDaysToMask, targetTimeToAmpmHourMinute, toTargetTime } from '@/src/api/journeys';
+import { createJourneysApi, DefinitionDetail, ensureFutureDateTime, maskToRepeatDays, PersonalJourneyPayload, repeatDaysToMask, targetTimeToAmpmHourMinute, timeOfDayToAmpmHourMinute, toTargetTime, trackingActionAfterSave } from '@/src/api/journeys';
 import { getErrorMessage } from '@/src/api/client';
 import { alarmService } from '@/src/services/alarmService';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
@@ -20,11 +20,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 const journeysApi = createJourneysApi();
 
-function fromJourneyDetail(d: JourneyDetail): Alarm {
-  const { ampm, hour, minute } = targetTimeToAmpmHourMinute(d.target_time);
+function fromDefinitionDetail(d: DefinitionDetail): Alarm {
+  const { ampm, hour, minute } = timeOfDayToAmpmHourMinute(d.target_time_of_day);
   return {
-    id: String(d.journey_id),
-    journeyId: d.journey_id,
+    id: String(d.definition_id),
+    definitionId: d.definition_id,
+    journeyId: d.today?.journey_id,
     ampm, hour, minute,
     dest_name: d.dest_name,
     dest_address: d.dest_address,
@@ -33,9 +34,9 @@ function fromJourneyDetail(d: JourneyDetail): Alarm {
     repeat: maskToRepeatDays(d.repeat_days),
     enabled: d.is_active,
     transport: d.transport_type === 'TRANSIT' ? 'public' : 'car',
-    // plan_date는 서비스데이로 정규화돼 target_time 날짜와 다를 수 있다 — 실제 날짜는
-    // target_time 기준으로 보존해야 재저장 시 값이 밀리지 않는다.
-    date: d.target_time ? d.target_time.slice(0, 10) : d.plan_date,
+    // plan_date는 서비스데이로 정규화돼 목표 시각의 실제 날짜와 다를 수 있다 — 실제 날짜인
+    // calendar_date를 보존해야 재저장 시 값이 밀리지 않는다.
+    date: d.calendar_date,
   };
 }
 
@@ -57,6 +58,7 @@ type Transport = 'public' | 'car';
 
 interface Alarm {
   id: string;
+  definitionId?: number;
   journeyId?: number;
   ampm: string;
   hour: string;
@@ -85,8 +87,9 @@ type ViewType = 'edit' | 'place';
 // 무관한 별개 이슈). 평범한 화면으로 빼면 그 경합 자체가 사라진다.
 export default function PersonalAlarmEditScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ mode: 'add' | 'edit'; journeyId?: string; place?: string; ampm?: string; time?: string; transport?: Transport }>();
+  const params = useLocalSearchParams<{ mode: 'add' | 'edit'; definitionId?: string; journeyId?: string; place?: string; ampm?: string; time?: string; transport?: Transport }>();
   const initialMode = params.mode === 'edit' ? 'edit' : 'add';
+  const editDefinitionId = params.definitionId ? Number(params.definitionId) : undefined;
   const editJourneyId = params.journeyId ? Number(params.journeyId) : undefined;
   const colors = useThemeColors();
   const alarmTypeMeta = getAlarmTypeMeta(colors);
@@ -100,8 +103,8 @@ export default function PersonalAlarmEditScreen() {
   // "현재 설정된 주소" 배지가 탭 중에 흔들리지 않게 한다(addressSearchHelpers.ts 참고).
   const [initialSelection, setInitialSelection] = useState<SearchResult | null>(null);
   const [editAlarm, setEditAlarm] = useState<Alarm>(() => {
-    if (initialMode === 'edit' && editJourneyId && params.place) {
-      return { ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId, dest_name: params.place, ampm: params.ampm ?? '오전', hour: params.time?.split(':')[0] ?? '7', minute: params.time?.split(':')[1] ?? '00', transport: params.transport ?? 'public' };
+    if (initialMode === 'edit' && editDefinitionId && params.place) {
+      return { ...DEFAULT_ALARM, id: String(editDefinitionId), definitionId: editDefinitionId, journeyId: editJourneyId, dest_name: params.place, ampm: params.ampm ?? '오전', hour: params.time?.split(':')[0] ?? '7', minute: params.time?.split(':')[1] ?? '00', transport: params.transport ?? 'public' };
     }
     return { ...DEFAULT_ALARM, ...targetTimeToAmpmHourMinute(new Date().toISOString()), minute: '00' };
   });
@@ -138,20 +141,20 @@ export default function PersonalAlarmEditScreen() {
   }, [loadPlaces]);
 
   useEffect(() => {
-    if (initialMode === 'edit' && editJourneyId) {
+    if (initialMode === 'edit' && editDefinitionId) {
       const base = params.place
-        ? { ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId, dest_name: params.place, ampm: params.ampm ?? '오전', hour: params.time?.split(':')[0] ?? '7', minute: params.time?.split(':')[1] ?? '00', transport: params.transport ?? 'public' }
-        : { ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId };
+        ? { ...DEFAULT_ALARM, id: String(editDefinitionId), definitionId: editDefinitionId, journeyId: editJourneyId, dest_name: params.place, ampm: params.ampm ?? '오전', hour: params.time?.split(':')[0] ?? '7', minute: params.time?.split(':')[1] ?? '00', transport: params.transport ?? 'public' }
+        : { ...DEFAULT_ALARM, id: String(editDefinitionId), definitionId: editDefinitionId, journeyId: editJourneyId };
       openEdit(base);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const openEdit = async (alarm: Alarm) => {
-    if (alarm.journeyId) {
+    if (alarm.definitionId) {
       try {
-        const res = await journeysApi.getJourney(alarm.journeyId);
-        const resolved = fromJourneyDetail(res.data);
+        const res = await journeysApi.getDefinition(alarm.definitionId);
+        const resolved = fromDefinitionDetail(res.data);
         setEditAlarm(resolved);
         setOriginalAlarm(resolved);
       } catch {
@@ -208,21 +211,15 @@ export default function PersonalAlarmEditScreen() {
         repeat_days: repeatMask,
       };
 
-      if (isEditMode && editAlarm.journeyId) {
-        // priority_override는 이제 서버(Journey 엔티티)가 수정 시점에 직접 리셋한다
-        // (JourneyService.updatePersonalJourney 참고) — 프론트가 따로 지울 것 없음. 후보 카드
-        // 캐시 정리도 updatePersonal이 처리한다.
-        const res = await journeysApi.updatePersonal(editAlarm.journeyId, payload);
-        if (res.data.journey_status === 'READY') {
-          alarmService.start({ alarmType: 'personal', destination: payload.dest_name, journeyId: editAlarm.journeyId, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car'), repeatDays: payload.repeat_days });
-        } else if (res.data.journey_status === 'SCHEDULED') {
-          alarmService.stop(editAlarm.journeyId);
-        }
-      } else {
-        const res = await journeysApi.createPersonal(payload);
-        if (res.data.journey_status === 'READY') {
-          alarmService.start({ alarmType: 'personal', destination: payload.dest_name, journeyId: res.data.journey_id, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car'), repeatDays: payload.repeat_days });
-        }
+      // 후보 카드 캐시 정리는 updatePersonal이 처리한다.
+      const res = isEditMode && editAlarm.definitionId
+        ? await journeysApi.updatePersonal(editAlarm.definitionId, payload)
+        : await journeysApi.createPersonal(payload);
+      const action = trackingActionAfterSave(res.data.today, isEditMode ? editAlarm.journeyId : undefined);
+      if (action.type === 'start') {
+        alarmService.start({ alarmType: 'personal', destination: payload.dest_name, journeyId: action.journeyId, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car'), repeatDays: payload.repeat_days });
+      } else if (action.type === 'stop') {
+        alarmService.stop(action.journeyId);
       }
       bumpAlarmVersion();
       // 과거 날짜에 반복 알람을 만들면 서버는 그대로 저장하지 않고 앵커를 가장 가까운 미래
@@ -239,11 +236,11 @@ export default function PersonalAlarmEditScreen() {
   };
 
   const handleDelete = async () => {
-    if (editAlarm.journeyId) {
+    if (editAlarm.definitionId) {
       try {
-        await journeysApi.deleteJourney(editAlarm.journeyId);
+        await journeysApi.deleteDefinition(editAlarm.definitionId, editAlarm.journeyId);
         // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
-        alarmService.stop(editAlarm.journeyId);
+        if (editAlarm.journeyId != null) alarmService.stop(editAlarm.journeyId);
       } catch (e) {
         Alert.alert('삭제 실패', getErrorMessage(e, '다시 시도해주세요.'));
         return;

@@ -27,6 +27,8 @@ const DAY_LABEL = ['일', '월', '화', '수', '목', '금', '토'];
 
 interface LastTransitAlarm {
   id: string;
+  // 관리(수정·삭제·스위치)는 definitionId, 추적(후보 카드·상태 갱신)은 journeyId
+  definitionId?: number;
   journeyId?: number;
   home_name: string;
   home_address: string;
@@ -48,7 +50,8 @@ interface Props { onClose: () => void; initialEditId?: number; }
 
 function fromAlarmItem(item: AlarmItem): LastTransitAlarm {
   return {
-    id: String(item.journey_id),
+    id: String(item.definition_id),
+    definitionId: item.definition_id ?? undefined,
     journeyId: item.journey_id ?? undefined,
     home_name: item.dest_name,
     home_address: '',
@@ -142,9 +145,9 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
     if (!initialEditId || alarms.length === 0) return;
     if (consumedEditIdRef.current === initialEditId) return;
     const match = alarms.find((a) => a.journeyId === initialEditId);
-    if (match) {
+    if (match?.definitionId != null) {
       consumedEditIdRef.current = initialEditId;
-      router.push({ pathname: '/last-transit-all-alarm-edit', params: { journeyId: String(initialEditId) } });
+      router.push({ pathname: '/last-transit-all-alarm-edit', params: { definitionId: String(match.definitionId), journeyId: String(initialEditId) } });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialEditId, alarms]);
@@ -154,13 +157,13 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
   const toggleAlarm = (alarm: LastTransitAlarm) => {
     const newEnabled = !alarm.enabled;
     setAlarms((prev) => prev.map((a) => a.id === alarm.id ? { ...a, enabled: newEnabled } : a));
-    if (alarm.journeyId) {
-      journeysApi.toggleActive(alarm.journeyId, newEnabled).catch(() => {
+    if (alarm.definitionId) {
+      journeysApi.toggleActive(alarm.definitionId, newEnabled).catch(() => {
         setAlarms((prev) => prev.map((a) => a.id === alarm.id ? { ...a, enabled: !newEnabled } : a));
       });
       if (!newEnabled) {
-        alarmService.stop(alarm.journeyId);
-      } else if (!!alarm.myStatus && ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'].includes(alarm.myStatus)) {
+        if (alarm.journeyId != null) alarmService.stop(alarm.journeyId);
+      } else if (alarm.journeyId != null && !!alarm.myStatus && ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'].includes(alarm.myStatus)) {
         alarmService.start({ alarmType: 'lastTransit', destination: alarm.home_name, journeyId: alarm.journeyId, destLat: alarm.home_lat, destLng: alarm.home_lng, transportMode: toTransportMode(false), isLastMode: true, repeatDays: repeatDaysToMask(alarm.repeat) });
       }
     }
@@ -219,11 +222,11 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
               // (그룹 약속이 이미 같은 이유로 dim을 제거한 전례와 동일).
               return (
               <SwipeableAlarmCard key={alarm.id} colors={colors} onDelete={async () => {
-                if (alarm.journeyId) {
+                if (alarm.definitionId) {
                   try {
-                    await journeysApi.deleteJourney(alarm.journeyId);
+                    await journeysApi.deleteDefinition(alarm.definitionId, alarm.journeyId);
                     // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
-                    alarmService.stop(alarm.journeyId);
+                    if (alarm.journeyId != null) alarmService.stop(alarm.journeyId);
                   } catch (e: any) { Alert.alert('삭제 실패', extractApiErrorMessage(e?.message ?? '', '다시 시도해주세요.')); return; }
                 }
                 setAlarms((prev) => prev.filter((a) => a.id !== alarm.id));
@@ -258,8 +261,8 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
                     });
                   }}
                   onEditPress={() => {
-                    if (!alarm.journeyId) return;
-                    router.push({ pathname: '/last-transit-all-alarm-edit', params: { journeyId: String(alarm.journeyId) } });
+                    if (!alarm.definitionId) return;
+                    router.push({ pathname: '/last-transit-all-alarm-edit', params: { definitionId: String(alarm.definitionId), ...(alarm.journeyId != null && { journeyId: String(alarm.journeyId) }) } });
                   }}
                   navigating={navigatingId === alarm.id}
                   onNavigatePress={() => handleNavigate(alarm)}

@@ -1,7 +1,7 @@
 import { useThemeColors } from '@/src/hooks/useThemeColors';
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
 import MiniCalendar from '@/src/components/common/MiniCalendar';
-import { createJourneysApi, ensureFutureDateTime, LastTransitJourneyPayload, JourneyDetail, maskToRepeatDays, repeatDaysToMask } from '@/src/api/journeys';
+import { createJourneysApi, DefinitionDetail, ensureFutureDateTime, LastTransitJourneyPayload, maskToRepeatDays, repeatDaysToMask, trackingActionAfterSave } from '@/src/api/journeys';
 import { getAlarmTypeMeta } from '@/src/utils/alarmTypeMeta';
 import { alarmService } from '@/src/services/alarmService';
 import { extractApiErrorMessage } from '@/src/utils/notifications';
@@ -35,6 +35,7 @@ type ViewType = 'edit' | 'homePlace' | 'date';
 
 interface LastTransitAlarm {
   id: string;
+  definitionId?: number;
   journeyId?: number;
   home_name: string;
   home_address: string;
@@ -45,10 +46,11 @@ interface LastTransitAlarm {
   date: string;
 }
 
-function fromJourneyDetail(d: JourneyDetail, planDate: string): LastTransitAlarm {
+function fromDefinitionDetail(d: DefinitionDetail, planDate: string): LastTransitAlarm {
   return {
-    id: String(d.journey_id),
-    journeyId: d.journey_id,
+    id: String(d.definition_id),
+    definitionId: d.definition_id,
+    journeyId: d.today?.journey_id,
     home_name: d.dest_name,
     home_address: d.dest_address,
     home_lat: d.dest_lat,
@@ -84,7 +86,8 @@ const DEFAULT_ALARM: LastTransitAlarm = {
 // list 시트가 자기 alarmVersion 구독으로 알아서 새로고침된다.
 export default function LastTransitAllAlarmEditScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ journeyId?: string }>();
+  const params = useLocalSearchParams<{ definitionId?: string; journeyId?: string }>();
+  const editDefinitionId = params.definitionId ? Number(params.definitionId) : undefined;
   const editJourneyId = params.journeyId ? Number(params.journeyId) : undefined;
   const colors = useThemeColors();
   const alarmTypeMeta = getAlarmTypeMeta(colors);
@@ -126,7 +129,7 @@ export default function LastTransitAllAlarmEditScreen() {
 
   useEffect(() => {
     if (editJourneyId) {
-      openEdit({ ...DEFAULT_ALARM, id: String(editJourneyId), journeyId: editJourneyId });
+      openEdit({ ...DEFAULT_ALARM, id: String(editDefinitionId), definitionId: editDefinitionId, journeyId: editJourneyId });
     } else {
       // 새 막차 알람은 목적지가 거의 항상 "집"이라 등록된 귀가지로 기본값을 채운다(수정 가능).
       const { homeName, homeAddress, homeLat, homeLng } = useMemberSettingStore.getState();
@@ -140,10 +143,10 @@ export default function LastTransitAllAlarmEditScreen() {
   }, []);
 
   const openEdit = async (alarm: LastTransitAlarm) => {
-    if (alarm.journeyId) {
+    if (alarm.definitionId) {
       try {
-        const res = await journeysApi.getJourney(alarm.journeyId);
-        const resolved = fromJourneyDetail(res.data, alarm.date);
+        const res = await journeysApi.getDefinition(alarm.definitionId);
+        const resolved = fromDefinitionDetail(res.data, alarm.date);
         setEditAlarm(resolved);
         setOriginalAlarm(resolved);
       } catch {
@@ -196,21 +199,15 @@ export default function LastTransitAllAlarmEditScreen() {
         repeat_days: repeatMask,
       };
 
-      if (isEditMode && editAlarm.journeyId) {
-        // priority_override는 이제 서버(Journey 엔티티)가 수정 시점에 직접 리셋한다
-        // (JourneyService.updateLastTransitJourney 참고) — 프론트가 따로 지울 것 없음. 후보 카드
-        // 캐시 정리도 updateLastTransit이 처리한다.
-        const res = await journeysApi.updateLastTransit(editAlarm.journeyId, payload);
-        if (res.data.journey_status === 'READY') {
-          alarmService.start({ alarmType: 'lastTransit', destination: editAlarm.home_name, journeyId: editAlarm.journeyId, destLat: editAlarm.home_lat, destLng: editAlarm.home_lng, transportMode: toTransportMode(false), isLastMode: true, repeatDays: payload.repeat_days });
-        } else if (res.data.journey_status === 'SCHEDULED') {
-          alarmService.stop(editAlarm.journeyId);
-        }
-      } else {
-        const res = await journeysApi.createLastTransit(payload);
-        if (res.data.journey_status === 'READY') {
-          alarmService.start({ alarmType: 'lastTransit', destination: editAlarm.home_name, journeyId: res.data.journey_id, destLat: editAlarm.home_lat, destLng: editAlarm.home_lng, transportMode: toTransportMode(false), isLastMode: true, repeatDays: payload.repeat_days });
-        }
+      // 후보 카드 캐시 정리는 updateLastTransit이 처리한다.
+      const res = isEditMode && editAlarm.definitionId
+        ? await journeysApi.updateLastTransit(editAlarm.definitionId, payload)
+        : await journeysApi.createLastTransit(payload);
+      const action = trackingActionAfterSave(res.data.today, isEditMode ? editAlarm.journeyId : undefined);
+      if (action.type === 'start') {
+        alarmService.start({ alarmType: 'lastTransit', destination: editAlarm.home_name, journeyId: action.journeyId, destLat: editAlarm.home_lat, destLng: editAlarm.home_lng, transportMode: toTransportMode(false), isLastMode: true, repeatDays: payload.repeat_days });
+      } else if (action.type === 'stop') {
+        alarmService.stop(action.journeyId);
       }
       bumpAlarmVersion();
       router.back();
@@ -231,11 +228,11 @@ export default function LastTransitAllAlarmEditScreen() {
   };
 
   const handleDelete = async () => {
-    if (editAlarm.journeyId) {
+    if (editAlarm.definitionId) {
       try {
-        await journeysApi.deleteJourney(editAlarm.journeyId);
+        await journeysApi.deleteDefinition(editAlarm.definitionId, editAlarm.journeyId);
         // alarmService.stop()이 내부적으로 ACTIVE_JOURNEYS_KEY 제거까지 안전하게(잠금 걸린 채) 처리함
-        alarmService.stop(editAlarm.journeyId);
+        if (editAlarm.journeyId != null) alarmService.stop(editAlarm.journeyId);
       } catch (e: any) { Alert.alert('삭제 실패', extractApiErrorMessage(e?.message ?? '', '다시 시도해주세요.')); return; }
     }
     bumpAlarmVersion();

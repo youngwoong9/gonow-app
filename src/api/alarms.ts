@@ -6,6 +6,8 @@ export type AlarmType = 'PERSONAL' | 'LAST_TRANSIT' | 'GROUP';
 export type AlarmItem = {
   alarm_type: AlarmType;
   journey_id: number | null;
+  // 개인/막차 규칙 ID(관리용 — 수정·삭제·스위치). 그룹이면 null. journey_id는 추적(/location 등)용.
+  definition_id: number | null;
   appointment_id: number | null;
   dest_name: string;
   dest_lat: number;
