@@ -520,7 +520,7 @@ export default function MainCalendarScreen() {
       });
 
       return occurrences
-        .filter(({ item }) => (item.journey_id ?? item.appointment_id) != null)
+        .filter(({ item }) => (item.definition_id ?? item.appointment_id) != null)
         // my_status는 "오늘 시점" 상태만 담고 있어 오늘 occurrence에만 적용 —
         // 반복 알람의 미래 occurrence까지 같이 걸러지면 안 된다.
         .filter(({ item, dateKey }) => !(dateKey === todayStr && item.my_status === 'ARRIVED'))
@@ -528,9 +528,10 @@ export default function MainCalendarScreen() {
           ? a.dateKey.localeCompare(b.dateKey)
           : upcomingSortValue(a.item.target_time) - upcomingSortValue(b.item.target_time)))
         .map(({ kind, item, dateKey }) => ({
-          id: `${kind}-${item.journey_id ?? item.appointment_id}-${dateKey}`,
+          id: `${kind}-${item.definition_id ?? item.appointment_id}-${dateKey}`,
           kind,
-          targetId: (item.journey_id ?? item.appointment_id) as number,
+          // 개인/막차는 규칙 ID(회차는 날짜마다 달라지고 아직 없을 수 있다), 그룹은 약속 ID
+          targetId: (item.definition_id ?? item.appointment_id) as number,
           title: item.dest_name,
           meta: formatUpcomingMeta(kind, dateKey, item.target_time, item.alarm_type === 'LAST_TRANSIT', !!item.repeat_days),
           dday: dateKey === todayStr ? 'D-DAY' : `D-${diffDays(dateKey)}`,

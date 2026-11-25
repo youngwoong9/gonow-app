@@ -208,15 +208,17 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   useEffect(() => {
     if (!autoEditKind || autoEditId == null || consumedAutoEditRef.current) return;
     if (autoEditKind === 'personal') {
-      const alarm = personal.find((a) => a.journeyId === autoEditId);
+      const alarm = personal.find((a) => a.definitionId === autoEditId);
       if (!alarm) return;
       consumedAutoEditRef.current = true;
-      openCandidates({ journeyId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car', destLat: alarm.destLat, destLng: alarm.destLng });
+      if (alarm.journeyId == null) return;
+      openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car', destLat: alarm.destLat, destLng: alarm.destLng });
     } else if (autoEditKind === 'lastTransit') {
-      const alarm = lastTransit.find((a) => a.journeyId === autoEditId);
+      const alarm = lastTransit.find((a) => a.definitionId === autoEditId);
       if (!alarm) return;
       consumedAutoEditRef.current = true;
-      openCandidates({ journeyId: autoEditId, destination: alarm.place, myStatus: alarm.myStatus, destLat: alarm.destLat, destLng: alarm.destLng });
+      if (alarm.journeyId == null) return;
+      openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, destLat: alarm.destLat, destLng: alarm.destLng });
     } else if (autoEditKind === 'group') {
       const alarm = group.find((a) => a.appointmentId === autoEditId);
       if (!alarm) return;
