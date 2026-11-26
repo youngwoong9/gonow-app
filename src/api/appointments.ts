@@ -32,7 +32,6 @@ export type ParticipantLocationResponse = {
 };
 
 export type CreateAppointmentPayload = {
-  title?: string;
   plan_date: string;
   target_time: string;
   dest_name: string;

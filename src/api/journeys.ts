@@ -14,7 +14,6 @@ function clearTodayCandidates(today: { journey_id: number } | null | undefined):
 export type TransportType = 'TRANSIT' | 'DRIVING';
 
 export type PersonalJourneyPayload = {
-  title?: string;
   plan_date: string;
   target_time: string;
   dest_name: string;
@@ -26,7 +25,6 @@ export type PersonalJourneyPayload = {
 };
 
 export type LastTransitJourneyPayload = {
-  title?: string;
   plan_date: string;
   dest_name: string;
   dest_address: string;
@@ -251,7 +249,6 @@ export type JourneyDetailResponse = {
 export type DefinitionDetail = {
   definition_id: number;
   journey_type: 'PERSONAL' | 'LAST_TRANSIT';
-  title: string | null;
   plan_date: string;
   calendar_date: string;
   // 개인은 'HH:mm:ss', 막차는 null
