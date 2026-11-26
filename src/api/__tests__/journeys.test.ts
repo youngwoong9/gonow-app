@@ -18,17 +18,11 @@ describe('trackingActionAfterSave', () => {
       .toEqual({ type: 'start', journeyId: 7 });
   });
 
-  it('수정 후 SCHEDULED면 수정 전에 추적하던 회차를 정지한다', () => {
-    expect(trackingActionAfterSave({ journey_id: 7, journey_status: 'SCHEDULED' }, 7))
-      .toEqual({ type: 'stop', journeyId: 7 });
-  });
-
   it('수정 후 오늘 회차가 없으면 수정 전에 추적하던 회차를 정지한다', () => {
     expect(trackingActionAfterSave(null, 7)).toEqual({ type: 'stop', journeyId: 7 });
   });
 
-  it('생성 직후 SCHEDULED이거나 회차가 없으면 아무 것도 하지 않는다', () => {
-    expect(trackingActionAfterSave({ journey_id: 7, journey_status: 'SCHEDULED' })).toEqual({ type: 'none' });
+  it('생성 직후 회차가 없으면 아무 것도 하지 않는다', () => {
     expect(trackingActionAfterSave(null)).toEqual({ type: 'none' });
   });
 

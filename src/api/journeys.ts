@@ -56,11 +56,11 @@ export type TrackingAction =
   | { type: 'stop'; journeyId: number }
   | { type: 'none' };
 
-// 저장 직후 추적을 어떻게 할지 — 오늘 회차가 READY면 시작, 회차가 없거나 SCHEDULED면 수정 전에
+// 저장 직후 추적을 어떻게 할지 — 오늘 회차가 READY면 시작, 오늘 회차가 없어졌으면 수정 전에
 // 추적하던 회차를 정지한다(생성 직후엔 정지할 대상이 없다).
 export function trackingActionAfterSave(today: TodayJourney | null, previousJourneyId?: number): TrackingAction {
   if (today?.journey_status === 'READY') return { type: 'start', journeyId: today.journey_id };
-  if (previousJourneyId != null && (today == null || today.journey_status === 'SCHEDULED')) {
+  if (previousJourneyId != null && today == null) {
     return { type: 'stop', journeyId: previousJourneyId };
   }
   return { type: 'none' };
