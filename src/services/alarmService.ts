@@ -21,6 +21,7 @@ import {
   removeParkedDefinition,
   pruneOrphanNavEntries,
   clearAlarmNavInfo,
+  clearLastCallTimes,
   hasAnyTrackedAlarm,
   hasAlarmNavInfo,
   isRepeatingJourney,
@@ -463,6 +464,7 @@ class AlarmManager {
     // 파킹 엔트리가 새 FGS 판단에 섞여 들어가지 않는다.
     dlog('FOREGROUND', '[AlarmManager.stopAll] 파킹된 nav info까지 포함해 전체 초기화(버그45)');
     await clearAlarmNavInfo();
+    await clearLastCallTimes();
     // 위 루프는 메모리의 runner만 닿아서, runner가 비어 있는 헤드리스(백그라운드 세션 만료)에서는
     // OS에 등록된 지오펜스와 예약된 출발 알람이 남아 로그아웃 뒤에도 울릴 수 있다 — 키와 무관하게 통째로 지운다.
     await Promise.all([

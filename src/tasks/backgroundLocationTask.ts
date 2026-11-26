@@ -475,6 +475,13 @@ export function setLastCallTime(key: string, ms: number): Promise<void> {
   });
 }
 
+// 회차마다 새 key가 생기므로 종료된 key의 기록을 남기면 계속 쌓인다 — 로그아웃 때는 키와 무관하게 통째로 비운다.
+export function clearLastCallTimes(): Promise<void> {
+  return withLastCallTimesLock(async () => {
+    await AsyncStorage.removeItem(LAST_CALL_TIMES_KEY).catch(() => {});
+  });
+}
+
 function clearLastCallTime(key: string): Promise<void> {
   return withLastCallTimesLock(async () => {
     try {
@@ -648,7 +655,6 @@ export async function stopTrackingOnPermanentFailure(key: string, journeyId: num
   dlog('POLLING', `key:${key} 서버 거부(${e?.status}, code:${e?.code}) — 폴백 없이 추적 종료`);
   notifyTrackingStopped(e, (await getAlarmNavInfo(key))?.destination);
   await finishTracking(key, journeyId, appointmentId, 'stopped');
-  await clearLastCallTime(key);
   await syncTrackingResources().catch(() => {});
 }
 
@@ -944,6 +950,7 @@ async function finishTracking(key: string, journeyId: number | undefined, appoin
   await removeActiveId(journeyId, appointmentId).catch(() => {});
   await clearFailureStarted(key).catch(() => {});
   await clearDesiredInterval(key).catch(() => {});
+  await clearLastCallTime(key).catch(() => {});
   // 폴링이 지오펜스보다 먼저 결론을 낸 경우 남아 있을 수 있는 지오펜스(그룹 MOVING 보조 등)를 해제한다.
   await Promise.all([
     exitReadyGeofenceMode(key).catch(() => {}),
