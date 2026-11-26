@@ -154,9 +154,11 @@ export default function GroupAllAlarmEditScreen() {
           ? d.participants.some((p) => p.member_id === myMemberId && p.is_host)
           : true;
         const { ampm, hour, minute } = targetTimeToAmpmHourMinute(d.target_time);
+        const me = d.participants.find((p) => p.member_id === myMemberId);
         const resolved: GroupAlarm = {
           ...alarm,
           ampm, hour, minute,
+          transport: me ? (me.transport_type === 'TRANSIT' ? 'public' : 'car') : alarm.transport,
           place: d.dest_name,
           place_address: d.dest_address,
           place_lat: d.dest_lat,
