@@ -68,6 +68,8 @@ export function WheelPicker({ items, value, onChange, loop = true, itemHeight = 
     return data;
   }, [items]);
   const [absoluteIndex, setAbsoluteIndex] = useState(() => centerBlock * items.length + Math.max(0, items.indexOf(value)));
+  const displayedRef = useRef(value);
+  const [remountKey, setRemountKey] = useState(0);
 
   const wrapperRef = useRef<View>(null);
   const touchStartRef = useRef<{ x: number; y: number; at: number } | null>(null);
@@ -79,12 +81,16 @@ export function WheelPicker({ items, value, onChange, loop = true, itemHeight = 
     if (loop) {
       const next = Math.min(loopData.length - 1, Math.max(0, absoluteIndex + rows));
       setAbsoluteIndex(next);
+      displayedRef.current = loopData[next].label;
       onChange(loopData[next].label);
       return;
     }
     const current = Math.max(0, items.indexOf(value));
     const next = Math.min(items.length - 1, Math.max(0, current + rows));
-    if (next !== current) onChange(items[next]);
+    if (next !== current) {
+      displayedRef.current = items[next];
+      onChange(items[next]);
+    }
   };
 
   const onTouchStart = (e: { nativeEvent: { pageX: number; pageY: number } }) => {
@@ -102,17 +108,26 @@ export function WheelPicker({ items, value, onChange, loop = true, itemHeight = 
   };
   const onTouchCancel = () => { touchStartRef.current = null; };
 
-  // 알람을 "수정"하는 경우처럼, 바깥에서 value가 바뀌었는데 그게 지금 휠이 가리키는 absoluteIndex의
-  // label과 다르면(= 우리 자신의 onValueChanged가 아니라 외부에서 값을 새로 밀어넣은 경우) 그
-  // 값에 맞는 새 가운데 블록 위치로 다시 맞춘다. loop=false일 땐 라이브러리가 value를 그대로
-  // 쓰므로 이 보정이 필요 없다.
+  // 값이 바뀐 렌더와 아래 effect 사이에는 휠이 아직 옛 위치라, 옛 선택기의 스크롤 종료 이벤트가 낡은 항목을
+  // 사용자 선택처럼 내보낼 수 있다(prop value가 휠이 보여주던 값과 다른 구간). 그 이벤트는 버린다.
+  const isStaleEmission = () => {
+    if (value === displayedRef.current) return false;
+    console.log(`[WheelPicker] 외부 값 반영 전 이벤트 무시: 표시 ${displayedRef.current}, 요청 ${value}`);
+    return true;
+  };
+
+  // 알람 수정 화면처럼 마운트 직후 서버 값이 들어오는 경우, 라이브러리의 애니메이션 동기화 스크롤이
+  // FlatList의 초기 스크롤 보정과 겹쳐 휠이 옛 위치에 남고, 스크롤 종료 때 옛 값으로 onValueChanged가
+  // 불려 상태까지 덮어쓴다(시/오전오후가 기본값 7·오전으로 저장됨). 우리가 내보낸 값이 아닌 외부 변경은
+  // 선택기를 새 값으로 다시 마운트해 항상 초기 위치 경로를 타게 한다.
   useEffect(() => {
-    if (!loop) return;
-    if (loopData[absoluteIndex]?.label !== value) {
-      setAbsoluteIndex(centerBlock * items.length + Math.max(0, items.indexOf(value)));
-    }
+    if (value === displayedRef.current) return;
+    console.log(`[WheelPicker] 외부 값 변경 → 재마운트: ${displayedRef.current} → ${value}`);
+    displayedRef.current = value;
+    setAbsoluteIndex(centerBlock * items.length + Math.max(0, items.indexOf(value)));
+    setRemountKey((k) => k + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, loop]);
+  }, [value]);
 
   // 가상화된 내부 리스트(FlatList)가 화면의 바깥 ScrollView와 같은 세로 방향으로 중첩되면
   // RN이 "VirtualizedLists should never be nested..." 경고를 띄운다 — 실제로 두 스크롤이
@@ -122,10 +137,13 @@ export function WheelPicker({ items, value, onChange, loop = true, itemHeight = 
   // (nestedScrollEnabled는 라이브러리가 이미 내부에서 켜둠 — 제스처 동작 자체는 처음부터 정상).
   const picker = loop ? (
     <QuidonePicker
+      key={remountKey}
       data={loopData}
       value={absoluteIndex}
       onValueChanged={({ item }) => {
+        if (isStaleEmission()) return;
         setAbsoluteIndex(item.value);
+        displayedRef.current = item.label;
         if (item.label !== value) onChange(item.label);
       }}
       itemHeight={itemHeight}
@@ -136,9 +154,14 @@ export function WheelPicker({ items, value, onChange, loop = true, itemHeight = 
     />
   ) : (
     <QuidonePicker
+      key={remountKey}
       data={flatData}
       value={value}
-      onValueChanged={({ item }) => onChange(item.value)}
+      onValueChanged={({ item }) => {
+        if (isStaleEmission()) return;
+        displayedRef.current = item.value;
+        onChange(item.value);
+      }}
       itemHeight={itemHeight}
       visibleItemCount={visibleCount}
       width="100%"
