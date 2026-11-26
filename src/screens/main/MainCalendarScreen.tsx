@@ -22,6 +22,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { FlatList, LayoutChangeEvent, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { repeatOccurrenceKeys } from '@/src/utils/repeatDates';
 
 const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const TOTAL_MONTHS = 49;
@@ -406,49 +407,17 @@ export default function MainCalendarScreen() {
     const rangeStart = new Date(today.getFullYear(), today.getMonth() - 24, 1);
     const rangeEnd = new Date(today.getFullYear(), today.getMonth() + 25, 0);
 
-    // getDay() → repeat_days 비트 (0=일, 1=월, ..., 6=토)
-    const DAY_TO_BIT = [64, 1, 2, 4, 8, 16, 32];
-
-    function toDateKey(d: Date): string {
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    }
-
     function addCount(key: string, type: 'personal' | 'group' | 'lastTransit', counts: AlarmCountMap) {
       if (!counts[key]) counts[key] = { personal: 0, group: 0, lastTransit: 0 };
       counts[key][type]++;
     }
 
-    // displayDateRaw: 앵커 자신의 점(UI 표시 기준, calendar_date??plan_date) — planDateRaw: 반복
-    // 전개 시작점(서비스데이 기준, 항상 plan_date). 서로 다른 값이라 인자를 분리했다.
-    function expandAlarm(displayDateRaw: string, planDateRaw: string, repeatDays: number | null, type: 'personal' | 'group' | 'lastTransit', counts: AlarmCountMap) {
+    // displayDateRaw: 앵커(첫 울림) 날짜(calendar_date ?? plan_date) — 반복은 이 날짜 이후의 요일만 센다.
+    function expandAlarm(displayDateRaw: string, repeatDays: number | null, type: 'personal' | 'group' | 'lastTransit', counts: AlarmCountMap) {
       const baseKey = displayDateRaw.split('T')[0]; // datetime 형식 대비 정규화
-
-      if (!repeatDays) {
-        addCount(baseKey, type, counts);
-        return;
-      }
-
-      // 반복 알람: 앵커 발생일(표시 기준)은 무조건 카운트 — 생성한 날짜 자체도 유효한 발생일이다.
       addCount(baseKey, type, counts);
-
-      // 반복 알람: 각 요일별로 범위 내 모든 날짜에 카운트 (앵커 발생일 제외 — 이미 위에서 카운트)
-      const planDate = new Date(planDateRaw.split('T')[0]);
-      planDate.setHours(0, 0, 0, 0);
-
-      for (let dow = 0; dow < 7; dow++) {
-        if (!(repeatDays & DAY_TO_BIT[dow])) continue;
-
-        // plan_date와 rangeStart 중 더 늦은 날부터 해당 요일 첫 날 찾기
-        const start = new Date(Math.max(planDate.getTime(), rangeStart.getTime()));
-        const daysUntil = (dow - start.getDay() + 7) % 7;
-        const cur = new Date(start);
-        cur.setDate(cur.getDate() + daysUntil);
-
-        while (cur <= rangeEnd) {
-          if (toDateKey(cur) !== baseKey) addCount(toDateKey(cur), type, counts);
-          cur.setDate(cur.getDate() + 7);
-        }
-      }
+      if (!repeatDays) return;
+      repeatOccurrenceKeys(baseKey, repeatDays, rangeStart, rangeEnd).forEach((key) => addCount(key, type, counts));
     }
 
     function diffDays(dateStr: string): number {
@@ -502,21 +471,8 @@ export default function MainCalendarScreen() {
         }
         if (!item.repeat_days) return;
 
-        // 반복 전개 시작점은 항상 서비스데이(plan_date) 기준 — baseKey(표시 기준)와 다를 수 있다.
-        const planDate = new Date(item.plan_date.split('T')[0]);
-        planDate.setHours(0, 0, 0, 0);
-        for (let dow = 0; dow < 7; dow++) {
-          if (!(item.repeat_days & DAY_TO_BIT[dow])) continue;
-          const start = new Date(Math.max(planDate.getTime(), today.getTime()));
-          const daysUntil = (dow - start.getDay() + 7) % 7;
-          const cur = new Date(start);
-          cur.setDate(cur.getDate() + daysUntil);
-          while (cur <= horizonEnd) {
-            const key = toDateKey(cur);
-            if (key !== baseKey) occurrences.push({ kind, item, dateKey: key });
-            cur.setDate(cur.getDate() + 7);
-          }
-        }
+        repeatOccurrenceKeys(baseKey, item.repeat_days, today, horizonEnd)
+          .forEach((key) => occurrences.push({ kind, item, dateKey: key }));
       });
 
       return occurrences
@@ -545,9 +501,9 @@ export default function MainCalendarScreen() {
       alarmsApi.getAlarmsByType('LAST_TRANSIT'),
     ]).then(([personal, group, home]) => {
       const counts: AlarmCountMap = {};
-      (personal.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.plan_date, a.plan_date, a.repeat_days, 'personal', counts));
-      (group.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.plan_date, a.plan_date, a.repeat_days, 'group', counts));
-      (home.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.plan_date, a.plan_date, a.repeat_days, 'lastTransit', counts));
+      (personal.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.plan_date, a.repeat_days, 'personal', counts));
+      (group.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.plan_date, a.repeat_days, 'group', counts));
+      (home.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.plan_date, a.repeat_days, 'lastTransit', counts));
       setAlarmCounts(counts);
 
       setUpcoming(buildUpcoming([
