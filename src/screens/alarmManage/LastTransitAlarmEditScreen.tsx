@@ -30,7 +30,7 @@ function fromDefinitionDetail(d: DefinitionDetail): LastTransitAlarm {
     home_lng: d.dest_lng,
     repeat: maskToRepeatDays(d.repeat_days),
     enabled: d.is_active,
-    date: d.plan_date,
+    date: d.calendar_date,
   };
 }
 
@@ -185,11 +185,11 @@ export default function LastTransitAlarmEditScreen() {
         setSaving(false);
         return;
       }
-      const plan_date = isPastDate && hasRepeat
-        ? ensureFutureDateTime(baseDate, `${baseDate}T00:00:00`, repeatMask).plan_date
+      const calendar_date = isPastDate && hasRepeat
+        ? ensureFutureDateTime(baseDate, `${baseDate}T00:00:00`, repeatMask).date
         : baseDate;
       const payload: LastTransitJourneyPayload = {
-        plan_date,
+        calendar_date,
         dest_name: editAlarm.home_name,
         dest_address: editAlarm.home_address,
         dest_lat: editAlarm.home_lat!,

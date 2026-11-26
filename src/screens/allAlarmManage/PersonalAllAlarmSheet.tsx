@@ -64,8 +64,8 @@ function fromAlarmItem(item: AlarmItem): Alarm {
     repeat: maskToRepeatDays(item.repeat_days ?? 0),
     enabled: item.is_active,
     transport: item.transport_type === 'TRANSIT' ? 'public' : 'car',
-    // UI 표시 기준(calendar_date, 개인은 항상 non-null이지만 방어적으로 plan_date 대체 유지)
-    date: item.calendar_date ?? item.plan_date,
+    // UI 표시 기준(calendar_date, 개인은 항상 non-null이지만 방어적으로 start_date 대체 유지)
+    date: item.calendar_date ?? item.start_date,
     isActive: ['MOVING'].includes(item.my_status),
     myStatus: item.my_status,
     departureAlarmTime: item.departure_alarm_time,
@@ -208,7 +208,7 @@ export default function PersonalAllAlarmSheet({ onClose, initialEditId }: Props)
                 targetMinute: alarm.minute,
                 targetTime: alarm.targetTime,
                 departureAlarmTime: alarm.departureAlarmTime,
-                planDate: nextOccurrenceDate(alarm.date, repeatDaysToMask(alarm.repeat)),
+                displayDate: nextOccurrenceDate(alarm.date, repeatDaysToMask(alarm.repeat)),
                 myStatus: alarm.myStatus,
                 noCandidatesReason: alarm.journeyId != null ? routeCandidatesByKey[`j_${alarm.journeyId}`]?.noCandidatesReason : null,
               });

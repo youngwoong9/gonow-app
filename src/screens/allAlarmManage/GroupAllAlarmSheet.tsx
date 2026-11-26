@@ -82,8 +82,8 @@ function fromAlarmItem(item: AlarmItem): GroupAlarm {
     })),
     inviteCode: '',
     transport: item.transport_type === 'TRANSIT' ? 'public' : 'car',
-    // UI 표시 기준(calendar_date) — 그룹은 항상 non-null이지만 방어적으로 plan_date 대체 유지
-    date: item.calendar_date ?? item.plan_date,
+    // UI 표시 기준(calendar_date) — 그룹은 항상 non-null이지만 방어적으로 start_date 대체 유지
+    date: item.calendar_date ?? item.start_date,
     myStatus: item.my_status,
     departureAlarmTime: item.departure_alarm_time,
     targetTime: item.target_time,
@@ -364,7 +364,7 @@ export default function GroupAllAlarmSheet({ onClose, onArrivalPress, initialEdi
                     targetMinute: alarm.minute,
                     targetTime: alarm.targetTime,
                     departureAlarmTime: alarm.departureAlarmTime,
-                    planDate: alarm.date,
+                    displayDate: alarm.date,
                     myStatus: alarm.myStatus,
                     noCandidatesReason: alarm.appointmentId != null ? routeCandidatesByKey[`a_${alarm.appointmentId}`]?.noCandidatesReason : null,
                   })}

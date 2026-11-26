@@ -32,7 +32,6 @@ export type ParticipantLocationResponse = {
 };
 
 export type CreateAppointmentPayload = {
-  plan_date: string;
   target_time: string;
   dest_name: string;
   dest_address: string;
@@ -51,7 +50,6 @@ export type CreateAppointmentResponse = {
 };
 
 export type UpdateAppointmentPayload = {
-  plan_date: string;
   target_time: string;
   dest_name: string;
   dest_address: string;
@@ -76,7 +74,7 @@ export type AppointmentParticipant = {
 
 export type AppointmentDetail = {
   appointment_id: number;
-  plan_date: string;
+  start_date: string;
   target_time: string;
   dest_name: string;
   dest_address: string;

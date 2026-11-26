@@ -14,7 +14,6 @@ function clearTodayCandidates(today: { journey_id: number } | null | undefined):
 export type TransportType = 'TRANSIT' | 'DRIVING';
 
 export type PersonalJourneyPayload = {
-  plan_date: string;
   target_time: string;
   dest_name: string;
   dest_address: string;
@@ -25,7 +24,7 @@ export type PersonalJourneyPayload = {
 };
 
 export type LastTransitJourneyPayload = {
-  plan_date: string;
+  calendar_date: string;
   dest_name: string;
   dest_address: string;
   dest_lat: number;
@@ -222,7 +221,7 @@ export type JourneyDetail = {
   journey_id: number;
   definition_id?: number | null;
   journey_type: 'PERSONAL' | 'LAST_TRANSIT';
-  plan_date: string;
+  start_date: string;
   // 막차(journey_type === 'LAST_TRANSIT')에서 서버가 아직 계산 전이면 null — 개인은 항상 non-null
   target_time: string | null;
   dest_name: string;
@@ -249,7 +248,7 @@ export type JourneyDetailResponse = {
 export type DefinitionDetail = {
   definition_id: number;
   journey_type: 'PERSONAL' | 'LAST_TRANSIT';
-  plan_date: string;
+  start_date: string;
   calendar_date: string;
   // 개인은 'HH:mm:ss', 막차는 null
   target_time_of_day: string | null;
@@ -283,17 +282,17 @@ const DAY_OF_WEEK_TO_BIT = [64, 1, 2, 4, 8, 16, 32];
 
 // repeatDaysMask를 넘기면(반복 알람) 단순히 "다음 날"이 아니라 실제 반복 요일과 일치하면서
 // 동시에 미래인 첫 날짜까지 전진한다 — 요일 체크 없이 하루씩만 전진하면(과거 버전의 버그)
-// 반복 패턴과 무관한 날짜가 앵커(plan_date)가 되어버려 또 다른 유령 발생일을 만들 수 있다.
-export function ensureFutureDateTime(planDate: string, targetTime: string, repeatDaysMask?: number): { plan_date: string; target_time: string } {
+// 반복 패턴과 무관한 날짜가 앵커가 되어버려 또 다른 유령 발생일을 만들 수 있다.
+export function ensureFutureDateTime(date: string, targetTime: string, repeatDaysMask?: number): { date: string; target_time: string } {
   const now = new Date();
-  // 아직 안 지났으면 그대로 둔다 — plan_date가 repeat 요일과 안 맞아도(예: 다른 요일로 앵커를
+  // 아직 안 지났으면 그대로 둔다 — date가 repeat 요일과 안 맞아도(예: 다른 요일로 앵커를
   // 직접 고른 경우) 그건 정상 허용 범위(캘린더 표시 쪽에서 앵커는 항상 유효 발생일로 취급함) —
   // 여기서 강제로 맞추지 않는다. 아래 전진 로직은 "이미 지나서 어쩔 수 없이 옮겨야 할 때"만 탄다.
-  if (new Date(targetTime) > now) return { plan_date: planDate, target_time: targetTime };
+  if (new Date(targetTime) > now) return { date, target_time: targetTime };
   const matchesRepeat = (d: Date) => !repeatDaysMask || (repeatDaysMask & DAY_OF_WEEK_TO_BIT[d.getDay()]) !== 0;
 
   const timePart = targetTime.split('T')[1];
-  const d = new Date(planDate);
+  const d = new Date(date);
   do {
     d.setDate(d.getDate() + 1);
   } while (
@@ -302,9 +301,9 @@ export function ensureFutureDateTime(planDate: string, targetTime: string, repea
   );
 
   const advancedDate = d.toISOString().split('T')[0];
-  // plan_date도 target_time과 같은 날짜로 함께 이동시킨다 — plan_date만 원래 날짜(예: 오늘)에
+  // date도 target_time과 같은 날짜로 함께 이동시킨다 — date만 원래 날짜(예: 오늘)에
   // 남아있으면 "이미 지난 시각의 오늘"이 유효한 발생일처럼 취급돼버린다.
-  return { plan_date: advancedDate, target_time: `${advancedDate}T${timePart}` };
+  return { date: advancedDate, target_time: `${advancedDate}T${timePart}` };
 }
 
 export function repeatDaysToMask(repeat: string[]): number {
@@ -312,12 +311,12 @@ export function repeatDaysToMask(repeat: string[]): number {
   return repeat.reduce((acc, day) => acc | (DAY_BITS[day] ?? 0), 0);
 }
 
-// 반복 알람의 앵커(plan_date)가 이미 지났을 때, "전체 관리" 목록 카드에 보여줄 다음 발생일을
+// 반복 알람의 앵커(첫 날짜)가 이미 지났을 때, "전체 관리" 목록 카드에 보여줄 다음 발생일을
 // 계산한다. 오늘이 반복 요일에 해당하면 오늘 그대로 반환(서버가 이미 오늘 기준으로 상태를
 // 갱신해뒀으므로 실시간 상태를 신뢰할 수 있음) — 오늘이 반복 요일이 아니면(예: 화요일→다음
 // 월요일처럼 요일 사이 텀이 있는 경우) 다음으로 일치하는 미래 날짜까지 전진시킨다. 이 미래
 // 날짜는 서버가 아직 계산한 적 없으므로, 호출부가 getAlarmTimeDisplay에 그대로 넘기면
-// planDate > todayStr 분기를 타서 자연스럽게 D-day로 표시된다(캘린더의 "다가오는 일정"
+// displayDate > todayStr 분기를 타서 자연스럽게 D-day로 표시된다(캘린더의 "다가오는 일정"
 // 위젯과 동일한 방식 — MainCalendarScreen.tsx의 DAY_TO_BIT 전개 로직 참고).
 export function nextOccurrenceDate(anchor: string, repeatMask: number, now: Date = new Date()): string {
   const anchorKey = anchor.split('T')[0];
@@ -378,14 +377,14 @@ export function timeOfDayToAmpmHourMinute(timeOfDay: string | null): { ampm: str
   };
 }
 
-export function toTargetTime(planDate: string, ampm: string, hour: string, minute: string): string {
+export function toTargetTime(date: string, ampm: string, hour: string, minute: string): string {
   let h = parseInt(hour, 10);
   if (ampm === '오전') {
     if (h === 12) h = 0;
   } else {
     if (h !== 12) h += 12;
   }
-  return `${planDate}T${String(h).padStart(2, '0')}:${minute}:00`;
+  return `${date}T${String(h).padStart(2, '0')}:${minute}:00`;
 }
 
 export function createJourneysApi() {

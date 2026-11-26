@@ -160,9 +160,9 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
       const res = await alarmsApi.getAlarms(viewDate);
       if (loadGenRef.current !== gen) return;
       // 서버 조회 쿼리(findAllByDisplayDate)가 반복 요일만 보고 매칭해서, 그 여정이 생성되기
-      // 전(=앵커 plan_date보다 이른) 날짜를 조회해도 유령처럼 매칭되는 버그가 있다(2026-08-24
+      // 전(=앵커 start_date보다 이른) 날짜를 조회해도 유령처럼 매칭되는 버그가 있다(2026-08-24
       // 발견). 조회한 날짜가 여정 앵커보다 이르면 클라이언트에서 걸러낸다.
-      const data = (res.data ?? []).filter((a) => viewDate >= a.plan_date.split('T')[0]);
+      const data = (res.data ?? []).filter((a) => viewDate >= a.start_date.split('T')[0]);
       setPersonal(data.filter((a) => a.alarm_type === 'PERSONAL').map(toAlarmCard));
       setGroup(data.filter((a) => a.alarm_type === 'GROUP').map(toAlarmCard));
       setLastTransit(data.filter((a) => a.alarm_type === 'LAST_TRANSIT').map(toAlarmCard));
@@ -313,7 +313,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   targetMinute: alarm.time.split(':')[1],
                   targetTime: alarm.targetTime,
                   departureAlarmTime: alarm.departureAlarmTime,
-                  planDate: viewDate,
+                  displayDate: viewDate,
                   myStatus: alarm.myStatus,
                   noCandidatesReason: alarm.journeyId != null ? routeCandidatesByKey[`j_${alarm.journeyId}`]?.noCandidatesReason : null,
                 })}
@@ -391,7 +391,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   targetMinute: alarm.time.split(':')[1],
                   targetTime: alarm.targetTime,
                   departureAlarmTime: alarm.departureAlarmTime,
-                  planDate: viewDate,
+                  displayDate: viewDate,
                   myStatus: alarm.myStatus,
                   noCandidatesReason: alarm.appointmentId != null ? routeCandidatesByKey[`a_${alarm.appointmentId}`]?.noCandidatesReason : null,
                 })}
@@ -451,7 +451,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                   targetMinute: alarm.time.split(':')[1],
                   targetTime: alarm.targetTime,
                   departureAlarmTime: alarm.departureAlarmTime,
-                  planDate: viewDate,
+                  displayDate: viewDate,
                   isLastMode: alarm.isLastMode,
                   hasTargetTime: alarm.targetTimeKnown,
                   isRepeating: !!alarm.repeatDays,

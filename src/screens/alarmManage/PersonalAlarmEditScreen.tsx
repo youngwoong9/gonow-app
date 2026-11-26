@@ -34,7 +34,7 @@ function fromDefinitionDetail(d: DefinitionDetail): Alarm {
     repeat: maskToRepeatDays(d.repeat_days),
     enabled: d.is_active,
     transport: d.transport_type === 'TRANSIT' ? 'public' : 'car',
-    // plan_date는 서비스데이로 정규화돼 목표 시각의 실제 날짜와 다를 수 있다 — 실제 날짜인
+    // start_date는 서비스데이라 목표 시각의 실제 날짜와 다를 수 있다 — 실제 날짜인
     // calendar_date를 보존해야 재저장 시 값이 밀리지 않는다.
     date: d.calendar_date,
   };
@@ -196,12 +196,11 @@ export default function PersonalAlarmEditScreen() {
         setSaving(false);
         return;
       }
-      const { plan_date, target_time } = hasRepeat
+      const { date: savedDate, target_time } = hasRepeat
         ? ensureFutureDateTime(baseDate, rawTime, repeatMask)
-        : { plan_date: baseDate, target_time: rawTime };
+        : { date: baseDate, target_time: rawTime };
 
       const payload: PersonalJourneyPayload = {
-        plan_date,
         target_time,
         dest_name: editAlarm.dest_name,
         dest_address: editAlarm.dest_address,
@@ -226,7 +225,7 @@ export default function PersonalAlarmEditScreen() {
       // 발생일로 전진시킨다(ensureFutureDateTime) — 화면(selectedDate)은 그대로 과거 날짜에
       // 머물러 있어서, 저장했는데 리스트에 아무것도 안 뜨는 것처럼 보이는 문제가 있었다.
       // 실제로 날짜가 바뀐 경우 화면도 그 날짜로 따라가서 방금 만든 알람을 바로 보여준다.
-      if (plan_date !== selectedDate) setSelectedDate(plan_date);
+      if (savedDate !== selectedDate) setSelectedDate(savedDate);
       router.back();
     } catch (e) {
       Alert.alert('저장 실패', getErrorMessage(e, '다시 시도해주세요.'));

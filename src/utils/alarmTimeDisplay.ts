@@ -30,16 +30,16 @@ function toDateStr(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function diffDays(planDate: string, todayStr: string): number {
-  const d1 = new Date(planDate + 'T00:00:00');
+function diffDays(displayDate: string, todayStr: string): number {
+  const d1 = new Date(displayDate + 'T00:00:00');
   const d2 = new Date(todayStr + 'T00:00:00');
   return Math.round((d1.getTime() - d2.getTime()) / 86400000);
 }
 
-// 막차 전용 — target_time이 planDate(그 밤)보다 늦은 달력 날짜면 자정을 넘긴 것.
+// 막차 전용 — target_time이 displayDate(그 밤)보다 늦은 달력 날짜면 자정을 넘긴 것.
 // 이 카드(alarmTimeDisplay)와 MainCalendarScreen의 다가오는 일정 라벨이 동일 기준을 쓰도록 공용화.
-export function isLastModeCrossingMidnight(isLastMode: boolean | undefined, targetTime: string | null, planDate: string): boolean {
-  return !!isLastMode && targetTime != null && targetTime.slice(0, 10) > planDate;
+export function isLastModeCrossingMidnight(isLastMode: boolean | undefined, targetTime: string | null, displayDate: string): boolean {
+  return !!isLastMode && targetTime != null && targetTime.slice(0, 10) > displayDate;
 }
 
 // READY 이후 실시간 상태 표시 — 해당 없으면 null
@@ -76,14 +76,14 @@ export function getAlarmTimeDisplay(params: {
   targetHour: string;
   targetMinute: string;
   // 원본 target_time(ISO, 날짜 포함) — 막차의 "다음날 새벽" 판정에만 쓴다. 그 외(개인/그룹)는
-  // planDate 자체가 이미 target_time의 실제 날짜라 이 값이 없어도 무방하지만, 일관성을 위해
+  // displayDate 자체가 이미 target_time의 실제 날짜라 이 값이 없어도 무방하지만, 일관성을 위해
   // 항상 받는다.
   targetTime: string | null;
   // 막차에서 target_time이 서버 계산 전(null)이면 false로 넘어온다 — 그 외(false를 안 넘기는
   // 모든 경우: 개인/그룹/계산 완료된 막차)는 기본값 true로 항상 유효한 값.
   hasTargetTime?: boolean;
   departureAlarmTime: string | null;
-  planDate: string; // "YYYY-MM-DD"
+  displayDate: string; // 카드에 표시하는 날짜(calendar_date) "YYYY-MM-DD"
   isLastMode?: boolean;
   myStatus?: string;
   // DEPARTING 문구 분기용 — useRouteCandidatesStore 조회 결과(activeStatusDisplay 참고)
@@ -95,14 +95,14 @@ export function getAlarmTimeDisplay(params: {
   isRepeating?: boolean;
   now?: Date;
 }): AlarmTimeDisplay {
-  const { targetAmpm, targetHour, targetMinute, targetTime, hasTargetTime = true, departureAlarmTime, planDate, isLastMode, myStatus, noCandidatesReason, isRepeating, now = new Date() } = params;
+  const { targetAmpm, targetHour, targetMinute, targetTime, hasTargetTime = true, departureAlarmTime, displayDate, isLastMode, myStatus, noCandidatesReason, isRepeating, now = new Date() } = params;
   const todayStr = toDateStr(now);
   // 막차는 target_time이 채워지는 순간(=departureAlarmTime과 동시에 서버가 계산) 실제
   // 도착 목표 시각을 알 수 있으므로, 그 전까지만 "막차 기준"이라는 자리표시자를 쓴다.
   const targetTimeTrusted = isLastMode && isRepeating
-    ? planDate === todayStr && hasTargetTime
+    ? displayDate === todayStr && hasTargetTime
     : hasTargetTime;
-  const crossesMidnight = isLastModeCrossingMidnight(isLastMode, targetTime, planDate);
+  const crossesMidnight = isLastModeCrossingMidnight(isLastMode, targetTime, displayDate);
   const targetLabel = (isLastMode && !targetTimeTrusted)
     ? '막차 기준'
     : crossesMidnight
@@ -118,24 +118,24 @@ export function getAlarmTimeDisplay(params: {
   // 값이 이후 회차로 덮어써짐) — 하지만 서버의 "지각 정리" 스케줄러가 targetTime+1시간 안에
   // 무조건 ARRIVED로 강제 전환하므로, 하루가 완전히 지난 시점엔 반복 여부와 무관하게 사실상
   // 항상 도착 완료 상태라고 봐도 안전하다. 그래서 반복 여부를 따질 필요 없이 그냥 고정 표시한다.
-  if (planDate < todayStr) {
+  if (displayDate < todayStr) {
     return { state: 'arrived', heroText: '도착 완료', subText: targetLabel };
   }
 
-  // 자정 넘은 목표시각으로 plan_date가 내일이어도(서비스데이는 오늘) 이미 READY 이후로
+  // 자정 넘은 목표시각으로 표시 날짜가 내일이어도(서비스데이는 오늘) 이미 READY 이후로
   // 진행 중일 수 있다 — 반복 알람은 제외(레코드 상태가 다른 회차 것일 수 있음).
-  if (planDate === todayStr || (planDate > todayStr && !isRepeating)) {
+  if (displayDate === todayStr || (displayDate > todayStr && !isRepeating)) {
     const active = activeStatusDisplay(myStatus, departureAlarmTime, targetLabel, noCandidatesReason);
     if (active) return active;
-    // 이미 READY인데 departureAlarmTime이 아직 없으면(첫 GPS 계산 전) — planDate가 미래로
+    // 이미 READY인데 departureAlarmTime이 아직 없으면(첫 GPS 계산 전) — displayDate가 미래로
     // 보여도 "미래 예정(SCHEDULED)"이 아니라 GPS 대기 중인 것뿐이다. future로 떨어지면 안 된다.
     if (myStatus === 'READY') {
       return { state: 'pending_gps', heroText: pendingGpsHero, subText: targetLabel };
     }
   }
 
-  if (planDate > todayStr) {
-    const diff = diffDays(planDate, todayStr);
+  if (displayDate > todayStr) {
+    const diff = diffDays(displayDate, todayStr);
     return { state: 'future', heroText: `D-${diff}`, subText: targetLabel };
   }
 

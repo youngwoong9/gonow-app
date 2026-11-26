@@ -46,7 +46,7 @@ interface LastTransitAlarm {
   date: string;
 }
 
-function fromDefinitionDetail(d: DefinitionDetail, planDate: string): LastTransitAlarm {
+function fromDefinitionDetail(d: DefinitionDetail): LastTransitAlarm {
   return {
     id: String(d.definition_id),
     definitionId: d.definition_id,
@@ -57,8 +57,8 @@ function fromDefinitionDetail(d: DefinitionDetail, planDate: string): LastTransi
     home_lng: d.dest_lng,
     repeat: maskToRepeatDays(d.repeat_days),
     enabled: d.is_active,
-    // target_time은 서버 재계산 결과일 뿐이라 plan_date(=어느 밤인지)를 그대로 쓴다.
-    date: planDate,
+    // target_time은 서버 재계산 결과일 뿐이라 사용자가 고른 날짜(calendar_date, 어느 밤인지)를 그대로 쓴다.
+    date: d.calendar_date,
   };
 }
 
@@ -146,7 +146,7 @@ export default function LastTransitAllAlarmEditScreen() {
     if (alarm.definitionId) {
       try {
         const res = await journeysApi.getDefinition(alarm.definitionId);
-        const resolved = fromDefinitionDetail(res.data, alarm.date);
+        const resolved = fromDefinitionDetail(res.data);
         setEditAlarm(resolved);
         setOriginalAlarm(resolved);
       } catch {
@@ -187,11 +187,11 @@ export default function LastTransitAllAlarmEditScreen() {
         setSaving(false);
         return;
       }
-      const plan_date = isPastDate && hasRepeat
-        ? ensureFutureDateTime(baseDate, `${baseDate}T00:00:00`, repeatMask).plan_date
+      const calendar_date = isPastDate && hasRepeat
+        ? ensureFutureDateTime(baseDate, `${baseDate}T00:00:00`, repeatMask).date
         : baseDate;
       const payload: LastTransitJourneyPayload = {
-        plan_date,
+        calendar_date,
         dest_name: editAlarm.home_name,
         dest_address: editAlarm.home_address,
         dest_lat: editAlarm.home_lat!,

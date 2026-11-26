@@ -70,7 +70,7 @@ function fromDefinitionDetail(d: DefinitionDetail): Alarm {
     repeat: maskToRepeatDays(d.repeat_days),
     enabled: d.is_active,
     transport: d.transport_type === 'TRANSIT' ? 'public' : 'car',
-    // plan_date는 서비스데이로 정규화돼 목표 시각의 실제 날짜와 다를 수 있다(자정 넘긴 목표시각) —
+    // start_date는 서비스데이라 목표 시각의 실제 날짜와 다를 수 있다(자정 넘긴 목표시각) —
     // 실제 날짜인 calendar_date를 써야 재저장 시 값이 밀리지 않는다.
     date: d.calendar_date,
   };
@@ -205,12 +205,11 @@ export default function PersonalAllAlarmEditScreen() {
         setSaving(false);
         return;
       }
-      const { plan_date, target_time } = hasRepeat
-        ? ensureFutureDateTime(editAlarm.date, rawTime, repeatMask)
-        : { plan_date: editAlarm.date, target_time: rawTime };
+      const target_time = hasRepeat
+        ? ensureFutureDateTime(editAlarm.date, rawTime, repeatMask).target_time
+        : rawTime;
 
       const payload: PersonalJourneyPayload = {
-        plan_date,
         target_time,
         dest_name: editAlarm.dest_name,
         dest_address: editAlarm.dest_address,
