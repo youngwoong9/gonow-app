@@ -219,7 +219,7 @@ TaskManager.defineTask(BACKGROUND_ALARM_TASK, async ({ data, error }) => {
   await Promise.all(journeyIds.map(async (id) => {
     const nav = await fetchJourneyNavInfo(id);
     if (!nav) {
-      dlog('READY', `[BACKGROUND_ALARM_TASK] journeyId:${id} 회차 조회 실패 — 기존 nav info로 폴백`);
+      dlog('READY', `[BACKGROUND_ALARM_TASK] journeyId:${id} 회차 조회 실패 — nav info 없이 진행(앱 복귀 시 복원이 채움)`);
       return;
     }
     await saveAlarmNavInfo(`j_${id}`, nav);
