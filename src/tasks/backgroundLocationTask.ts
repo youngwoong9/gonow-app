@@ -22,6 +22,7 @@ import {
   isRepeatingJourney,
   parkDefinitionEntry,
   parkOrRemoveNavEntry,
+  pruneOrphanDefinitionEntries,
   removeParkedDefinitionEntry,
   saveNavEntry,
 } from '@/src/utils/navInfoParking';
@@ -115,6 +116,25 @@ export function removeParkedDefinition(definitionId: number): Promise<boolean> {
       return true;
     } catch {
       return false;
+    }
+  });
+}
+
+// 서버가 돌려준 개인/막차 규칙 목록에 없는 nav 엔트리를 지운다. 반환값: 지운 개수.
+export function pruneOrphanNavEntries(validDefinitionIds: ReadonlySet<number>): Promise<number> {
+  return withNavInfoLock(async () => {
+    try {
+      const raw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY);
+      if (!raw) return 0;
+      const map: Record<string, AlarmNavInfo> = JSON.parse(raw);
+      const next = pruneOrphanDefinitionEntries(map, validDefinitionIds);
+      const removed = Object.keys(map).length - Object.keys(next).length;
+      if (removed === 0) return 0;
+      await AsyncStorage.setItem(ALARM_NAV_INFO_KEY, JSON.stringify(next));
+      dlog('POLLING', `[pruneOrphanNavEntries] 서버에 없는 규칙의 nav 엔트리 ${removed}건 제거 — 남은 키:${Object.keys(next).join(',') || '없음'}`);
+      return removed;
+    } catch {
+      return 0;
     }
   });
 }

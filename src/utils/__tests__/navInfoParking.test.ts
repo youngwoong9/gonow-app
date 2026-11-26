@@ -3,6 +3,7 @@ import {
   parkDefinitionEntry,
   parkedDefinitionKey,
   parkOrRemoveNavEntry,
+  pruneOrphanDefinitionEntries,
   removeParkedDefinitionEntry,
   saveNavEntry,
 } from '../navInfoParking';
@@ -71,6 +72,18 @@ describe('saveNavEntry', () => {
     const map: Record<string, Entry> = { d_3: { repeatDays: 127, definitionId: 3 } };
     const next = saveNavEntry(map, 'a_1', {});
     expect(Object.keys(next).sort()).toEqual(['a_1', 'd_3']);
+  });
+});
+
+describe('고아 엔트리 정리', () => {
+  it('서버 목록에 없는 규칙의 엔트리만 지우고 그룹·규칙 없는 엔트리는 남긴다', () => {
+    const map: Record<string, Entry> = {
+      j_1: { definitionId: 4 },
+      [parkedDefinitionKey(4)]: { definitionId: 4 },
+      j_2: { definitionId: 5 },
+      a_3: { destination: '그룹' },
+    };
+    expect(pruneOrphanDefinitionEntries(map, new Set([5]))).toEqual({ j_2: { definitionId: 5 }, a_3: { destination: '그룹' } });
   });
 });
 

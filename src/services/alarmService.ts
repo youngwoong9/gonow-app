@@ -19,6 +19,7 @@ import {
   removeAlarmNavInfo,
   removeOrParkAlarmNavInfo,
   removeParkedDefinition,
+  pruneOrphanNavEntries,
   clearAlarmNavInfo,
   hasAnyTrackedAlarm,
   hasAlarmNavInfo,
@@ -629,6 +630,9 @@ export async function restoreReadyAlarms(): Promise<AlarmItem[]> {
     dlog('FOREGROUND', `[restoreReadyAlarms] getAlarmsByType 실패: ${e?.message ?? e}`);
     return [];
   }
+
+  const validDefinitionIds = new Set(allAlarms.flatMap((a) => (a.definition_id != null ? [a.definition_id] : [])));
+  if (await pruneOrphanNavEntries(validDefinitionIds) > 0) await alarmService.syncForegroundService();
 
   // 그룹 스위치는 다른 참가자 도착 알림만 끄므로 OFF여도 추적 대상이다 — 개인/막차 OFF는 추적 자체가 멈춘 상태.
   const readyItems = allAlarms.filter((a) =>

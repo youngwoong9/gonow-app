@@ -35,6 +35,13 @@ export function parkDefinitionEntry<T extends NavEntry>(map: Record<string, T>, 
   return { ...map, [parkedDefinitionKey(definitionId)]: info };
 }
 
+// 서버 목록에 없는 규칙의 nav 엔트리(j_/d_)를 지운다 — 다른 기기·스테일 목록에서 삭제된 알람이 FGS 유지 근거로 남는 것을 막는다.
+export function pruneOrphanDefinitionEntries<T extends NavEntry>(map: Record<string, T>, validDefinitionIds: ReadonlySet<number>): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(map).filter(([, entry]) => entry?.definitionId == null || validDefinitionIds.has(entry.definitionId)),
+  ) as Record<string, T>;
+}
+
 // 파킹 마커뿐 아니라 같은 규칙의 회차 엔트리(j_)도 지운다 — 규칙이 사라졌는데 회차 엔트리만 남으면 추적 대상으로 오인된다.
 export function removeParkedDefinitionEntry<T extends NavEntry>(map: Record<string, T>, definitionId: number): Record<string, T> {
   const markerKey = parkedDefinitionKey(definitionId);
