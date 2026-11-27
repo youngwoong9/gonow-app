@@ -43,6 +43,7 @@ export function useRouteCandidateSelection({
     setLiveDepartureAlarmTime(null);
   }, [storeKey]);
   useEffect(() => {
+    if (journeyId == null && appointmentId == null) return;
     return subscribeAlarmLocationUpdate((update) => {
       if (journeyId != null ? update.journeyId === journeyId : update.appointmentId === appointmentId) {
         setLiveStatus(update.status);

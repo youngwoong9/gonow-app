@@ -110,6 +110,7 @@ interface DayCellProps {
   day: CalendarDay;
   di: number;
   isToday: boolean;
+  isPast: boolean;
   dayWidth: number;
   dayEvents: EventMap[string];
   alarmCounts: AlarmCountMap;
@@ -126,7 +127,7 @@ interface DayCellProps {
 // Profiler 실측 224개 컴포넌트·1초 넘는 렌더링이 났었다(2026-11-13) — 그 뒤 prop으로 내려받는
 // 방식으로 한 번 고쳤지만, 그마저도 상위(CalendarMonth)가 구독을 들고 있어 테마 토글마다 상위부터
 // 매번 다시 계산되는 비용이 남아있었다. 테마 불변값은 아예 구독 자체를 없애는 게 맞다.
-const DayCell = memo(function DayCell({ day, di, isToday, dayWidth, dayEvents, alarmCounts, onDayPress }: DayCellProps) {
+const DayCell = memo(function DayCell({ day, di, isToday, isPast, dayWidth, dayEvents, alarmCounts, onDayPress }: DayCellProps) {
   const isCur = day.month === 'cur';
   const isHoliday = dayEvents.length > 0;
   const [isPressed, setIsPressed] = useState(false);
@@ -186,7 +187,7 @@ const DayCell = memo(function DayCell({ day, di, isToday, dayWidth, dayEvents, a
         return (
           <View className={`flex-row gap-[3px] mt-[3px] h-[5px] ${!isCur ? 'opacity-[0.35]' : ''}`}>
             {dots.map((color, i) => (
-              <View key={i} className="w-[5px] h-[5px] rounded-[2.5px]" style={{ backgroundColor: color }} />
+              <View key={i} className="w-[5px] h-[5px] rounded-[2.5px]" style={isPast ? { borderWidth: 1, borderColor: color } : { backgroundColor: color }} />
             ))}
           </View>
         );
@@ -234,6 +235,7 @@ const CalendarMonth = memo(function CalendarMonth({
                 day={day}
                 di={di}
                 isToday={day.fullDate === todayStr}
+                isPast={day.fullDate < todayStr}
                 dayWidth={dayWidth}
                 dayEvents={events[day.fullDate] || []}
                 alarmCounts={alarmCounts}

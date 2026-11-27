@@ -26,6 +26,7 @@ interface Props {
   onNavigatePress: () => void;
   enabled: boolean;
   onToggle: () => void;
+  hideToggle?: boolean;
   // 그룹 카드에만 존재하는 도착 대시보드 버튼 — 전달 안 하면 렌더링 자체를 안 함
   onArrivalPress?: () => void;
   arrivalActive?: boolean;
@@ -37,7 +38,7 @@ interface Props {
 const AlarmListCard = memo(function AlarmListCard({
   colors, meta, place, dateLabel, display, trailing, dimmed,
   onPress, onEditPress, navigating, onNavigatePress,
-  enabled, onToggle, onArrivalPress, arrivalActive,
+  enabled, onToggle, hideToggle, onArrivalPress, arrivalActive,
 }: Props) {
   return (
     <TouchableOpacity
@@ -87,12 +88,14 @@ const AlarmListCard = memo(function AlarmListCard({
             ? <ActivityIndicator size="small" color={colors.inverseText} />
             : <Image source={require('../../../assets/images/kakaomap_basic.png')} className="w-[18px] h-[18px] rounded-[4px]" />}
         </TouchableOpacity>
-        <Switch
-          value={enabled}
-          onValueChange={onToggle}
-          trackColor={{ false: colors.border, true: meta.color }}
-          thumbColor={colors.inverseText}
-        />
+        {!hideToggle && (
+          <Switch
+            value={enabled}
+            onValueChange={onToggle}
+            trackColor={{ false: colors.border, true: meta.color }}
+            thumbColor={colors.inverseText}
+          />
+        )}
       </View>
     </TouchableOpacity>
   );

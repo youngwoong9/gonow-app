@@ -5,6 +5,7 @@ import { type JourneyCandidates } from '@/src/store/routeCandidatesStore';
 import { getSubwayLineColor, getSubwayLineName, getBusTypeLabel, BUS_SEGMENT_COLOR } from '@/src/utils/transitLineInfo';
 import { useThemeColors, type ThemeColors } from '@/src/hooks/useThemeColors';
 import { handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
+import { getNoCandidatesKind } from '@/src/utils/alarmTimeDisplay';
 import { Feather, MaterialIcons } from '@expo/vector-icons';
 import React, { memo, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Text, TouchableOpacity, View } from 'react-native';
@@ -495,13 +496,16 @@ export function compareCandidates(a: RouteCandidate, b: RouteCandidate, sortOpti
 // 응답 전)와 noCandidatesReason이 명시적으로 채워진 경우
 // (WALK_ONLY/NO_ROUTE_EXISTS/ALL_ROUTES_LATE) 둘 다 같은 화면에서 다룬다 — "대기 중"과
 // "확정된 이유"를 문구로만 구분하고 레이아웃은 동일하게 둬서 화면이 덜 들썩이게 한다.
-export function NoCandidatesView({ data, isDriving, destLat, destLng }: {
+export function NoCandidatesView({ data, isDriving, destLat, destLng, myStatus, displayDate }: {
   data: JourneyCandidates | null | undefined;
   isDriving: boolean;
   destLat?: number | null;
   destLng?: number | null;
+  myStatus?: string;
+  displayDate?: string;
 }) {
   const colors = useThemeColors();
+  const kind = getNoCandidatesKind({ displayDate, myStatus });
   // ALL_ROUTES_LATE 길찾기 버튼용 — 매번 GPS를 새로 잡아 1~2초 걸릴 수 있어(kakaoMapDeeplink.ts
   // 참고) 로딩 중임을 보여준다. 모드는 isDriving과 무관하게 항상 'car'로 연다 — 대중교통도
   // "전부 지각"이 확정된 상황이라 대중교통 길찾기를 다시 보여주는 건 의미가 없다.
@@ -528,6 +532,10 @@ export function NoCandidatesView({ data, isDriving, destLat, destLng }: {
           ? (isDriving
               ? '지금 출발해도 목표 시각엔 도착하기 어려워요.'
               : '제시간에 도착할 수 있는 대중교통 경로가 없어요.\n택시 등 다른 이동 수단을 확인해 주세요.')
+          : kind === 'finished'
+          ? '도착을 마친 알람이에요.\n지나간 일정의 경로 정보는 제공되지 않아요.'
+          : kind === 'scheduled'
+          ? '아직 경로를 계산하지 않았어요.\n당일 새벽 5시 이후 위치를 받으면 표시돼요.'
           : '아직 계산된 경로 후보가 없어요.\n위치 정보를 받으면 표시됩니다.'}
       </Text>
       {data?.noCandidatesReason === 'ALL_ROUTES_LATE' && destLat != null && destLng != null && (

@@ -106,6 +106,9 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   const [viewDate] = useState(initialDate);
   const today = new Date();
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  // 스위치는 규칙 전체 ON/OFF라 지난 날짜 카드에선 숨기고, 수정은 계속 열어 둔다.
+  const isPastDate = viewDate < todayStr;
+  const isCompleted = (alarm: AlarmCard) => isPastDate || alarm.myStatus === 'ARRIVED';
   // DEPARTING 카드 문구 분기용 — 렌더 루프에서 키별 조회만 하도록 한 번만 구독
   const routeCandidatesByKey = useRouteCandidatesStore((s) => s.byKey);
 
@@ -129,6 +132,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
         ...(target.appointmentId != null && { appointmentId: String(target.appointmentId) }),
         destination: target.destination,
         ...(target.myStatus != null && { myStatus: target.myStatus }),
+        displayDate: viewDate,
         ...(target.destLat != null && { destLat: String(target.destLat) }),
         ...(target.destLng != null && { destLng: String(target.destLng) }),
       },
@@ -303,7 +307,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 colors={colors}
                 meta={ALARM_TYPE_META.personal}
                 place={alarm.place}
-                dimmed={viewDate < todayStr}
+                dimmed={isCompleted(alarm)}
                 display={getAlarmTimeDisplay({
                   targetAmpm: alarm.ampm,
                   targetHour: alarm.time.split(':')[0],
@@ -325,7 +329,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 onPress={() => {
                   // 후보 알림 카드(2026-09-02 착수) — 메인 영역 탭은 이제 수정이 아니라 경로
                   // 후보 확인. 수정은 우측 연필 아이콘으로 이동(아래 onEditPress).
-                  if (!alarm.journeyId) return;
+                  // 회차가 아직 없는 카드(미래·지난 날짜)도 열어서 상태별 안내 문구를 보여준다.
                   openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, isDrivingJourney: alarm.transport === 'car', destLat: alarm.destLat, destLng: alarm.destLng });
                 }}
                 onEditPress={() => {
@@ -335,6 +339,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 onNavigatePress={() => handleNavigate(alarm)}
                 enabled={alarm.enabled}
                 onToggle={() => toggleAlarm(setPersonal, alarm, 'personal')}
+                hideToggle={isPastDate}
               />
             </SwipeableAlarmCard>
           ))}
@@ -382,6 +387,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 colors={colors}
                 meta={ALARM_TYPE_META.group}
                 place={alarm.place}
+                dimmed={isCompleted(alarm)}
                 display={getAlarmTimeDisplay({
                   targetAmpm: alarm.ampm,
                   targetHour: alarm.time.split(':')[0],
@@ -412,6 +418,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 onNavigatePress={() => handleNavigate(alarm)}
                 enabled={alarm.enabled}
                 onToggle={() => toggleAlarm(setGroup, alarm)}
+                hideToggle={isPastDate}
               />
             </SwipeableAlarmCard>
             );
@@ -441,7 +448,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 colors={colors}
                 meta={ALARM_TYPE_META.lastTransit}
                 place={alarm.place}
-                dimmed={viewDate < todayStr}
+                dimmed={isCompleted(alarm)}
                 display={getAlarmTimeDisplay({
                   targetAmpm: alarm.ampm,
                   targetHour: alarm.time.split(':')[0],
@@ -464,7 +471,6 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 onPress={() => {
                   // 후보 알림 카드(2026-09-02 착수) — 개인 섹션과 동일하게 메인 탭은 경로
                   // 후보 확인, 수정은 우측 연필 아이콘으로 이동.
-                  if (!alarm.journeyId) return;
                   openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, destLat: alarm.destLat, destLng: alarm.destLng });
                 }}
                 onEditPress={() => {
@@ -474,6 +480,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 onNavigatePress={() => handleNavigate(alarm)}
                 enabled={alarm.enabled}
                 onToggle={() => toggleAlarm(setLastTransit, alarm, 'lastTransit')}
+                hideToggle={isPastDate}
               />
             </SwipeableAlarmCard>
           ))}

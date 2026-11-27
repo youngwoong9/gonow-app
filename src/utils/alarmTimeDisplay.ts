@@ -42,6 +42,22 @@ export function isLastModeCrossingMidnight(isLastMode: boolean | undefined, targ
   return !!isLastMode && targetTime != null && targetTime.slice(0, 10) > displayDate;
 }
 
+export type NoCandidatesKind = 'finished' | 'scheduled' | 'waiting';
+
+const ACTIVE_STATUSES = ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'];
+
+// 후보가 비어 있는 이유별 안내 분기. 후보 캐시는 도착 처리 즉시 지워지므로 완료된 알람은 다시 안 채워진다.
+// displayDate는 없을 수 있다(전체 관리 시트에서 연 경우) — 그땐 상태만으로 판정한다.
+export function getNoCandidatesKind(params: { displayDate?: string; myStatus?: string; now?: Date }): NoCandidatesKind {
+  const { displayDate, myStatus, now = new Date() } = params;
+  const todayStr = toDateStr(now);
+  if (displayDate != null && displayDate < todayStr) return 'finished';
+  if (myStatus === 'ARRIVED') return 'finished';
+  if (myStatus != null && ACTIVE_STATUSES.includes(myStatus)) return 'waiting';
+  if (myStatus === 'SCHEDULED' || (displayDate != null && displayDate > todayStr)) return 'scheduled';
+  return 'waiting';
+}
+
 // READY 이후 실시간 상태 표시 — 해당 없으면 null
 function activeStatusDisplay(
   myStatus: string | undefined,

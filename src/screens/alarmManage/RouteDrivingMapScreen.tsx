@@ -30,7 +30,7 @@ export default function RouteDrivingMapScreen() {
   const router = useRouter();
   const colors = useThemeColors();
   const isDarkMode = useIsDarkMode();
-  const params = useLocalSearchParams<{ journeyId?: string; appointmentId?: string; destination: string; myStatus?: string; destLat?: string; destLng?: string }>();
+  const params = useLocalSearchParams<{ journeyId?: string; appointmentId?: string; destination: string; myStatus?: string; displayDate?: string; destLat?: string; destLng?: string }>();
   const journeyId = params.journeyId ? Number(params.journeyId) : undefined;
   const appointmentId = params.appointmentId ? Number(params.appointmentId) : undefined;
   const destination = params.destination;
@@ -95,7 +95,7 @@ export default function RouteDrivingMapScreen() {
     return (
       <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
         <RouteCandidatesHeader onBack={() => router.back()} destination={destination} />
-        <NoCandidatesView data={data} isDriving destLat={destLat} destLng={destLng} />
+        <NoCandidatesView data={data} isDriving destLat={destLat} destLng={destLng} myStatus={myStatus} displayDate={params.displayDate} />
       </SafeAreaView>
     );
   }

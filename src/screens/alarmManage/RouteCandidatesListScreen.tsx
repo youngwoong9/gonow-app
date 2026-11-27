@@ -31,7 +31,7 @@ const REALTIME_WINDOW_MS = 60 * 60 * 1000;
 export default function RouteCandidatesListScreen() {
   const router = useRouter();
   const colors = useThemeColors();
-  const params = useLocalSearchParams<{ journeyId?: string; appointmentId?: string; destination: string; myStatus?: string; destLat?: string; destLng?: string }>();
+  const params = useLocalSearchParams<{ journeyId?: string; appointmentId?: string; destination: string; myStatus?: string; displayDate?: string; destLat?: string; destLng?: string }>();
   const journeyId = params.journeyId ? Number(params.journeyId) : undefined;
   const appointmentId = params.appointmentId ? Number(params.appointmentId) : undefined;
   const destination = params.destination;
@@ -208,7 +208,7 @@ export default function RouteCandidatesListScreen() {
       <RouteCandidatesHeader onBack={() => router.back()} destination={destination} />
 
       {!data || data.candidates.length === 0 ? (
-        <NoCandidatesView data={data} isDriving={false} destLat={destLat} destLng={destLng} />
+        <NoCandidatesView data={data} isDriving={false} destLat={destLat} destLng={destLng} myStatus={myStatus} displayDate={params.displayDate} />
       ) : (
         <>
           <View className="flex-row gap-2 px-4 pb-3">
