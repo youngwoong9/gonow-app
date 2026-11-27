@@ -128,7 +128,7 @@ export default function LastTransitAllAlarmEditScreen() {
   }, [view]);
 
   useEffect(() => {
-    if (editJourneyId) {
+    if (editDefinitionId) {
       openEdit({ ...DEFAULT_ALARM, id: String(editDefinitionId), definitionId: editDefinitionId, journeyId: editJourneyId });
     } else {
       // 새 막차 알람은 목적지가 거의 항상 "집"이라 등록된 귀가지로 기본값을 채운다(수정 가능).
