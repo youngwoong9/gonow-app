@@ -70,8 +70,6 @@ function fromDefinitionDetail(d: DefinitionDetail): Alarm {
     repeat: maskToRepeatDays(d.repeat_days),
     enabled: d.is_active,
     transport: d.transport_type === 'TRANSIT' ? 'public' : 'car',
-    // start_date는 서비스데이라 목표 시각의 실제 날짜와 다를 수 있다(자정 넘긴 목표시각) —
-    // 실제 날짜인 calendar_date를 써야 재저장 시 값이 밀리지 않는다.
     date: d.calendar_date,
   };
 }

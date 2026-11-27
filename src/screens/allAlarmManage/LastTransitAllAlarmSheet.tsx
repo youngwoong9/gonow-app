@@ -59,8 +59,7 @@ function fromAlarmItem(item: AlarmItem): LastTransitAlarm {
     home_lng: item.dest_lng,
     repeat: maskToRepeatDays(item.repeat_days ?? 0),
     enabled: item.is_active,
-    // UI 표시 기준(calendar_date, 없으면 start_date로 대체) — MainCalendarScreen과 동일 규칙
-    date: item.calendar_date ?? item.start_date,
+    date: item.calendar_date,
     isActive: ['MOVING'].includes(item.my_status),
     myStatus: item.my_status,
     departureAlarmTime: item.departure_alarm_time,

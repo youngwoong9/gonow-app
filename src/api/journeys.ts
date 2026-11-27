@@ -221,7 +221,6 @@ export type JourneyDetail = {
   journey_id: number;
   definition_id?: number | null;
   journey_type: 'PERSONAL' | 'LAST_TRANSIT';
-  start_date: string;
   // 막차(journey_type === 'LAST_TRANSIT')에서 서버가 아직 계산 전이면 null — 개인은 항상 non-null
   target_time: string | null;
   dest_name: string;
@@ -248,7 +247,6 @@ export type JourneyDetailResponse = {
 export type DefinitionDetail = {
   definition_id: number;
   journey_type: 'PERSONAL' | 'LAST_TRANSIT';
-  start_date: string;
   calendar_date: string;
   // 개인은 'HH:mm:ss', 막차는 null
   target_time_of_day: string | null;

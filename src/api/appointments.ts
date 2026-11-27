@@ -74,7 +74,6 @@ export type AppointmentParticipant = {
 
 export type AppointmentDetail = {
   appointment_id: number;
-  start_date: string;
   target_time: string;
   dest_name: string;
   dest_address: string;

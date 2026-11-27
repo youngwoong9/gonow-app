@@ -412,7 +412,7 @@ export default function MainCalendarScreen() {
       counts[key][type]++;
     }
 
-    // displayDateRaw: 앵커(첫 울림) 날짜(calendar_date ?? start_date) — 반복은 이 날짜 이후의 요일만 센다.
+    // displayDateRaw: 앵커(첫 울림) 날짜(calendar_date) — 반복은 이 날짜 이후의 요일만 센다.
     function expandAlarm(displayDateRaw: string, repeatDays: number | null, type: 'personal' | 'group' | 'lastTransit', counts: AlarmCountMap) {
       const baseKey = displayDateRaw.split('T')[0]; // datetime 형식 대비 정규화
       addCount(baseKey, type, counts);
@@ -465,7 +465,7 @@ export default function MainCalendarScreen() {
 
       const occurrences: { kind: AlarmKind; item: AlarmItem; dateKey: string }[] = [];
       items.forEach(({ kind, item }) => {
-        const baseKey = (item.calendar_date ?? item.start_date).split('T')[0];
+        const baseKey = item.calendar_date.split('T')[0];
         if (baseKey >= todayStr && diffDays(baseKey) <= 7) {
           occurrences.push({ kind, item, dateKey: baseKey });
         }
@@ -501,9 +501,9 @@ export default function MainCalendarScreen() {
       alarmsApi.getAlarmsByType('LAST_TRANSIT'),
     ]).then(([personal, group, home]) => {
       const counts: AlarmCountMap = {};
-      (personal.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.start_date, a.repeat_days, 'personal', counts));
-      (group.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.start_date, a.repeat_days, 'group', counts));
-      (home.data ?? []).forEach((a) => expandAlarm(a.calendar_date ?? a.start_date, a.repeat_days, 'lastTransit', counts));
+      (personal.data ?? []).forEach((a) => expandAlarm(a.calendar_date, a.repeat_days, 'personal', counts));
+      (group.data ?? []).forEach((a) => expandAlarm(a.calendar_date, a.repeat_days, 'group', counts));
+      (home.data ?? []).forEach((a) => expandAlarm(a.calendar_date, a.repeat_days, 'lastTransit', counts));
       setAlarmCounts(counts);
 
       setUpcoming(buildUpcoming([

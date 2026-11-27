@@ -612,7 +612,7 @@ async function hydrateCandidatesForAlarm(a: AlarmItem): Promise<void> {
 //
 // 알람 목록은 날짜(?date=) 대신 타입(?type=) 3종으로 가져온다 — 복원의 목적은 "오늘 날짜의
 // 알람"이 아니라 "지금 활성 추적 중인 알람"을 찾는 것인데, ?date=는 calendar_date로 매칭돼서
-// target_time이 자정 근처라 calendar_date와 start_date(서비스데이)가 어긋나는 알람을 놓친다
+// target_time이 자정 근처라 달력 날짜와 서비스데이가 어긋나는 알람을 놓친다
 // (실기기에서 재현된 버그 — 약속이 이미 DEPARTING까지 진행됐는데도 날짜 조회에 안 걸려서
 // 복원 자체가 안 됨). my_status 필터로 이미 "활성 상태"만 거르고 있으므로 날짜 필터는
 // 애초에 불필요했다. 반환값은 LoginScreen.tsx의 파킹된 반복 여정 복원이 같은 목록을
