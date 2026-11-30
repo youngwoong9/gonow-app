@@ -6,10 +6,11 @@ import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { createJourneysApi, getRepeatLabel, maskToRepeatDays, nextOccurrenceDate, repeatDaysToMask, targetTimeToAmpmHourMinute } from '@/src/api/journeys';
 import { getAlarmTypeMeta } from '@/src/utils/alarmTypeMeta';
 import { alarmService } from '@/src/services/alarmService';
+import { flipAlarmSwitch } from '@/src/services/alarmSwitch';
 import { extractApiErrorMessage } from '@/src/utils/notifications';
-import { toTransportMode, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
+import { handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
 import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
-import { subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
+import { useAlarmListLoader } from '@/src/hooks/useAlarmListLoader';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -82,7 +83,7 @@ const contentStyle = { paddingHorizontal: 16, paddingBottom: 24 };
 
 // 생성/수정은 전체 화면 라우트(LastTransitAllAlarmEditScreen)다 — 이 컴포넌트는
 // 'list'+'candidates'만 바텀시트로 남는다. 저장/삭제 후 그 화면이 bumpAlarmVersion()을
-// 부르면 아래 loadAlarms가 alarmVersion 구독으로 알아서 재조회한다.
+// 부르면 이 시트가 useAlarmListLoader로 다시 조회한다.
 export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Props) {
   const router = useRouter();
   const colors = useThemeColors();
@@ -93,49 +94,15 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
   const bottomSheetRef = useRef<BottomSheet>(null);
   const insets = useSafeAreaInsets();
   const snapPoints = useMemo(() => ['88%'], []);
-  const { bumpAlarmVersion, alarmVersion } = useCalendarStore();
+  const { bumpAlarmVersion } = useCalendarStore();
 
   const [alarms, setAlarms] = useState<LastTransitAlarm[]>([]);
-  // 시트는 터치 즉시 열고, 카드 목록 API 응답을 기다리는 동안엔 AlarmCardSkeleton으로
-  // 대체한다(응답 도착 시 그 자리에 실제 카드로 교체) — loaded는 그 전환 시점만 표시.
-  const [loaded, setLoaded] = useState(false);
   // DEPARTING 카드 문구 분기용
   const routeCandidatesByKey = useRouteCandidatesStore((s) => s.byKey);
 
-  // 재조회(loadAlarms)와 실시간 패치(subscribeAlarmLocationUpdate)가 거의 동시에 발생할 때,
-  // 먼저 나간 재조회가 네트워크 지연으로 나중에 도착하면 이미 반영된 최신 패치를 덮어써버리는
-  // 경쟁 조건 방지용(2026-08-26). 매 loadAlarms 호출과 패치마다 세대를 올려서, 그 사이 더
-  // 최신 정보가 이미 반영됐다면(세대가 바뀌었다면) 낡은 응답은 버린다.
-  const loadGenRef = useRef(0);
-
-  const loadAlarms = useCallback(async () => {
-    const gen = ++loadGenRef.current;
-    try {
-      const res = await alarmsApi.getAlarmsByType('LAST_TRANSIT');
-      if (loadGenRef.current !== gen) return;
-      setAlarms((res.data ?? []).map(fromAlarmItem));
-    } catch {
-    } finally {
-      setLoaded(true);
-    }
-  }, []);
-
-  // alarmService가 GPS 응답마다(로컬 패치로 못 따라잡는 target_time 등 포함) alarmVersion을 올려 다시 불러오게 한다.
-  useEffect(() => { loadAlarms(); }, [loadAlarms, alarmVersion]);
-
-  // 생성/수정 직후엔 서버가 아직 GPS 응답을 못 받아서 departureAlarmTime이 비어있는 채로
-  // 카드가 렌더된다 — alarmService가 실제 GPS 응답을 받는 시점에 재조회 없이 바로 반영한다.
-  useEffect(() => {
-    return subscribeAlarmLocationUpdate((update) => {
-      if (update.journeyId == null) return;
-      loadGenRef.current++;
-      setAlarms((prev) => prev.map((a) =>
-        a.journeyId === update.journeyId
-          ? { ...a, departureAlarmTime: update.departureAlarmTime, myStatus: update.status }
-          : a
-      ));
-    });
-  }, []);
+  const fetchAlarms = useCallback(async () => ((await alarmsApi.getAlarmsByType('LAST_TRANSIT')).data ?? []).map(fromAlarmItem), []);
+  // 시트는 터치 즉시 열고, 첫 응답 전까지는 AlarmCardSkeleton을 보여준다
+  const loaded = useAlarmListLoader(fetchAlarms, setAlarms);
 
   // 알람 생성/수정과 경로 후보 확인(각각 전체 화면 라우트)은 이 목록 시트와 별도
   // 컴포넌트다 — 이 시트는 이제 'list' 하나뿐이라 서브뷰 전환용 BackHandler가 필요 없다.
@@ -152,21 +119,6 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
   }, [initialEditId, alarms]);
 
   const handleSheetChange = useCallback((index: number) => { if (index === -1) onClose(); }, [onClose]);
-
-  const toggleAlarm = (alarm: LastTransitAlarm) => {
-    const newEnabled = !alarm.enabled;
-    setAlarms((prev) => prev.map((a) => a.id === alarm.id ? { ...a, enabled: newEnabled } : a));
-    if (alarm.definitionId) {
-      journeysApi.toggleActive(alarm.definitionId, newEnabled).catch(() => {
-        setAlarms((prev) => prev.map((a) => a.id === alarm.id ? { ...a, enabled: !newEnabled } : a));
-      });
-      if (!newEnabled) {
-        alarmService.stopDefinition(alarm.definitionId, alarm.journeyId);
-      } else if (alarm.journeyId != null && !!alarm.myStatus && ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'].includes(alarm.myStatus)) {
-        alarmService.start({ alarmType: 'lastTransit', destination: alarm.home_name, journeyId: alarm.journeyId, definitionId: alarm.definitionId, destLat: alarm.home_lat, destLng: alarm.home_lng, transportMode: toTransportMode(false), isLastMode: true, repeatDays: repeatDaysToMask(alarm.repeat) });
-      }
-    }
-  };
 
   // 막차는 항상 대중교통 — 단일 딥링크 설계 (docs/reference/kakao-map-deeplink-spec.md §2.2~2.4 참고)
 
@@ -209,7 +161,7 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
                 targetMinute: minute,
                 targetTime: alarm.targetTime,
                 departureAlarmTime: alarm.departureAlarmTime,
-                displayDate: nextOccurrenceDate(alarm.date, repeatDaysToMask(alarm.repeat)),
+                displayDate: nextOccurrenceDate(alarm.date, repeatDaysToMask(alarm.repeat), new Date(), true),
                 isLastMode: true,
                 hasTargetTime: alarm.targetTimeKnown,
                 isRepeating: isRepeatingAlarm(alarm.repeat),
@@ -266,7 +218,7 @@ export default function LastTransitAllAlarmSheet({ onClose, initialEditId }: Pro
                   navigating={navigatingId === alarm.id}
                   onNavigatePress={() => handleNavigate(alarm)}
                   enabled={alarm.enabled}
-                  onToggle={() => toggleAlarm(alarm)}
+                  onToggle={() => flipAlarmSwitch(setAlarms, alarm)}
                 />
               </SwipeableAlarmCard>
               );

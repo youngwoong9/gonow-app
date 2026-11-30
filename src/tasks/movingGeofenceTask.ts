@@ -5,8 +5,7 @@ import { AppState } from 'react-native';
 import { sendDebugNotification } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
 import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
-import { SESSION_READY_KEY, patchLocation, waitAndBeginLocationCall, reflectLocationResponse, setInFlight, restoreForegroundServiceOnGeofenceWake, isPermanentLocationFailure, stopTrackingOnPermanentFailure, resumeKeyPolling, markAsGeofenceRegistrationError } from '@/src/tasks/backgroundLocationTask';
-import { finishAsArrived } from '@/src/tasks/departingGeofenceTask';
+import { SESSION_READY_KEY, patchLocation, waitAndBeginLocationCall, reflectLocationResponse, completeArrival, setInFlight, restoreForegroundServiceOnGeofenceWake, isPermanentLocationFailure, stopTrackingOnPermanentFailure, resumeKeyPolling, markAsGeofenceRegistrationError, captureTrackingSession } from '@/src/tasks/backgroundLocationTask';
 import { SessionExpiredError } from '@/src/store/authStore';
 
 export const MOVING_GEOFENCE_TASK = 'MOVING-GEOFENCE-TASK';
@@ -92,10 +91,10 @@ async function saveRegionsAndSync(regions: Record<string, MovingRegion>): Promis
 }
 
 // 그룹은 폴링이 계속 감시 중이라 해제만으로 충분하고, 개인/막차만 폴링으로 넘긴다.
-async function fallbackIfJourney(key: string, journeyId: number | undefined, markFailure: boolean): Promise<void> {
+async function fallbackIfJourney(key: string, journeyId: number | undefined, markFailure: boolean, isStale: () => boolean): Promise<void> {
   if (journeyId == null) return;
   dlog('MOVING', `key:${key} 개인/막차 — 폴링으로 전환(${markFailure ? '실패 폴백' : '목적지 경계 대기'})`);
-  await resumeKeyPolling(journeyId, undefined, markFailure);
+  await resumeKeyPolling(journeyId, undefined, markFailure, isStale);
 }
 
 function parseKey(key: string): { journeyId?: number; appointmentId?: number } {
@@ -111,8 +110,13 @@ export function enterMovingGeofenceMode(
   key: string,
   destLat: number | undefined,
   destLng: number | undefined,
+  isStale: () => boolean,
 ): Promise<void> {
   return withRegionLock(async () => {
+    if (isStale()) {
+      dlog('MOVING', `key:${key} 그 사이 알람 중지/재시작 — 등록 안 함`);
+      return;
+    }
     if (destLat == null || destLng == null) {
       dlog('MOVING', `key:${key} 목적지 좌표 없음 — 등록 스킵`);
       return;
@@ -185,12 +189,12 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
     const errorMsg = region?.error ?? 'unknown';
     dlog('MOVING', `지오펜스 등록 실패 감지 — ${errorMsg}`);
     await sendDebugNotification('MOVING 지오펜스 등록 실패 감지', String(errorMsg));
-    const affectedKeys = Object.keys(await loadRegions());
+    const affected = Object.keys(await loadRegions()).map((k) => ({ key: k, isStale: captureTrackingSession(k) }));
     await withRegionLock(async () => {
       await saveRegionsAndSync({});
     });
-    for (const affectedKey of affectedKeys) {
-      await fallbackIfJourney(affectedKey, parseKey(affectedKey).journeyId, true);
+    for (const { key, isStale } of affected) {
+      await fallbackIfJourney(key, parseKey(key).journeyId, true, isStale);
     }
     return;
   }
@@ -208,6 +212,7 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
   }
 
   await withKeyLock(key, async () => {
+    const isStale = captureTrackingSession(key);
     // departingGeofenceTask.ts와 동일한 순서 — "이미 처리됨" 여부부터 확인해서, 동시 발화로
     // 스킵될 이벤트가 불필요하게 GPS 조회 등 뒷단 작업을 먼저 하지 않게 한다.
     const registered = (await loadRegions())[key];
@@ -221,9 +226,10 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
       coords = await getAccurateCurrentPosition('MOVING 지오펜스');
     } catch {}
     if (!coords) {
+      if (isStale()) return;
       dlog('MOVING', `key:${key} +${Date.now() - t0}ms 신규 GPS 획득 실패`);
       await exitMovingGeofenceMode(key);
-      await fallbackIfJourney(key, journeyId, true);
+      await fallbackIfJourney(key, journeyId, true, isStale);
       return;
     }
 
@@ -241,10 +247,19 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
       }
       dlog('MOVING', `key:${key} 진행 중인 호출 ${waitedMs}ms 대기 후 이어서 처리`);
     }
+    if (isStale()) {
+      await setInFlight(key, false);
+      dlog('MOVING', `key:${key} 위치 측정 중 알람 중지/재시작 — 호출하지 않음`);
+      return;
+    }
     try {
       const response = journeyId != null
         ? await patchLocation(`/api/journeys/${journeyId}/location`, coords.latitude, coords.longitude)
         : await patchLocation(`/api/appointments/${appointmentId}/participants/location`, coords.latitude, coords.longitude);
+      if (isStale()) {
+        dlog('MOVING', `key:${key} 호출 중 알람 중지/재시작 — 응답 버림`);
+        return;
+      }
 
       reflectLocationResponse(key, journeyId, appointmentId, response?.data);
       const status = journeyId != null ? response?.data?.journey_status : response?.data?.participant_status;
@@ -257,17 +272,18 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
 
       if (status === 'ARRIVED') {
         dlog('MOVING', `key:${key} → ARRIVED 확정, 정리`);
-        await finishAsArrived(key, journeyId, appointmentId);
+        await completeArrival(key);
       } else if (isFarEnoughForMovingGeofence(coords.latitude, coords.longitude, registered.latitude, registered.longitude)
         && Date.now() - (registered.registeredAt ?? 0) >= RAPID_REFIRE_WINDOW_MS) {
         dlog('MOVING', `key:${key} 아직 MOVING, 목적지에서 ${HANDOFF_MIN_DISTANCE_M}m 밖 — 지오펜스 재등록`);
-        await enterMovingGeofenceMode(key, registered.latitude, registered.longitude);
+        await enterMovingGeofenceMode(key, registered.latitude, registered.longitude, isStale);
       } else {
         // 목적지 경계 근처(또는 등록 직후 재발화)라 재등록하면 핑퐁 — 평소 간격 폴링으로 확인하다가,
         // 폴링이 HANDOFF_MIN_DISTANCE_M 밖에서 MOVING을 받으면 지오펜스를 다시 건다(그룹은 폴링이 이미 돌고 있음).
-        await fallbackIfJourney(key, journeyId, false);
+        await fallbackIfJourney(key, journeyId, false, isStale);
       }
     } catch (e) {
+      if (isStale()) return;
       dlog('MOVING', `key:${key} /location 호출 실패. 에러:${String(e)}`);
       await exitMovingGeofenceMode(key);
       if (e instanceof SessionExpiredError) return;
@@ -275,7 +291,7 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
         await stopTrackingOnPermanentFailure(key, journeyId, appointmentId, e);
         return;
       }
-      await fallbackIfJourney(key, journeyId, true);
+      await fallbackIfJourney(key, journeyId, true, isStale);
     } finally {
       await setInFlight(key, false);
     }

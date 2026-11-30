@@ -221,11 +221,12 @@ export default function PersonalAllAlarmEditScreen() {
       const res = isEditMode && editAlarm.definitionId
         ? await journeysApi.updatePersonal(editAlarm.definitionId, payload)
         : await journeysApi.createPersonal(payload);
-      const action = trackingActionAfterSave(res.data.today, isEditMode ? editAlarm.journeyId : undefined);
+      const action = trackingActionAfterSave(res.data.today, isEditMode ? editAlarm.journeyId : undefined, editAlarm.enabled);
       if (action.type === 'start') {
         alarmService.start({ alarmType: 'personal', destination: payload.dest_name, journeyId: action.journeyId, definitionId: res.data.definition_id, destLat: editAlarm.dest_lat, destLng: editAlarm.dest_lng, transportMode: toTransportMode(editAlarm.transport === 'car'), repeatDays: payload.repeat_days });
-      } else if (action.type === 'stop') {
-        alarmService.stop(action.journeyId);
+      } else {
+        if (action.type === 'stop') alarmService.stop(action.journeyId);
+        alarmService.syncParkedDefinition(res.data.definition_id);
       }
       bumpAlarmVersion();
       router.back();

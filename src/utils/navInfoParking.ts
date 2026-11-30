@@ -4,6 +4,20 @@ export function isRepeatingJourney(repeatDays?: number | null): boolean {
   return !!repeatDays;
 }
 
+// 다음 회차를 기다리는 활성 반복 규칙 — 오늘 회차가 끝났거나(ARRIVED) 아직 안 만들어졌다(SCHEDULED, 회차 없음).
+// 그룹도 SCHEDULED를 쓰지만 definition_id가 없어 걸러진다.
+export function isWaitingForNextOccurrence(alarm: {
+  my_status: string;
+  is_active: boolean;
+  definition_id?: number | null;
+  repeat_days?: number | null;
+}): boolean {
+  return (alarm.my_status === 'ARRIVED' || alarm.my_status === 'SCHEDULED')
+    && alarm.is_active
+    && alarm.definition_id != null
+    && isRepeatingJourney(alarm.repeat_days);
+}
+
 // 파킹 마커 키. 회차 키(j_)와 달리 규칙 ID로 잡아야 회차 ID가 매일 바뀌어도 같은 마커가 유지된다.
 export function parkedDefinitionKey(definitionId: number): string {
   return `d_${definitionId}`;

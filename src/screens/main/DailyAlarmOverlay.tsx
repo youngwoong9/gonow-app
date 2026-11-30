@@ -14,9 +14,10 @@ interface Props {
   // 해당 알람의 수정 화면까지 자동으로 이어서 연다.
   autoEditKind?: 'personal' | 'group' | 'lastTransit';
   autoEditId?: number;
+  autoOpenJourney?: { journeyId?: number } | null;
 }
 
-export default function DailyAlarmOverlay({ onClose, initialDate, autoEditKind, autoEditId }: Props) {
+export default function DailyAlarmOverlay({ onClose, initialDate, autoEditKind, autoEditId, autoOpenJourney }: Props) {
   const router = useRouter();
   const [showArrivalSheet, setShowArrivalSheet] = useState(false);
   const [selectedGroupAlarm, setSelectedGroupAlarm] = useState<any>(null);
@@ -40,10 +41,11 @@ export default function DailyAlarmOverlay({ onClose, initialDate, autoEditKind, 
         initialDate={initialDate}
         autoEditKind={autoEditKind}
         autoEditId={autoEditId}
+        autoOpenJourney={autoOpenJourney}
         onPersonalAdd={() => router.push({ pathname: '/personal-alarm-edit', params: { mode: 'add' } })}
         onPersonalEdit={(definitionId, alarm) => router.push({ pathname: '/personal-alarm-edit', params: { mode: 'edit', definitionId: String(definitionId), journeyId: alarm?.journeyId != null ? String(alarm.journeyId) : undefined, place: alarm?.place, ampm: alarm?.ampm, time: alarm?.time, transport: alarm?.transport } })}
-        onGroupAdd={() => router.push({ pathname: '/group-alarm-edit', params: { mode: 'create' } })}
-        onGroupEdit={(appointmentId, alarm) => router.push({ pathname: '/group-alarm-edit', params: { mode: 'edit', appointmentId: String(appointmentId), place: alarm?.place, ampm: alarm?.ampm, time: alarm?.time, transport: alarm?.transport } })}
+        onGroupAdd={() => router.push({ pathname: '/group-alarm-edit', params: {} })}
+        onGroupEdit={(appointmentId, alarm) => router.push({ pathname: '/group-alarm-edit', params: { appointmentId: String(appointmentId), place: alarm?.place, ampm: alarm?.ampm, time: alarm?.time, transport: alarm?.transport } })}
         onLastTransitAdd={() => router.push({ pathname: '/last-transit-alarm-edit', params: { mode: 'add' } })}
         onLastTransitEdit={(definitionId, alarm) => router.push({ pathname: '/last-transit-alarm-edit', params: { mode: 'edit', definitionId: String(definitionId), journeyId: alarm?.journeyId != null ? String(alarm.journeyId) : undefined, place: alarm?.place } })}
         onArrivalPress={(appointmentId) => {

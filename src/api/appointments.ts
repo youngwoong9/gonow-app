@@ -169,12 +169,8 @@ export function createAppointmentsApi() {
         `/api/appointments/${appointmentId}/participants/arrive`,
         { method: 'PATCH' },
       ),
-    // 후보 알림 카드 탭 → 이번 대표(departureAlarmTime)만 교체(2026-09-04,
-    // journeysApi.selectPriority()와 동일 설계를 그룹에 확장, override 정책 폐기 2026-09-10).
-    // 플라스크 재호출 없음. 다음 재계산은 항상 회원 전역 설정 기준으로 대표가 다시 뽑힌다.
-    // 2026-10-20 — candidate(탭한 카드 전체)를 그대로 돌려보낸다: 그룹만 MOVING 진행률
-    // 추적용 ProgressTrack을 이 후보 기준으로 서버가 즉시 갱신하기 때문(개인/막차는
-    // 이 추적이 없어 journeysApi.selectPriority()는 그대로 departureAlarmTime만 보냄).
+    // 후보 알림 카드 탭 → 이번 대표만 교체한다(플라스크 재호출 없음, 다음 재계산은 회원 전역 설정 기준).
+    // 카드 전체를 보내는 이유: 서버가 MOVING 진행률용 동선(ProgressTrack)도 이 후보로 바꾼다.
     selectParticipantPriority: (appointmentId: number, candidate: RouteCandidate) =>
       request<{ message: string; data: null }>(
         `/api/appointments/${appointmentId}/participants/priority-selection`,

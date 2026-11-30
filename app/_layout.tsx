@@ -1,37 +1,33 @@
 import '../global.css';
 import '@/src/config/cssInteropSetup';
-import { setupNotificationCategories, AlarmType, ARRIVAL_EXPECTED_CHANNEL_IDS, sendDebugNotification, cancelStagedAlarms, getDepartureSoundMode, alarmKeyFromNotificationData, secondAlarmKeyFromNotificationData, stopSecondAlarmSound, PREVIEW_ALARM_KEY, SECOND_ALARM_CHANNEL_ID } from '@/src/utils/notifications';
-import DepartureAlarmNative from '@/modules/departure-alarm-native';
-import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
-import { extractInviteCodeFromUrl, setPendingInviteCode } from '@/src/utils/inviteDeepLink';
+import { setupNotificationCategories, AlarmType, ARRIVAL_EXPECTED_CHANNEL_IDS, sendDebugNotification, secondAlarmKeyFromNotificationData, handleSecondAlarmLifecycle, acknowledgeSecondAlarm, PREVIEW_ALARM_KEY } from '@/src/utils/notifications';
+import { serviceDayOf } from '@/src/utils/serviceDay';
+import { toDateKey } from '@/src/utils/repeatDates';
 import { setPendingCandidatesTarget } from '@/src/utils/pendingCandidatesDeepLink';
-import type { AlarmCardType } from '@/src/utils/alarmTypeMeta';
 import { resetToMainTabs } from '@/src/navigation/useAppNavigation';
-import { createJourneysApi } from '@/src/api/journeys';
-import { createAppointmentsApi } from '@/src/api/appointments';
 import { alarmService, restoreReadyAlarms } from '@/src/services/alarmService';
-import { emitSecondAlarmDelivered } from '@/src/services/alarmEvents';
 import * as Notifications from 'expo-notifications';
 import { BACKGROUND_ALARM_TASK } from '@/src/tasks/backgroundAlarmTask';
 import { SESSION_READY_KEY } from '@/src/tasks/backgroundLocationTask';
+import { handlePushEvent } from '@/src/services/pushEvents';
+import { handleArrivalAnswer } from '@/src/services/arrivalAnswer';
 import { dlog } from '@/src/utils/deviceLogger';
 import { loadSession, useAuthStore } from '@/src/store/authStore';
-import { useAppointmentStatusStore } from '@/src/store/appointmentStatusStore';
 import { useCalendarStore } from '@/src/store/calendarStore';
 import { createMembersApi } from '@/src/api/members';
-import { verifySessionOnRevokeSignal } from '@/src/api/client';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import * as Updates from 'expo-updates';
-import { AppState, Linking } from 'react-native';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
 import notifee, { EventType } from '@notifee/react-native';
 import { useIsDarkMode } from '@/src/hooks/useThemeColors';
+import { AppointmentGoneNotice } from '@/src/components/common/AppointmentGoneNotice';
 export const unstable_settings = {
   initialRouteName: 'index' as const,
 };
@@ -125,9 +121,6 @@ export default function RootLayout() {
       };
       setTimeout(() => registerBackgroundTask(), 2000);
 
-      const journeysApi = createJourneysApi();
-      const appointmentsApi = createAppointmentsApi();
-
       let lastStartReadyAlarmsAt = 0;
       // 복원 로직 본체는 alarmService.ts의 restoreReadyAlarms()로 공용화돼 있다(LoginScreen.tsx와
       // 공유) — 로컬 후보 캐시가 비어있으면 상세조회로 서버 캐시를 복원하는 것까지 포함한다.
@@ -174,6 +167,7 @@ export default function RootLayout() {
       // 상대쪽 타임스탬프를 리셋해, 같은 방향 연타만 거르고 짧은 왕복(background→active→background)은 놓치지 않는다.
       let lastForegroundAt = 0;
       let lastBackgroundAt = 0;
+      let lastSeenServiceDay = toDateKey(serviceDayOf(new Date()));
       const appStateSub = AppState.addEventListener('change', async (nextState) => {
         dlog('FOREGROUND', `[AppState] 상태 변경(instanceId:${instanceId}): ${nextState}`);
         if (nextState === 'active') {
@@ -184,6 +178,13 @@ export default function RootLayout() {
           }
           lastForegroundAt = now;
           lastBackgroundAt = 0;
+          // 백그라운드에서 새벽 5시를 넘기면 포그라운드 핸들러가 FCM을 못 받아 목록이 어제 상태로 남는다
+          const serviceDay = toDateKey(serviceDayOf(new Date()));
+          if (serviceDay !== lastSeenServiceDay) {
+            dlog('FOREGROUND', `[AppState] 서비스데이 변경 ${lastSeenServiceDay} → ${serviceDay} — 알람 목록 갱신`);
+            lastSeenServiceDay = serviceDay;
+            useCalendarStore.getState().bumpAlarmVersion();
+          }
           dlog('FOREGROUND', `[AppState] active → startReadyAlarms 호출 (instanceId:${instanceId})`);
           startReadyAlarms();
           // 기존 runner들 기준으로 FGS/GPS 구독 필요 여부 재점검(실제로 바뀔 때만 토글됨) — FGS는 백그라운드에서
@@ -230,156 +231,7 @@ export default function RootLayout() {
       const body = notification.request.content.body;
       dlog('FOREGROUND', `[FCM] 수신 — data keys:${Object.keys(data ?? {})} title:${title ?? '(없음)'}`);
 
-      if (data?.sync_event === 'session_revoked') {
-        await verifySessionOnRevokeSignal();
-        return;
-      }
-
-      // 방장 알람 수정 시 참가자 상태 동기화 FCM
-      if (data?.appointment_id && data?.participant_status) {
-        const appointmentId = Number(data.appointment_id);
-        const participantStatus = String(data.participant_status);
-        dlog('FOREGROUND', `[FCM] 방장 수정 동기화 — appointmentId:${appointmentId} participantStatus:${participantStatus}`);
-        useAppointmentStatusStore.getState().bumpParticipants(appointmentId);
-        useCalendarStore.getState().bumpAlarmVersion();
-        try {
-          if (participantStatus === 'READY') {
-            const res = await appointmentsApi.getAppointment(appointmentId);
-            if (res.data) {
-              // 그룹 약속은 이동수단을 참가자별로 각자 고르므로, 응답 최상위가 아니라 내 참가자 레코드에서 찾아야 함
-              const profileRes = await createMembersApi().getMyProfile();
-              const myTransport = res.data.participants.find((p) => p.member_id === profileRes.data?.member_id)?.transport_type;
-              await alarmService.start({ alarmType: 'group', destination: res.data.dest_name, appointmentId, destLat: res.data.dest_lat, destLng: res.data.dest_lng, transportMode: toTransportMode(myTransport === 'DRIVING') });
-            }
-          } else if (participantStatus === 'SCHEDULED') {
-            dlog('FOREGROUND', `[FCM] 방장 수정 SCHEDULED — appointmentId:${appointmentId} 폴링 중단`);
-            alarmService.stop(undefined, appointmentId);
-          }
-        } catch (e) {
-          dlog('FOREGROUND', `[FCM] 방장 수정 동기화 실패 — appointmentId:${appointmentId} error:${e}`);
-        }
-        return;
-      }
-
-      // 참가자 참여/탈퇴/추방/이동수단 변경 FCM → 열려있는 상세화면 refetch + 목록/캘린더 새로고침
-      if (data?.appointment_id && data?.sync_event === 'participants_changed') {
-        const appointmentId = Number(data.appointment_id);
-        dlog('FOREGROUND', `[FCM] 참가자 목록 변경 — appointmentId:${appointmentId}`);
-        useAppointmentStatusStore.getState().bumpParticipants(appointmentId);
-        useCalendarStore.getState().bumpAlarmVersion();
-        return;
-      }
-
-      // 약속 삭제 FCM → 열려있는 상세화면 강제 종료 + 목록/캘린더 새로고침 + 폴링/단계별 알람 정리
-      if (data?.appointment_id && data?.sync_event === 'appointment_deleted') {
-        const appointmentId = Number(data.appointment_id);
-        dlog('FOREGROUND', `[FCM] 약속 삭제 — appointmentId:${appointmentId}`);
-        alarmService.stop(undefined, appointmentId);
-        useAppointmentStatusStore.getState().setDeletedAppointmentId(appointmentId);
-        useCalendarStore.getState().bumpAlarmVersion();
-        return;
-      }
-
-      // 참가자 추방 FCM (쫓겨난 당사자 전용) → 열려있는 상세화면 강제 종료 + 목록/캘린더 새로고침 + 폴링/단계별 알람 정리
-      if (data?.appointment_id && data?.sync_event === 'removed_from_appointment') {
-        const appointmentId = Number(data.appointment_id);
-        dlog('FOREGROUND', `[FCM] 추방됨 — appointmentId:${appointmentId}`);
-        alarmService.stop(undefined, appointmentId);
-        useAppointmentStatusStore.getState().setRemovedAppointmentId(appointmentId);
-        useCalendarStore.getState().bumpAlarmVersion();
-        return;
-      }
-
-      // NEARDEST 자동 ARRIVED (서버 스케줄러가 targetTime 초과로 강제 전환) → 클라이언트 정리
-      // NEARDEST는 지오펜싱 기반이라 폴링도 지오펜스 이벤트도 없어서, 이 FCM이 없으면 앱이
-      // 이 여정이 끝난 걸 영영 모름 — alarmService.stop()이 지오펜스 해제까지 대신 처리함
-      if (data?.sync_event === 'auto_arrived' && (data?.journey_ids || data?.appointment_ids)) {
-        const journeyIds: number[] = data?.journey_ids
-          ? String(data.journey_ids).split(',').map(Number).filter(n => !isNaN(n))
-          : [];
-        const appointmentIds: number[] = data?.appointment_ids
-          ? String(data.appointment_ids).split(',').map(Number).filter(n => !isNaN(n))
-          : [];
-        dlog('FOREGROUND', `[FCM] NEARDEST 자동 ARRIVED — journeyIds:${journeyIds} appointmentIds:${appointmentIds}`);
-        journeyIds.forEach((id) => alarmService.stop(id, undefined, true));
-        appointmentIds.forEach((id) => alarmService.stop(undefined, id, true));
-        useCalendarStore.getState().bumpAlarmVersion();
-        return;
-      }
-
-      // READY→DEPARTING 시간 트리거(서버 DepartingTransitionScheduler) — 포그라운드 전용 처리.
-      // backgroundAlarmTask.ts는 AppState가 'active'면 최상단에서 곧바로 return하므로 이 이벤트를
-      // 안 다룬다 — 여기서 안 잡으면 포그라운드 중엔 READY→DEPARTING 지오펜스 전환이 영영 안 일어남.
-      // 살아있는 러너(READY 지오펜스 구간에도 runners엔 남아있음)로 즉시 1회 폴링하면 실제로 DEPARTING이 됐는지
-      // 재확인하고 지오펜스 전환까지 처리된다(캐시된 앵커 대신 방금 찍은 좌표를 씀).
-      if (data?.sync_event === 'departing_transition' && (data?.journey_ids || data?.appointment_ids)) {
-        const journeyIds: number[] = data?.journey_ids
-          ? String(data.journey_ids).split(',').map(Number).filter(n => !isNaN(n))
-          : [];
-        const appointmentIds: number[] = data?.appointment_ids
-          ? String(data.appointment_ids).split(',').map(Number).filter(n => !isNaN(n))
-          : [];
-        dlog('FOREGROUND', `[FCM] departing_transition — journeyIds:${journeyIds} appointmentIds:${appointmentIds}`);
-        dlog('DEPARTING', `FCM departing_transition 수신(포그라운드) — journeyIds:${journeyIds} appointmentIds:${appointmentIds}`);
-        journeyIds.forEach((id) => alarmService.pollNow(id, undefined, 'departing_transition'));
-        appointmentIds.forEach((id) => alarmService.pollNow(undefined, id, 'departing_transition'));
-        return;
-      }
-
-      // FCM Data 메시지 (새벽 5시 READY 전환) → GPS 폴링 시작
-      // sync_event가 없는 경우도 READY로 간주 — 서버가 sync_event:'ready_transition' 태깅 전에
-      // 배포된 구버전과의 하위호환용(서버가 먼저 배포돼도 구버전 클라이언트가 깨지지 않게).
-      // sync_event가 다른 값(예: 오타난 미래 이벤트)이면 여기로 안 떨어지도록 명시적으로 검사한다.
-      const isReadyTransition = !data?.sync_event || data?.sync_event === 'ready_transition';
-      if (isReadyTransition && (data?.journey_ids || data?.appointment_ids)) {
-        const journeyIds: number[] = data?.journey_ids
-          ? String(data.journey_ids).split(',').map(Number).filter(n => !isNaN(n))
-          : [];
-        const appointmentIds: number[] = data?.appointment_ids
-          ? String(data.appointment_ids).split(',').map(Number).filter(n => !isNaN(n))
-          : [];
-        dlog('FOREGROUND', `[FCM] READY 전환 트리거 — journeyIds:${journeyIds} appointmentIds:${appointmentIds}`);
-
-        await Promise.all([
-          ...journeyIds.map(async (id) => {
-            if (alarmService.isRunning(id)) {
-              dlog('FOREGROUND', `[FCM] journeyId:${id} 이미 실행 중 — skip`);
-              return;
-            }
-            try {
-              const res = await journeysApi.getJourney(id);
-              if (!res.data) {
-                dlog('FOREGROUND', `[FCM] journeyId:${id} 조회 실패`);
-                return;
-              }
-              const type: AlarmType = res.data.journey_type === 'LAST_TRANSIT' ? 'lastTransit' : 'personal';
-              await alarmService.start({ alarmType: type, destination: res.data.dest_name, journeyId: id, definitionId: res.data.definition_id ?? undefined, destLat: res.data.dest_lat, destLng: res.data.dest_lng, transportMode: toTransportMode(res.data.transport_type === 'DRIVING'), isLastMode: type === 'lastTransit', repeatDays: res.data.repeat_days ?? undefined });
-            } catch (e) {
-              dlog('FOREGROUND', `[FCM] journeyId:${id} start 실패 error:${e}`);
-            }
-          }),
-          ...appointmentIds.map(async (id) => {
-            if (alarmService.isRunning(undefined, id)) {
-              dlog('FOREGROUND', `[FCM] appointmentId:${id} 이미 실행 중 — skip`);
-              return;
-            }
-            try {
-              const res = await appointmentsApi.getAppointment(id);
-              if (!res.data) {
-                dlog('FOREGROUND', `[FCM] appointmentId:${id} 조회 실패`);
-                return;
-              }
-              // 그룹 약속은 이동수단을 참가자별로 각자 고르므로, 응답 최상위가 아니라 내 참가자 레코드에서 찾아야 함
-              const profileRes = await createMembersApi().getMyProfile();
-              const myTransport = res.data.participants.find((p) => p.member_id === profileRes.data?.member_id)?.transport_type;
-              await alarmService.start({ alarmType: 'group', destination: res.data.dest_name, appointmentId: id, destLat: res.data.dest_lat, destLng: res.data.dest_lng, transportMode: toTransportMode(myTransport === 'DRIVING') });
-            } catch (e) {
-              dlog('FOREGROUND', `[FCM] appointmentId:${id} start 실패 error:${e}`);
-            }
-          }),
-        ]);
-        return;
-      }
+      if (await handlePushEvent(data ?? {}, true)) return;
 
       // FCM Notification 메시지 (그룹 도착 알람 등) → 포그라운드에서 notifee로 직접 표시
       // channel_id는 스프링이 data에 함께 실어 보냄(백그라운드용 AndroidConfig의 channelId와 동일 값) —
@@ -407,22 +259,9 @@ export default function RootLayout() {
       const journeyId = data?.journeyId ? Number(data.journeyId) : undefined;
       const appointmentId = data?.appointmentId ? Number(data.appointmentId) : undefined;
 
-      if (actionId === 'arrival-yes' && notifId) {
-        dlog('FOREGROUND', `[알람] 도착확인 YES버튼 눌림 — journeyId:${journeyId} appointmentId:${appointmentId} → /arrive 호출`);
-        dlog('NEARDEST', `도착확인 YES버튼(포그라운드) — journeyId:${journeyId} appointmentId:${appointmentId}`);
-        notifee.cancelNotification(notifId);
-        if (journeyId != null) await journeysApi.arrive(journeyId);
-        if (appointmentId != null) await appointmentsApi.arriveParticipant(appointmentId);
-        // alarmService.stop()이 지오펜스 해제까지 내부에서 처리(아직 EXIT 전에 확인해도 안전)
-        // preserveIfRepeating=true — 도착확인 버튼은 ARRIVED 의미이므로 반복 여정이면 파킹된다(버그45)
-        alarmService.stop(journeyId, appointmentId, true);
-        // 서버 반영 완료 후 목록 화면(카드의 myStatus 등)을 갱신 — 안 하면 화면을 벗어났다
-        // 다시 들어와야만 지도 딥링크 버튼 등이 최신 상태(ARRIVED→비활성)로 반영됐었음.
-        useCalendarStore.getState().bumpAlarmVersion();
-      }
-
-      if (actionId === 'arrival-no' && notifId) {
-        notifee.cancelNotification(notifId);
+      if (actionId === 'arrival-yes' || actionId === 'arrival-no') {
+        if (notifId) await handleArrivalAnswer(actionId, notifId, data);
+        return;
       }
 
       // 출발 알람(1차/2차) — data.stage가 있어야 도착 알림 등 다른 알림과 안 섞인다.
@@ -445,9 +284,8 @@ export default function RootLayout() {
           // 직접 처리한다.
           dlog('FOREGROUND', `[알람] 2차 경로보기 버튼 — ${alarmType}:${id} → 카드 화면 이동`);
           const key = alarmType === 'group' ? `a_${appointmentId}` : `j_${journeyId}`;
-          DepartureAlarmNative.stopAlarmSound(key, true);
           if (notifId) notifee.cancelNotification(notifId, key);
-          await cancelStagedAlarms(key, true);
+          await acknowledgeSecondAlarm(key);
           await setPendingCandidatesTarget({ kind: alarmType, id });
           resetToMainTabs();
         }
@@ -455,19 +293,9 @@ export default function RootLayout() {
         if (stage === '4' && actionId === 'close') {
           dlog('FOREGROUND', `[알람] 2차 닫기 버튼 — ${alarmType}:${id}`);
           const key = secondAlarmKeyFromNotificationData(data) ?? PREVIEW_ALARM_KEY;
-          DepartureAlarmNative.stopAlarmSound(key, true);
           if (notifId) notifee.cancelNotification(notifId, key);
-          if (key !== PREVIEW_ALARM_KEY) await cancelStagedAlarms(key, true);
-          // BackHandler.exitApp()으로 프로세스 전체를 죽이던 로직을 없앴다 — 이게 같은
-          // 프로세스에서 도는 백그라운드 GPS 추적 서비스까지 함께 죽일 위험이 있었고,
-          // 프로세스가 재시작될 때마다 세션당-1회 강제 재등록 플래그(forcedReregistrationKeys)가
-          // 초기화되어 "닫기를 눌러도 몇 초 뒤 2차가 다시 뜨는" 버그의 실제 원인이었다
-          // (2026-09-21 실기기 로그로 확인). notifee의 actions 버튼은 launchActivity 유무와
-          // 무관하게 항상 MainActivity를 태스크에 올리므로(이 세션에서 이미 확인된 사실)
-          // MainActivity가 열리는 것 자체는 막을 수 없지만, 풀스크린의 [닫기]도 단순히
-          // finish()일 뿐 프로세스를 죽이지 않으므로 여기서도 동일하게 아무 것도 안 하는
-          // 쪽이 맞다 — pending target을 안 남겼으니 카드 화면으로 넘어가지 않고 마지막
-          // 화면(또는 잠금화면) 그대로 유지된다.
+          // 프로세스를 종료하지 않는다 — 같은 프로세스의 백그라운드 위치 추적까지 죽는다
+          await acknowledgeSecondAlarm(key);
         }
       }
     };
@@ -477,32 +305,7 @@ export default function RootLayout() {
       // 잠금화면에서 자동 실행될 때 이 리스너가 아예 안 타는지, 아니면 PRESS/ACTION_PRESS가
       // 아닌 다른 EventType으로 오는지 확인하기 위함. 원인 파악 후 정리할 것.
       dlog('FOREGROUND', `[알람] onForegroundEvent 수신 — type:${type} pressActionId:${detail.pressAction?.id} notifId:${detail.notification?.id}`);
-      // 2차 알림이 실제로 발송된 순간 — notifee 알림 자체는 건드리지 않고 소리 재생
-      // 서비스만 시작한다(notifications.ts의 onBackgroundEvent DELIVERED 처리와 동일한
-      // 이유, 그쪽 주석 참고). 헤드리스와 포그라운드 양쪽 다 등록해두는 이유는, notifee가
-      // 앱 상태에 따라 어느 한쪽으로만 이벤트를 보내기 때문이다.
-      if (type === EventType.DELIVERED && detail.notification?.data?.stage === '4') {
-        const mode = await getDepartureSoundMode(4);
-        DepartureAlarmNative.startAlarmSound(mode, secondAlarmKeyFromNotificationData(detail.notification.data) ?? PREVIEW_ALARM_KEY);
-        // 이 발동 시각이 곧 대표 카드의 준비 시작 시각이므로, 후보 카드 화면이 지금 열려
-        // 있다면 폴링을 기다리지 않고 이 신호만으로 즉시 나머지 카드를 잠근다(RouteCandidatesView
-        // 참고, 2026-09-22 — 10초 폴링 타이머 대신 이 정확한 이벤트로 교체).
-        const deliveredKey = alarmKeyFromNotificationData(detail.notification.data);
-        if (deliveredKey) emitSecondAlarmDelivered(deliveredKey);
-      }
-      // 스와이프/"지우기"로 알림이 사라져도 [닫기]와 동일하게 소리를 멈춘다(사용자 요청,
-      // 2026-09-21) — notifications.ts의 onBackgroundEvent DISMISSED 처리와 동일한 이유.
-      // data.stage가 dismiss 이벤트에서 유실되는 경우를 대비해 channelId도 함께 확인.
-      {
-        const channelId = detail.notification?.android?.channelId;
-        const isStage4Notification = detail.notification?.data?.stage === '4' || channelId === SECOND_ALARM_CHANNEL_ID;
-        if (type === EventType.DISMISSED && isStage4Notification) {
-          dlog('FOREGROUND', `[알람] 2차 알림 DISMISSED(포그라운드) — channelId:${channelId} data:${JSON.stringify(detail.notification?.data)}`);
-          stopSecondAlarmSound(secondAlarmKeyFromNotificationData(detail.notification?.data), false);
-          const key = alarmKeyFromNotificationData(detail.notification?.data);
-          if (key) await cancelStagedAlarms(key, true);
-        }
-      }
+      await handleSecondAlarmLifecycle(type, detail);
       if (type === EventType.ACTION_PRESS || type === EventType.PRESS) {
         await handleNotificationActionPress(detail.pressAction?.id, detail.notification?.id, detail.notification?.data);
       }
@@ -539,39 +342,6 @@ export default function RootLayout() {
     };
   }, []);
 
-  // 그룹 초대 유니버설 링크(https://gonow-api.uk/join?code=...) 처리 — 콜드스타트(앱 종료 상태에서
-  // 링크 탭)와 웜스타트(백그라운드에서 링크 탭) 양쪽 다 커버해야 해서 getInitialURL + 'url' 이벤트
-  // 둘 다 등록한다. 로그인 전에 링크를 탔을 수도 있어 코드는 일단 AsyncStorage에 저장해두고,
-  // MainCalendarScreen이 focus될 때 소비한다(consumePendingInviteCode) — 그래야 로그인 흐름과
-  // 경쟁하지 않는다. 메인 탭 이동은 resetToMainTabs()(useAppNavigation.ts) 참고 — app/join.tsx의
-  // 동일 딥링크 처리와 이유가 같아 그쪽에 모아뒀다.
-  useEffect(() => {
-    const handleUrl = (url: string | null) => {
-      if (!url) return;
-
-      const code = extractInviteCodeFromUrl(url);
-      if (code) {
-        dlog('FOREGROUND', `[inviteDeepLink] 초대코드 감지: ${code}`);
-        setPendingInviteCode(code).finally(resetToMainTabs);
-        return;
-      }
-
-      // 2차 출발 알람 전용 네이티브 화면(DepartureAlarmActivity.kt)의 "경로 보기" 버튼이
-      // 보내는 딥링크 — RN을 전혀 거치지 않고 있다가 이 딥링크로만 넘어온다.
-      const match = url.match(/^gonow:\/\/departure-alarm\?kind=([^&]+)&id=(\d+)/);
-      if (match) {
-        const kind = match[1] as AlarmCardType;
-        const id = Number(match[2]);
-        dlog('FOREGROUND', `[알람] 2차 네이티브 화면 딥링크 — kind:${kind} id:${id} → 카드 화면 이동`);
-        setPendingCandidatesTarget({ kind, id }).finally(resetToMainTabs);
-      }
-    };
-
-    Linking.getInitialURL().then(handleUrl).catch(() => {});
-    const sub = Linking.addEventListener('url', ({ url }) => handleUrl(url));
-    return () => sub.remove();
-  }, []);
-
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider value={isDarkMode ? DarkTheme : DefaultTheme}>
@@ -595,6 +365,7 @@ export default function RootLayout() {
           <Stack.Screen name="route-driving-map" />
           <Stack.Screen name="route-map-detail" />
         </Stack>
+        <AppointmentGoneNotice />
         <StatusBar style={isDarkMode ? 'light' : 'dark'} />
       </ThemeProvider>
     </GestureHandlerRootView>

@@ -1,5 +1,6 @@
 import { useThemeColors } from '@/src/hooks/useThemeColors';
 import { createAppointmentsApi, DashboardParticipant } from '@/src/api/appointments';
+import { subscribeAppointmentGone } from '@/src/services/alarmEvents';
 import { JourneyStatus } from '@/src/api/journeys';
 import { getAlarmTypeMeta } from '@/src/utils/alarmTypeMeta';
 import { dlog } from '@/src/utils/deviceLogger';
@@ -186,6 +187,8 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
     });
     return () => subscription.remove();
   }, [loadDashboard, clearAutoRefreshTimer, clearCountdownTicker]);
+
+  useEffect(() => subscribeAppointmentGone((goneId) => { if (goneId === appointmentId) onClose(); }), [appointmentId, onClose]);
 
   const handleSheetChange = useCallback((index: number) => {
     if (index === -1) onClose();

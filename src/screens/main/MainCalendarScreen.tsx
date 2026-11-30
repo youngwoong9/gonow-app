@@ -9,8 +9,8 @@ import AlarmSettingsSheet from '@/src/screens/main/AlarmSettingsSheet';
 import DailyAlarmOverlay from '@/src/screens/main/DailyAlarmOverlay';
 import { AlarmItem, createAlarmsApi } from '@/src/api/alarms';
 import { fetchHolidays } from '@/src/api/holidays';
-import { targetTimeToAmpmHourMinute } from '@/src/api/journeys';
-import { isLastModeCrossingMidnight } from '@/src/utils/alarmTimeDisplay';
+import { isLastModeCrossingMidnight, nextDayDawnLabel } from '@/src/utils/alarmTimeDisplay';
+import { formatColonClock } from '@/src/utils/timeFormat';
 import { AlarmCardType, getAlarmTypeMeta } from '@/src/utils/alarmTypeMeta';
 import { consumePendingInviteCode, useInviteCodeVersion } from '@/src/utils/inviteDeepLink';
 import { consumePendingCandidatesTarget, usePendingCandidatesVersion } from '@/src/utils/pendingCandidatesDeepLink';
@@ -22,7 +22,8 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { FlatList, LayoutChangeEvent, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { repeatOccurrenceKeys } from '@/src/utils/repeatDates';
+import { calendarDotKeys, repeatOccurrenceKeys, toDateKey } from '@/src/utils/repeatDates';
+import { serviceDayOf } from '@/src/utils/serviceDay';
 
 const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const TOTAL_MONTHS = 49;
@@ -308,6 +309,12 @@ export default function MainCalendarScreen() {
     const [y, m, d] = todayStr.split('-').map(Number);
     return new Date(y, m - 1, d);
   }, [todayStr]);
+  // 막차는 날짜가 서비스데이라 자정~05시엔 "오늘"이 전날이다(진행 중인 전날 밤 회차). 개인·그룹은 달력 날짜를 쓴다.
+  const serviceTodayStr = toDateKey(serviceDayOf(now));
+  const serviceToday = useMemo(() => {
+    const [y, m, d] = serviceTodayStr.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }, [serviceTodayStr]);
   const router = useRouter();
 
   const { selectedYear, selectedMonth, setSelectedDate, setYearMonth, alarmVersion } = useCalendarStore();
@@ -322,7 +329,8 @@ export default function MainCalendarScreen() {
   const [showDailyAlarm, setShowDailyAlarm] = useState(false);
   // 탭 시점에 동기적으로 아는 날짜를 그대로 넘긴다 — DailyAlarmScreen.tsx의 initialDate 주석 참고.
   const [dailyAlarmDate, setDailyAlarmDate] = useState<string>(todayStr);
-  const [dailyAlarmAutoEdit, setDailyAlarmAutoEdit] = useState<{ kind: AlarmKind; id: number } | null>(null);
+  // id는 규칙(개인/막차)·약속(그룹) ID, journeyId는 알림으로 들어온 회차
+  const [dailyAlarmAutoEdit, setDailyAlarmAutoEdit] = useState<{ kind: AlarmKind; id?: number; journeyId?: number } | null>(null);
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
   const [events, setEvents] = useState<EventMap>({});
   const [alarmCounts, setAlarmCounts] = useState<AlarmCountMap>({});
@@ -415,40 +423,41 @@ export default function MainCalendarScreen() {
     }
 
     // displayDateRaw: 앵커(첫 울림) 날짜(calendar_date) — 반복은 이 날짜 이후의 요일만 센다.
+    // 지난 날짜의 개인/막차는 서버도 내려주지 않으므로(서비스데이 기준) 점을 그리지 않는다. 그룹은 이력을 남긴다.
     function expandAlarm(displayDateRaw: string, repeatDays: number | null, type: 'personal' | 'group' | 'lastTransit', counts: AlarmCountMap) {
-      const baseKey = displayDateRaw.split('T')[0]; // datetime 형식 대비 정규화
-      addCount(baseKey, type, counts);
-      if (!repeatDays) return;
-      repeatOccurrenceKeys(baseKey, repeatDays, rangeStart, rangeEnd).forEach((key) => addCount(key, type, counts));
+      const minKey = type === 'group' ? '' : serviceTodayStr;
+      calendarDotKeys(displayDateRaw, repeatDays, rangeStart, rangeEnd, minKey).forEach((key) => addCount(key, type, counts));
     }
 
-    function diffDays(dateStr: string): number {
+    function todayKeyOf(item: AlarmItem): string {
+      return item.alarm_type === 'LAST_TRANSIT' ? serviceTodayStr : todayStr;
+    }
+
+    function diffDays(dateStr: string, baseStr: string): number {
       const d1 = new Date(dateStr + 'T00:00:00');
-      const d2 = new Date(todayStr + 'T00:00:00');
+      const d2 = new Date(baseStr + 'T00:00:00');
       return Math.round((d1.getTime() - d2.getTime()) / 86400000);
     }
 
     function formatUpcomingMeta(kind: AlarmKind, displayDate: string, targetTime: string | null, isLastMode: boolean, isRepeating: boolean): string {
-      const dateLabel = displayDate === todayStr
+      const dateLabel = displayDate === (isLastMode ? serviceTodayStr : todayStr)
         ? '오늘'
         : (() => { const d = new Date(displayDate + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}`; })();
-      // 막차+반복 조합은 target_time이 "오늘" 발생일에만 유효하다(alarmTimeDisplay.ts와 동일 이유
-      // — 레코드 필드 하나뿐이라 새벽 5시 READY 전환 때 오늘 것으로만 재계산됨). 오늘이 아닌
-      // 발생일(dateKey)에 그 값을 그대로 쓰면 실제로는 무관한 시각이 새어나온다.
-      const targetTimeTrusted = isLastMode && isRepeating ? displayDate === todayStr : true;
+      // 막차+반복 조합은 target_time이 서비스데이 기준 "오늘" 발생일에만 유효하다(alarmTimeDisplay.ts와 동일 이유
+      // — 서버가 오늘 회차 하나만 내려줌). 오늘이 아닌 발생일(dateKey)에 그 값을 그대로 쓰면 실제로는 무관한 시각이 새어나온다.
+      const targetTimeTrusted = isLastMode && isRepeating ? displayDate === serviceTodayStr : true;
       // 막차 모드에서 target_time이 서버 계산 전(null)이거나 이 발생일엔 신뢰할 수 없으면
       // 실제 시각 대신 자리표시자를 쓴다 (alarmTimeDisplay.ts의 "막차 기준"과 동일한 문구로 통일)
       if (targetTime == null || !targetTimeTrusted) {
         return `${KIND_META[kind].label} · ${dateLabel} 막차 기준`;
       }
-      const { ampm, hour, minute } = targetTimeToAmpmHourMinute(targetTime);
       // 막차 모드는 displayDate가 target_time이 아니라 사용자가 고른 날짜(그 밤)라, target_time이 그보다 뒤 날짜면
       // 자정 넘긴 막차라는 뜻 — "다음날 새벽"으로 안내한다. 그 외 모드는 displayDate 자체가
       // 이미 target_time의 실제 날짜(calendar_date)라 이 분기에 걸릴 일이 없다.
       if (isLastModeCrossingMidnight(isLastMode, targetTime, displayDate)) {
-        return `${KIND_META[kind].label} · 다음날 새벽 ${hour}:${minute}`;
+        return `${KIND_META[kind].label} · ${nextDayDawnLabel(targetTime)}`;
       }
-      return `${KIND_META[kind].label} · ${dateLabel} ${ampm} ${hour}:${minute}`;
+      return `${KIND_META[kind].label} · ${dateLabel} ${formatColonClock(targetTime)}`;
     }
 
     // 같은 dateKey(서비스데이) 안에서 정렬용. target_time은 (막차 모드가 자정을 넘긴 경우를
@@ -462,18 +471,20 @@ export default function MainCalendarScreen() {
     function buildUpcoming(items: { kind: AlarmKind; item: AlarmItem }[]): UpcomingItem[] {
       // expandAlarm()과 동일하게 반복 알람(repeat_days)은 7일 이내에 걸리는 요일마다
       // 별도 항목으로 펼친다 — 캘린더의 날짜별 점 표시와 동일한 기준을 맞추기 위함.
-      const horizonEnd = new Date(today);
-      horizonEnd.setDate(horizonEnd.getDate() + 7);
-
       const occurrences: { kind: AlarmKind; item: AlarmItem; dateKey: string }[] = [];
       items.forEach(({ kind, item }) => {
+        const itemToday = item.alarm_type === 'LAST_TRANSIT' ? serviceToday : today;
+        const itemTodayStr = todayKeyOf(item);
+        const horizonEnd = new Date(itemToday);
+        horizonEnd.setDate(horizonEnd.getDate() + 7);
+
         const baseKey = item.calendar_date.split('T')[0];
-        if (baseKey >= todayStr && diffDays(baseKey) <= 7) {
+        if (baseKey >= itemTodayStr && diffDays(baseKey, itemTodayStr) <= 7) {
           occurrences.push({ kind, item, dateKey: baseKey });
         }
         if (!item.repeat_days) return;
 
-        repeatOccurrenceKeys(baseKey, item.repeat_days, today, horizonEnd)
+        repeatOccurrenceKeys(baseKey, item.repeat_days, itemToday, horizonEnd)
           .forEach((key) => occurrences.push({ kind, item, dateKey: key }));
       });
 
@@ -481,7 +492,7 @@ export default function MainCalendarScreen() {
         .filter(({ item }) => (item.definition_id ?? item.appointment_id) != null)
         // my_status는 "오늘 시점" 상태만 담고 있어 오늘 occurrence에만 적용 —
         // 반복 알람의 미래 occurrence까지 같이 걸러지면 안 된다.
-        .filter(({ item, dateKey }) => !(dateKey === todayStr && item.my_status === 'ARRIVED'))
+        .filter(({ item, dateKey }) => !(dateKey === todayKeyOf(item) && item.my_status === 'ARRIVED'))
         .sort((a, b) => (a.dateKey !== b.dateKey
           ? a.dateKey.localeCompare(b.dateKey)
           : upcomingSortValue(a.item.target_time) - upcomingSortValue(b.item.target_time)))
@@ -492,16 +503,19 @@ export default function MainCalendarScreen() {
           targetId: (item.definition_id ?? item.appointment_id) as number,
           title: item.dest_name,
           meta: formatUpcomingMeta(kind, dateKey, item.target_time, item.alarm_type === 'LAST_TRANSIT', !!item.repeat_days),
-          dday: dateKey === todayStr ? 'D-DAY' : `D-${diffDays(dateKey)}`,
+          dday: dateKey === todayKeyOf(item) ? 'D-DAY' : `D-${diffDays(dateKey, todayKeyOf(item))}`,
           dateKey,
         }));
     }
 
+    // 먼저 나간 조회가 늦게 도착하면 더 새로운 결과를 덮으므로 버린다
+    let superseded = false;
     Promise.all([
       alarmsApi.getAlarmsByType('PERSONAL'),
       alarmsApi.getAlarmsByType('GROUP'),
       alarmsApi.getAlarmsByType('LAST_TRANSIT'),
     ]).then(([personal, group, home]) => {
+      if (superseded) return;
       const counts: AlarmCountMap = {};
       (personal.data ?? []).forEach((a) => expandAlarm(a.calendar_date, a.repeat_days, 'personal', counts));
       (group.data ?? []).forEach((a) => expandAlarm(a.calendar_date, a.repeat_days, 'group', counts));
@@ -514,7 +528,8 @@ export default function MainCalendarScreen() {
         ...(home.data ?? []).map((item) => ({ kind: 'lastTransit' as const, item })),
       ]));
     }).catch(() => {});
-  }, [alarmVersion, todayStr, today, KIND_META]);
+    return () => { superseded = true; };
+  }, [alarmVersion, todayStr, today, serviceTodayStr, serviceToday, KIND_META]);
 
   // 1년치를 한 번에 받아 연도가 바뀔 때만 요청한다(fetchHolidays가 연도별로 메모리 캐시).
   useEffect(() => {
@@ -596,17 +611,17 @@ export default function MainCalendarScreen() {
   // 출발 알람(1차/2차) 알림 탭으로 들어온 경우 — 초대링크와 동일한 이유로 AsyncStorage에
   // 잠깐 보관된 값을 소비한다. dailyAlarmAutoEdit이 이미 "카드 화면 바로 열기" 용도로
   // 쓰이고 있어(위 "다가오는 일정" 카드 탭과 동일 메커니즘, DailyAlarmScreen.tsx의
-  // autoEditKind 처리 참고) 새 상태를 만들지 않고 그대로 재사용한다. 출발 알람은 항상
-  // 오늘 날짜 기준이라 todayStr 고정.
+  // autoEditKind 처리 참고) 새 상태를 만들지 않고 그대로 재사용한다. 개인/막차 알림의 ID는
+  // 회차 ID다(그룹은 약속 ID). 막차 목록의 "오늘"은 서비스데이다.
   const checkPendingCandidates = useCallback(() => {
     consumePendingCandidatesTarget().then((target) => {
       if (target) {
-        setDailyAlarmDate(todayStr);
-        setDailyAlarmAutoEdit({ kind: target.kind, id: target.id });
+        setDailyAlarmDate(target.kind === 'lastTransit' ? serviceTodayStr : todayStr);
+        setDailyAlarmAutoEdit(target.kind === 'group' ? { kind: target.kind, id: target.id } : { kind: target.kind, journeyId: target.id });
         setShowDailyAlarm(true);
       }
     });
-  }, [todayStr]);
+  }, [todayStr, serviceTodayStr]);
 
   useFocusEffect(useCallback(() => { checkPendingCandidates(); }, [checkPendingCandidates]));
   const pendingCandidatesVersion = usePendingCandidatesVersion();
@@ -816,6 +831,7 @@ export default function MainCalendarScreen() {
           initialDate={dailyAlarmDate}
           autoEditKind={dailyAlarmAutoEdit?.kind}
           autoEditId={dailyAlarmAutoEdit?.id}
+          autoOpenJourney={dailyAlarmAutoEdit}
         />
       )}
     </SafeAreaView>

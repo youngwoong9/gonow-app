@@ -1,4 +1,4 @@
-import { repeatOccurrenceKeys, toDateKey } from '../repeatDates';
+import { calendarDotKeys, repeatOccurrenceKeys, toDateKey } from '../repeatDates';
 
 const MON = 1;
 const SUN = 64;
@@ -37,6 +37,25 @@ describe('repeatOccurrenceKeys', () => {
 
   it('요일 비트가 없으면 아무것도 돌려주지 않는다', () => {
     expect(repeatOccurrenceKeys('2030-01-07', 0, rangeStart, rangeEnd)).toEqual([]);
+  });
+});
+
+describe('calendarDotKeys', () => {
+  const rangeStart = date(2030, 1, 1);
+  const rangeEnd = date(2030, 1, 31);
+
+  it('기준 날짜를 주지 않으면 앵커와 반복 발생일을 모두 돌려준다', () => {
+    expect(sorted(calendarDotKeys('2030-01-07', MON, rangeStart, rangeEnd)))
+      .toEqual(['2030-01-07', '2030-01-14', '2030-01-21', '2030-01-28']);
+  });
+
+  it('기준 날짜보다 앞선 점은 빼고 기준 날짜 당일은 남긴다', () => {
+    expect(sorted(calendarDotKeys('2030-01-07', MON, rangeStart, rangeEnd, '2030-01-21')))
+      .toEqual(['2030-01-21', '2030-01-28']);
+  });
+
+  it('지난 1회성 알람은 점이 없다', () => {
+    expect(calendarDotKeys('2030-01-07T09:00:00', null, rangeStart, rangeEnd, '2030-01-08')).toEqual([]);
   });
 });
 

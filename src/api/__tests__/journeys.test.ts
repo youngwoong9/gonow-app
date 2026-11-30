@@ -1,4 +1,4 @@
-import { createJourneysApi, timeOfDayToAmpmHourMinute, trackingActionAfterSave } from '../journeys';
+import { createJourneysApi, lastTransitSaveDate, nextOccurrenceDate, timeOfDayToAmpmHourMinute, trackingActionAfterSave } from '../journeys';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 
 const mockRequest = jest.fn();
@@ -13,6 +13,11 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 jest.mock('@/src/utils/deviceLogger', () => ({ dlog: jest.fn() }));
 
 describe('trackingActionAfterSave', () => {
+  it('스위치가 꺼진 알람은 오늘 회차가 READY여도 추적을 시작하지 않는다', () => {
+    expect(trackingActionAfterSave({ journey_id: 7, journey_status: 'READY' }, 7, false))
+      .toEqual({ type: 'none' });
+  });
+
   it('오늘 회차가 READY면 그 회차 추적을 시작한다', () => {
     expect(trackingActionAfterSave({ journey_id: 7, journey_status: 'READY' }))
       .toEqual({ type: 'start', journeyId: 7 });
@@ -112,5 +117,63 @@ describe('규칙 기반 관리 API', () => {
     mockRequest.mockResolvedValue({ data: {} });
     await createJourneysApi().getJourney(8);
     expect(mockRequest).toHaveBeenCalledWith('/api/journeys/8', { method: 'GET' });
+  });
+});
+
+describe('nextOccurrenceDate', () => {
+  // 2030-01-15는 화요일, 새벽 0시 30분의 서비스데이는 아직 월요일(01-14). 요일 비트: 월=1, 화=2
+  const DAWN = new Date(2030, 0, 15, 0, 30);
+  const DAY = new Date(2030, 0, 15, 11, 0);
+  const MON = 1;
+  const TUE = 2;
+
+  it('반복이 없으면 앵커 날짜 그대로다', () => {
+    expect(nextOccurrenceDate('2030-01-07', 0, DAWN, true)).toBe('2030-01-07');
+  });
+
+  it('앵커가 아직 오지 않았으면 앵커 그대로다', () => {
+    expect(nextOccurrenceDate('2030-01-20', MON, DAY)).toBe('2030-01-20');
+  });
+
+  it('서비스데이 기준이면 자정~05시에 전날 밤 회차가 오늘로 잡힌다', () => {
+    expect(nextOccurrenceDate('2030-01-07', MON, DAWN, true)).toBe('2030-01-14');
+  });
+
+  it('달력 기준(기본)이면 같은 시각에 다음 주로 넘어간다 — 개인 알람의 기존 동작', () => {
+    expect(nextOccurrenceDate('2030-01-07', MON, DAWN)).toBe('2030-01-21');
+  });
+
+  it('서비스데이 기준이면 다음 회차(오늘 밤)는 화요일로 나온다', () => {
+    expect(nextOccurrenceDate('2030-01-07', TUE, DAWN, true)).toBe('2030-01-15');
+  });
+
+  it('05시 이후에는 두 기준이 같다', () => {
+    expect(nextOccurrenceDate('2030-01-07', MON, DAY, true)).toBe(nextOccurrenceDate('2030-01-07', MON, DAY));
+    expect(nextOccurrenceDate('2030-01-07', MON, DAY, true)).toBe('2030-01-21');
+  });
+});
+
+describe('lastTransitSaveDate', () => {
+  // 2030-01-14는 월요일. 낮 = 서비스데이 01-14, 새벽(01-15 00:30)도 서비스데이 01-14
+  const NOON = new Date(2030, 0, 14, 12, 0);
+  const DAWN = new Date(2030, 0, 15, 0, 30);
+  const EVERY_DAY = 127;
+
+  it('반복의 지난 앵커는 오늘이 반복일이면 내일이 아니라 오늘로 옮긴다', () => {
+    expect(lastTransitSaveDate('2030-01-07', EVERY_DAY, NOON)).toBe('2030-01-14');
+  });
+
+  it('자정~05시에는 진행 중인 전날 밤이 오늘이다', () => {
+    expect(lastTransitSaveDate('2030-01-07', EVERY_DAY, DAWN)).toBe('2030-01-14');
+    expect(lastTransitSaveDate('2030-01-14', 0, DAWN)).toBe('2030-01-14');
+  });
+
+  it('오늘 이후 날짜는 그대로 보낸다', () => {
+    expect(lastTransitSaveDate('2030-01-20', 0, NOON)).toBe('2030-01-20');
+    expect(lastTransitSaveDate('2030-01-15', EVERY_DAY, DAWN)).toBe('2030-01-15');
+  });
+
+  it('지난 날짜의 1회성은 저장할 수 없다', () => {
+    expect(lastTransitSaveDate('2030-01-13', 0, NOON)).toBeNull();
   });
 });

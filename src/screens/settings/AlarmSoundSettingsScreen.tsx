@@ -157,7 +157,7 @@ function DepartureStageCard({ stage }: { stage: AlarmStage }) {
     // 실제 알림처럼 시각이 들어간 문구를 보여주기 위한 임의 값 — 1차는 준비 시작 시각, 2차는 출발 마감 시각
     const sampleTime = Date.now() + (stage === 4 ? 10 : 30) * 60 * 1000;
     await sendAlarm(
-      'personal', stage, PREVIEW_DESTINATION, null,
+      'personal', stage, PREVIEW_DESTINATION,
       stage === 4 ? sampleTime : undefined, undefined, undefined,
       stage === 1 ? sampleTime : undefined,
     ).catch(() => {});

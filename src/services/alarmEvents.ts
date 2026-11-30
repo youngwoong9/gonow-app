@@ -1,7 +1,7 @@
-// alarmService가 포그라운드 GPS 폴링 응답으로 departureAlarmTime/상태를 받을 때마다, 지금
-// 떠 있는 알람 목록 화면에 네트워크 재조회 없이 그 값을 바로 알려주기 위한 초경량 로컬 이벤트
-// 버스. (알람 생성 직후 "출발지 확인 중"/"이동 시 자동 계산" 문구가 실제 GPS 응답이 도착할
-// 때까지 안 바뀌던 문제 — 화면은 최초 마운트 때만 조회하고 이후엔 아무도 다시 안 불러왔음.)
+import { useCalendarStore } from '@/src/store/calendarStore';
+
+// 서버가 알려준 알람 상태(상태·출발 알람 시각)의 통로. 값이 바뀌면 alarmVersion을 올려 목록 화면이
+// 다시 조회하게 하고, 열려 있는 후보 카드 화면은 구독해서 바로 잠금에 반영한다.
 export type AlarmLocationUpdate = {
   journeyId?: number;
   appointmentId?: number;
@@ -12,14 +12,40 @@ export type AlarmLocationUpdate = {
 type Listener = (update: AlarmLocationUpdate) => void;
 
 const listeners = new Set<Listener>();
+// 같은 상태가 폴링마다 반복돼 목록을 다시 조회하지 않도록 key별 마지막 상태를 기억한다
+const lastSignatures = new Map<string, string>();
 
 export function emitAlarmLocationUpdate(update: AlarmLocationUpdate): void {
   listeners.forEach((listener) => listener(update));
+  const key = update.appointmentId != null ? `a_${update.appointmentId}` : `j_${update.journeyId}`;
+  const signature = update.status === 'ARRIVED' ? 'ARRIVED' : `${update.status}|${update.departureAlarmTime}`;
+  if (lastSignatures.get(key) === signature) return;
+  lastSignatures.set(key, signature);
+  useCalendarStore.getState().bumpAlarmVersion();
+}
+
+// 다음 응답은 값이 같아도 목록을 갱신한다 — 알람을 다시 시작했거나, 신호에 없는 값(막차 목표 시각)이 바뀐 경우
+export function forgetAlarmState(key: string): void {
+  lastSignatures.delete(key);
 }
 
 export function subscribeAlarmLocationUpdate(listener: Listener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+// 방장의 약속 삭제·추방. 값을 남기지 않아, 알림이 온 순간 떠 있는 화면만 반응한다.
+export type AppointmentGoneReason = 'deleted' | 'removed';
+type AppointmentGoneListener = (appointmentId: number, reason: AppointmentGoneReason) => void;
+const appointmentGoneListeners = new Set<AppointmentGoneListener>();
+
+export function emitAppointmentGone(appointmentId: number, reason: AppointmentGoneReason): void {
+  appointmentGoneListeners.forEach((listener) => listener(appointmentId, reason));
+}
+
+export function subscribeAppointmentGone(listener: AppointmentGoneListener): () => void {
+  appointmentGoneListeners.add(listener);
+  return () => appointmentGoneListeners.delete(listener);
 }
 
 // 2차 알람이 실제로 발동(notifee EventType.DELIVERED)한 순간을 알리는 신호 —

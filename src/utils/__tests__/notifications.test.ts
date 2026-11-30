@@ -27,6 +27,7 @@ jest.mock('@notifee/react-native', () => {
     createTriggerNotification: create,
     cancelTriggerNotification: remove,
     cancelNotification: remove,
+    cancelTriggerNotifications: jest.fn(async () => scheduled.clear()),
     getTriggerNotificationIds: jest.fn(async () => [...scheduled]),
     getDisplayedNotifications: jest.fn(async () => []),
     onBackgroundEvent: jest.fn(),
@@ -62,9 +63,9 @@ let notifee: any;
 // 1시간 뒤 — 이미 지난 시각이면 syncStagedAlarms가 1.5초 대기하므로 미래 시각을 쓴다
 const futureTime = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
-function sync(journeyId: number, departureAlarmTime: string, whichStation: string | null = '강남역') {
+function sync(journeyId: number, departureAlarmTime: string) {
   return notifications.syncStagedAlarms(
-    `j_${journeyId}`, 'personal', '목적지', journeyId, undefined, 10, whichStation, departureAlarmTime,
+    `j_${journeyId}`, 'personal', '목적지', journeyId, undefined, 10, departureAlarmTime,
   );
 }
 
@@ -137,11 +138,63 @@ test('같은 알람에 동시에 두 번 동기화해도 한 번만 등록된다
   expect(notifee.createTriggerNotification).toHaveBeenCalledTimes(2); // 1차 1번 + 2차 1번
 });
 
+test('등록 중에 취소하면 방금 등록한 알람까지 지운다', async () => {
+  const registering = sync(1, futureTime());
+  const cancelling = notifications.cancelStagedAlarms('j_1');
+
+  await Promise.all([registering, cancelling]);
+
+  expect(await storedIds('j_1')).toEqual([]);
+  expect(notifee.__scheduled.size).toBe(0);
+});
+
+const syncUnlessStale = (departureAlarmTime: string, isStale: () => boolean) => notifications.syncStagedAlarms(
+  'j_1', 'personal', '목적지', 1, undefined, 10, departureAlarmTime,
+  undefined, undefined, undefined, undefined, isStale,
+);
+
+test('이미 낡은 요청은 알람을 등록하지 않는다', async () => {
+  await syncUnlessStale(futureTime(), () => true);
+
+  expect(notifee.createTriggerNotification).not.toHaveBeenCalled();
+  expect(await storedIds('j_1')).toEqual([]);
+});
+
+// 준비 시작 시각이 지난 값은 1차 발송 뒤 1.5초를 기다렸다가 2차를 보낸다
+async function actDuringSecondStageWait(act: () => Promise<void>) {
+  jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+  try {
+    const registering = sync(1, new Date(Date.now() - 60 * 1000).toISOString());
+    await jest.advanceTimersByTimeAsync(100);
+    const acting = act();
+    await jest.advanceTimersByTimeAsync(1500);
+    await Promise.all([registering, acting]);
+  } finally {
+    jest.useRealTimers();
+  }
+}
+
+test('1차를 보낸 뒤 취소하면 2차를 보내지 않는다', async () => {
+  await actDuringSecondStageWait(() => notifications.cancelStagedAlarms('j_1'));
+
+  expect(notifee.displayNotification).toHaveBeenCalledTimes(1);
+  expect(await storedIds('j_1')).toEqual([]);
+  expect(await storage.getItem('gonow_staging_fingerprint:j_1')).toBeNull();
+});
+
+test('등록 중에 이전 알림을 확인(닫기)해도 새 2차 알람은 등록된다', async () => {
+  await actDuringSecondStageWait(() => notifications.cancelStagedAlarms('j_1', true));
+
+  expect(notifee.displayNotification).toHaveBeenCalledTimes(2);
+  expect(await storedIds('j_1')).toHaveLength(1);
+});
+
 test('로그아웃 전체 정리는 모든 알람의 예약·등록 기록과 옛 저장 항목을 지운다', async () => {
   const time = futureTime();
   await Promise.all([sync(1, time), sync(2, futureTime())]);
   await storage.setItem('gonow_trigger_ids', '{}');
   await storage.setItem('gonow_staging_fingerprint', '{}');
+  notifee.__scheduled.add('저장 기록이 없는 예약');
 
   await notifications.cancelAllStagedAlarms();
 
@@ -152,4 +205,25 @@ test('로그아웃 전체 정리는 모든 알람의 예약·등록 기록과 �
   // 메모리 캐시도 비워져서, 재로그인 후 같은 값이 와도 "이미 등록됨"으로 건너뛰지 않는다
   await sync(1, time);
   expect(await storedIds('j_1')).toHaveLength(2);
+});
+
+describe('도착 확인 알림', () => {
+  it('알람별 고정 ID로 띄우고 미리듣기에는 ID를 주지 않는다', async () => {
+    await notifications.sendArrivalCheckAlarm('회사', 7);
+    await notifications.sendArrivalCheckAlarm('회사', undefined, 3);
+    await notifications.sendArrivalCheckAlarm('미리듣기');
+
+    const ids = notifee.displayNotification.mock.calls.map((call: [{ id?: string }]) => call[0].id);
+    expect(ids).toEqual(['arrival_check:j_7', 'arrival_check:a_3', undefined]);
+  });
+
+  it('추적 대상이 아닌 알람의 확인 알림만 지운다', async () => {
+    notifee.getDisplayedNotifications.mockResolvedValueOnce([
+      { id: 'arrival_check:j_7' }, { id: 'arrival_check:a_3' }, { id: 'n9' },
+    ]);
+
+    await notifications.cancelOrphanArrivalCheckAlarms(['a_3']);
+
+    expect(notifee.cancelNotification.mock.calls).toEqual([['arrival_check:j_7']]);
+  });
 });

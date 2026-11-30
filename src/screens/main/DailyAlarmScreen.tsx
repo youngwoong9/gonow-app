@@ -6,9 +6,13 @@ import { createJourneysApi, getRepeatLabel, maskToRepeatDays, targetTimeToAmpmHo
 import { getAlarmTypeMeta } from '@/src/utils/alarmTypeMeta';
 import { createMembersApi } from '@/src/api/members';
 import { alarmService } from '@/src/services/alarmService';
-import { subscribeAlarmLocationUpdate } from '@/src/services/alarmEvents';
-import { toTransportMode, handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
+import { flipAlarmSwitch } from '@/src/services/alarmSwitch';
+import { useAlarmListLoader } from '@/src/hooks/useAlarmListLoader';
+import { handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
 import { getAlarmTimeDisplay } from '@/src/utils/alarmTimeDisplay';
+import { dlog } from '@/src/utils/deviceLogger';
+import { toDateKey } from '@/src/utils/repeatDates';
+import { serviceDayOf } from '@/src/utils/serviceDay';
 import SwipeableAlarmCard from '@/src/components/common/SwipeableAlarmCard';
 import AlarmListCard from '@/src/components/common/AlarmListCard';
 import AlarmCardSkeleton from '@/src/components/common/AlarmCardSkeleton';
@@ -93,14 +97,17 @@ interface Props {
   // "다가오는 일정" 카드 탭 등 외부에서 특정 알람의 수정 화면으로 바로 이어서 열고 싶을 때
   // 사용 — 이 날짜의 알람 목록이 로드되면 해당 id를 찾아 카드 탭과 동일한 경로로 수정 시트를 연다.
   autoEditKind?: 'personal' | 'group' | 'lastTransit';
+  // 개인/막차는 규칙 ID, 그룹은 약속 ID
   autoEditId?: number;
+  // 출발 알람을 눌러 들어온 개인/막차 — 알림은 회차 ID만 안다. 객체가 바뀔 때마다 한 번 연다.
+  autoOpenJourney?: { journeyId?: number } | null;
 }
 
-export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, onPersonalEdit, onGroupAdd, onGroupEdit, onLastTransitAdd, onLastTransitEdit, onArrivalPress, autoEditKind, autoEditId }: Props) {
+export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, onPersonalEdit, onGroupAdd, onGroupEdit, onLastTransitAdd, onLastTransitEdit, onArrivalPress, autoEditKind, autoEditId, autoOpenJourney }: Props) {
   const router = useRouter();
   const colors = useThemeColors();
   const ALARM_TYPE_META = useMemo(() => getAlarmTypeMeta(colors), [colors]);
-  const { setSelectedDate, alarmVersion, bumpAlarmVersion } = useCalendarStore();
+  const { setSelectedDate, bumpAlarmVersion } = useCalendarStore();
   // 최초 마운트 시점 값으로만 고정 — 이후 store의 selectedDate가 바뀌어도(InteractionManager로
   // 지연 갱신) 이 시트가 보여주는 날짜는 안 바뀐다(위 Props의 initialDate 주석 참고).
   const [viewDate] = useState(initialDate);
@@ -108,7 +115,9 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   // 스위치는 규칙 전체 ON/OFF라 지난 날짜 카드에선 숨기고, 수정은 계속 열어 둔다.
   const isPastDate = viewDate < todayStr;
-  const isCompleted = (alarm: AlarmCard) => isPastDate || alarm.myStatus === 'ARRIVED';
+  // 막차 날짜는 서비스데이라 자정~05시엔 전날 카드가 진행 중이다
+  const isPastLastTransitDate = viewDate < toDateKey(serviceDayOf(today));
+  const isCompleted = (alarm: AlarmCard, isPast = isPastDate) => isPast || alarm.myStatus === 'ARRIVED';
   // DEPARTING 카드 문구 분기용 — 렌더 루프에서 키별 조회만 하도록 한 번만 구독
   const routeCandidatesByKey = useRouteCandidatesStore((s) => s.byKey);
 
@@ -124,7 +133,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   // 안에서 view를 전환할 필요가 없다 — 호출부(개인/그룹/막차 탭 핸들러, 자동진입 effect)는
   // 전부 이 헬퍼만 거치므로 그대로 둔다. 자가용은 대중교통 목록 화면(/route-candidates)을
   // 거치지 않고 바로 지도 화면(/route-driving-map)으로 보낸다.
-  const openCandidates = (target: { journeyId?: number; appointmentId?: number; destination: string; myStatus?: string; isDrivingJourney?: boolean; destLat?: number | null; destLng?: number | null }) => {
+  const openCandidates = (target: { journeyId?: number; appointmentId?: number; destination: string; myStatus?: string; isDrivingJourney?: boolean; isLastMode?: boolean; destLat?: number | null; destLng?: number | null }) => {
     router.push({
       pathname: target.isDrivingJourney ? '/route-driving-map' : '/route-candidates',
       params: {
@@ -133,6 +142,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
         destination: target.destination,
         ...(target.myStatus != null && { myStatus: target.myStatus }),
         displayDate: viewDate,
+        ...(target.isLastMode && { isLastMode: '1' }),
         ...(target.destLat != null && { destLat: String(target.destLat) }),
         ...(target.destLng != null && { destLng: String(target.destLng) }),
       },
@@ -142,62 +152,20 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   const [personal, setPersonal] = useState<AlarmCard[]>([]);
   const [group, setGroup] = useState<AlarmCard[]>([]);
   const [lastTransit, setLastTransit] = useState<AlarmCard[]>([]);
-  // 시트는 터치 즉시 열고, 카드 목록 API 응답을 기다리는 동안엔 AlarmCardSkeleton으로
-  // 대체한다(응답 도착 시 그 자리에 실제 카드로 교체) — loaded는 그 전환 시점만 표시.
-  const [loaded, setLoaded] = useState(false);
 
   const dateObj = new Date(viewDate);
   const month = dateObj.getMonth() + 1;
   const date = dateObj.getDate();
   const dayName = DAY_NAMES[dateObj.getDay()];
 
-  // 재조회(loadAlarms)와 실시간 패치(subscribeAlarmLocationUpdate)가 거의 동시에 발생할 때,
-  // 먼저 나간 재조회가 네트워크 지연으로 나중에 도착하면 이미 반영된 최신 패치를 덮어써버리는
-  // 경쟁 조건이 있었다(2026-08-26 발견 — "가끔은 바로 반영, 가끔은 뒤로 갔다 와야 반영"되는
-  // 비결정적 증상으로 나타남). 매 loadAlarms 호출과 패치마다 세대를 올려서, 응답이 도착했을
-  // 때 그 사이 더 최신 정보가 이미 반영됐다면(세대가 바뀌었다면) 낡은 응답은 버린다.
-  const loadGenRef = useRef(0);
-
-  const loadAlarms = useCallback(async () => {
-    const gen = ++loadGenRef.current;
-    try {
-      const res = await alarmsApi.getAlarms(viewDate);
-      if (loadGenRef.current !== gen) return;
-      const data = res.data ?? [];
-      setPersonal(data.filter((a) => a.alarm_type === 'PERSONAL').map(toAlarmCard));
-      setGroup(data.filter((a) => a.alarm_type === 'GROUP').map(toAlarmCard));
-      setLastTransit(data.filter((a) => a.alarm_type === 'LAST_TRANSIT').map(toAlarmCard));
-    } catch {
-    } finally {
-      setLoaded(true);
-    }
-  }, [viewDate]);
-
-  useEffect(() => {
-    loadAlarms();
-  }, [loadAlarms, alarmVersion]);
-
-  // 생성/수정 직후엔 서버가 아직 GPS 응답을 못 받아서 departureAlarmTime이 비어있는 채로
-  // 화면이 렌더된다 — 이후 alarmService가 실제 GPS 응답을 받는 시점(수 초~수십 초 뒤)에
-  // 재조회 없이 그 값을 바로 반영한다(이전엔 화면을 나갔다 다시 들어와야만 갱신됐음).
-  useEffect(() => {
-    return subscribeAlarmLocationUpdate((update) => {
-      // 진행 중인 낡은 재조회가 있다면 이 패치보다 늦게 도착해도 무시되게 세대를 올린다.
-      loadGenRef.current++;
-      const patch = (arr: AlarmCard[]) => arr.map((a) =>
-        (update.journeyId != null && a.journeyId === update.journeyId) ||
-        (update.appointmentId != null && a.appointmentId === update.appointmentId)
-          ? { ...a, departureAlarmTime: update.departureAlarmTime, myStatus: update.status }
-          : a
-      );
-      if (update.journeyId != null) {
-        setPersonal(patch);
-        setLastTransit(patch);
-      } else if (update.appointmentId != null) {
-        setGroup(patch);
-      }
-    });
+  const fetchAlarms = useCallback(async () => (await alarmsApi.getAlarms(viewDate)).data ?? [], [viewDate]);
+  const applyAlarms = useCallback((data: AlarmItem[]) => {
+    setPersonal(data.filter((a) => a.alarm_type === 'PERSONAL').map(toAlarmCard));
+    setGroup(data.filter((a) => a.alarm_type === 'GROUP').map(toAlarmCard));
+    setLastTransit(data.filter((a) => a.alarm_type === 'LAST_TRANSIT').map(toAlarmCard));
   }, []);
+  // 시트는 터치 즉시 열고, 첫 응답 전까지는 AlarmCardSkeleton을 보여준다
+  const loaded = useAlarmListLoader(fetchAlarms, applyAlarms);
 
   // "다가오는 일정" 카드 탭으로 진입한 경우, 이 날짜의 목록이 로드되면 해당 알람을 찾아 카드
   // 탭과 동일한 경로(후보 알림 카드)로 시트를 자동으로 연다. viewDate가 initialDate로 첫
@@ -219,7 +187,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
       if (!alarm) return;
       consumedAutoEditRef.current = true;
       if (alarm.journeyId == null) return;
-      openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, destLat: alarm.destLat, destLng: alarm.destLng });
+      openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, isLastMode: true, destLat: alarm.destLat, destLng: alarm.destLng });
     } else if (autoEditKind === 'group') {
       const alarm = group.find((a) => a.appointmentId === autoEditId);
       if (!alarm) return;
@@ -229,25 +197,17 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoEditKind, autoEditId, personal, lastTransit, group]);
 
-  const toggleAlarm = (setter: React.Dispatch<React.SetStateAction<AlarmCard[]>>, alarm: AlarmCard, alarmType: 'personal' | 'lastTransit' = 'personal') => {
-    const newEnabled = !alarm.enabled;
-    setter((prev) => prev.map((a) => a.id === alarm.id ? { ...a, enabled: newEnabled } : a));
-    if (alarm.definitionId) {
-      journeysApi.toggleActive(alarm.definitionId, newEnabled).catch(() => {
-        setter((prev) => prev.map((a) => a.id === alarm.id ? { ...a, enabled: !newEnabled } : a));
-      });
-      if (!newEnabled) {
-        alarmService.stopDefinition(alarm.definitionId, alarm.journeyId);
-      } else if (alarm.journeyId != null && !!alarm.myStatus && ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'].includes(alarm.myStatus)) {
-        alarmService.start({ alarmType, destination: alarm.place, journeyId: alarm.journeyId, definitionId: alarm.definitionId, destLat: alarm.destLat, destLng: alarm.destLng, transportMode: toTransportMode(alarm.transport === 'car'), isLastMode: alarm.isLastMode, repeatDays: alarm.repeatDays });
-      }
-    } else if (alarm.appointmentId) {
-      // 그룹 스위치는 다른 참가자의 도착 알림 수신 여부(서버 발송 대상)만 바꾼다 — 내 추적·출발 알람은 그대로.
-      appointmentsApi.toggleParticipantAlarm(alarm.appointmentId, newEnabled).catch(() => {
-        setter((prev) => prev.map((a) => a.id === alarm.id ? { ...a, enabled: !newEnabled } : a));
-      });
-    }
-  };
+  // 그 회차가 지금 날짜 목록에 없을 수 있어(자정 전에 울린 다음 날 새벽 알람 등) 목록이 아니라 회차 상세로 연다.
+  const openedJourneyRequestRef = useRef<Props['autoOpenJourney']>(null);
+  useEffect(() => {
+    const journeyId = autoOpenJourney?.journeyId;
+    if (journeyId == null || openedJourneyRequestRef.current === autoOpenJourney) return;
+    openedJourneyRequestRef.current = autoOpenJourney;
+    journeysApi.getJourney(journeyId)
+      .then(({ data }) => openCandidates({ journeyId, destination: data.dest_name, myStatus: data.journey_status, isDrivingJourney: data.transport_type === 'DRIVING', isLastMode: data.journey_type === 'LAST_TRANSIT', destLat: data.dest_lat, destLng: data.dest_lng }))
+      .catch((e: any) => dlog('FOREGROUND', `[DailyAlarmScreen] 알림 진입 회차 조회 실패 — journeyId:${journeyId} reason:${e?.message ?? e}`));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpenJourney]);
 
   // DRIVING/TRANSIT 공통 카카오맵 딥링크 — 단일 딥링크 설계
   // (docs/reference/kakao-map-deeplink-spec.md §2.2~2.4 참고). 길찾기 미리보기는 상태와
@@ -338,7 +298,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 navigating={navigatingId === alarm.id}
                 onNavigatePress={() => handleNavigate(alarm)}
                 enabled={alarm.enabled}
-                onToggle={() => toggleAlarm(setPersonal, alarm, 'personal')}
+                onToggle={() => flipAlarmSwitch(setPersonal, alarm)}
                 hideToggle={isPastDate}
               />
             </SwipeableAlarmCard>
@@ -417,7 +377,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 navigating={navigatingId === alarm.id}
                 onNavigatePress={() => handleNavigate(alarm)}
                 enabled={alarm.enabled}
-                onToggle={() => toggleAlarm(setGroup, alarm)}
+                onToggle={() => flipAlarmSwitch(setGroup, alarm)}
                 hideToggle={isPastDate}
               />
             </SwipeableAlarmCard>
@@ -448,7 +408,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 colors={colors}
                 meta={ALARM_TYPE_META.lastTransit}
                 place={alarm.place}
-                dimmed={isCompleted(alarm)}
+                dimmed={isCompleted(alarm, isPastLastTransitDate)}
                 display={getAlarmTimeDisplay({
                   targetAmpm: alarm.ampm,
                   targetHour: alarm.time.split(':')[0],
@@ -471,7 +431,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 onPress={() => {
                   // 후보 알림 카드(2026-09-02 착수) — 개인 섹션과 동일하게 메인 탭은 경로
                   // 후보 확인, 수정은 우측 연필 아이콘으로 이동.
-                  openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, destLat: alarm.destLat, destLng: alarm.destLng });
+                  openCandidates({ journeyId: alarm.journeyId, destination: alarm.place, myStatus: alarm.myStatus, isLastMode: true, destLat: alarm.destLat, destLng: alarm.destLng });
                 }}
                 onEditPress={() => {
                   alarm.definitionId && onLastTransitEdit(alarm.definitionId, alarm);
@@ -479,8 +439,8 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
                 navigating={navigatingId === alarm.id}
                 onNavigatePress={() => handleNavigate(alarm)}
                 enabled={alarm.enabled}
-                onToggle={() => toggleAlarm(setLastTransit, alarm, 'lastTransit')}
-                hideToggle={isPastDate}
+                onToggle={() => flipAlarmSwitch(setLastTransit, alarm)}
+                hideToggle={isPastLastTransitDate}
               />
             </SwipeableAlarmCard>
           ))}

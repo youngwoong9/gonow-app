@@ -1,4 +1,6 @@
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
+import { toDateKey } from '@/src/utils/repeatDates';
+import { serviceDayOf } from '@/src/utils/serviceDay';
 import { createApiClient } from './client';
 
 // 여정 삭제/수정 성공 시 그 여정의 후보 카드 캐시를 비운다 — 삭제됐거나 목적지/시간/
@@ -53,10 +55,10 @@ export type TrackingAction =
   | { type: 'stop'; journeyId: number }
   | { type: 'none' };
 
-// 저장 직후 추적을 어떻게 할지 — 오늘 회차가 READY면 시작, 오늘 회차가 없어졌으면 수정 전에
+// 저장 직후 추적을 어떻게 할지 — 스위치가 켜져 있고 오늘 회차가 READY면 시작, 오늘 회차가 없어졌으면 수정 전에
 // 추적하던 회차를 정지한다(생성 직후엔 정지할 대상이 없다).
-export function trackingActionAfterSave(today: TodayJourney | null, previousJourneyId?: number): TrackingAction {
-  if (today?.journey_status === 'READY') return { type: 'start', journeyId: today.journey_id };
+export function trackingActionAfterSave(today: TodayJourney | null, previousJourneyId?: number, isActive = true): TrackingAction {
+  if (isActive && today?.journey_status === 'READY') return { type: 'start', journeyId: today.journey_id };
   if (previousJourneyId != null && today == null) {
     return { type: 'stop', journeyId: previousJourneyId };
   }
@@ -221,6 +223,7 @@ export type JourneyDetail = {
   journey_id: number;
   definition_id?: number | null;
   journey_type: 'PERSONAL' | 'LAST_TRANSIT';
+  journey_status: JourneyStatus;
   // 막차(journey_type === 'LAST_TRANSIT')에서 서버가 아직 계산 전이면 null — 개인은 항상 non-null
   target_time: string | null;
   dest_name: string;
@@ -316,17 +319,27 @@ export function repeatDaysToMask(repeat: string[]): number {
 // 날짜는 서버가 아직 계산한 적 없으므로, 호출부가 getAlarmTimeDisplay에 그대로 넘기면
 // displayDate > todayStr 분기를 타서 자연스럽게 D-day로 표시된다(캘린더의 "다가오는 일정"
 // 위젯과 동일한 방식 — MainCalendarScreen.tsx의 DAY_TO_BIT 전개 로직 참고).
-export function nextOccurrenceDate(anchor: string, repeatMask: number, now: Date = new Date()): string {
+// 막차는 반복 요일이 서비스데이 기준이라 byServiceDay=true로 부른다 — 자정~05시에 진행 중인 전날 밤 회차가
+// "오늘"로 잡혀야 서버가 내려준 상태와 맞는다. 개인 알람은 울리는 달력 날짜 기준이라 기본값(달력)을 쓴다.
+export function nextOccurrenceDate(anchor: string, repeatMask: number, now: Date = new Date(), byServiceDay = false): string {
   const anchorKey = anchor.split('T')[0];
   if (!repeatMask) return anchorKey;
-  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = byServiceDay ? serviceDayOf(now) : new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   if (anchorKey >= todayKey) return anchorKey;
-  if ((repeatMask & DAY_OF_WEEK_TO_BIT[now.getDay()]) !== 0) return todayKey;
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if ((repeatMask & DAY_OF_WEEK_TO_BIT[today.getDay()]) !== 0) return todayKey;
+  const d = new Date(today);
   do {
     d.setDate(d.getDate() + 1);
   } while ((repeatMask & DAY_OF_WEEK_TO_BIT[d.getDay()]) === 0);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// 막차 저장에 보낼 날짜. 1회성이 지난 날이면 null. 반복의 지난 앵커는 오늘 밤(서비스데이)부터 첫 반복일로 옮긴다
+// — 내일 이후로 밀면 서버가 오늘 밤 회차를 지운다.
+export function lastTransitSaveDate(date: string, repeatMask: number, now: Date = new Date()): string | null {
+  const next = nextOccurrenceDate(date, repeatMask, now, true);
+  return next < toDateKey(serviceDayOf(now)) ? null : next;
 }
 
 export function maskToRepeatDays(mask: number): string[] {
@@ -426,14 +439,13 @@ export function createJourneysApi() {
         body: JSON.stringify({ is_active: isActive }),
       }),
 
-    // 후보 알림 카드 탭 → 이번 대표(departureAlarmTime)만 교체한다 — 플라스크 재호출
-    // 없이 Journey.departureAlarmTime만 서버가 바로
-    // 갱신한다. 다음 재계산(GPS 갱신)에서는 이 선택과 무관하게 항상 회원 전역 설정 기준으로
-    // 대표가 다시 뽑힌다.
-    selectPriority: (journeyId: number, departureAlarmTime: string) =>
+    // 후보 알림 카드 탭 → 이번 대표만 교체한다(플라스크 재호출 없음). 막차는 목표 시각이 고른
+    // 경로의 도착 시각이라 arrivalTime도 보낸다. 다음 재계산(GPS 갱신)에서는 이 선택과
+    // 무관하게 항상 회원 전역 설정 기준으로 대표가 다시 뽑힌다.
+    selectPriority: (journeyId: number, departureAlarmTime: string, arrivalTime: string, routeId?: string | null) =>
       request<{ status: boolean; message: string; data: null }>(`/api/journeys/${journeyId}/priority-selection`, {
         method: 'PATCH',
-        body: JSON.stringify({ departure_alarm_time: departureAlarmTime }),
+        body: JSON.stringify({ departure_alarm_time: departureAlarmTime, arrival_time: arrivalTime, route_id: routeId }),
       }),
 
     // 후보 카드 캐시는 회차(추적) ID로 저장돼 있어서, 규칙 삭제 때 그 회차 ID를 같이 받아 비운다.

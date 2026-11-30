@@ -5,8 +5,8 @@ import { AppState } from 'react-native';
 import { SessionExpiredError } from '@/src/store/authStore';
 import { callWithAuth, xhrJson } from '@/src/api/client';
 import { syncStagedAlarms, cancelStagedAlarms, AlarmType, sendDebugNotification, sendErrorAlarm } from '@/src/utils/notifications';
-import { emitAlarmLocationUpdate } from '@/src/services/alarmEvents';
-import { useCalendarStore } from '@/src/store/calendarStore';
+import { emitAlarmLocationUpdate, forgetAlarmState } from '@/src/services/alarmEvents';
+import { parseIdList } from '@/src/utils/pushIds';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import type { KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import type { JourneyStatus } from '@/src/api/journeys';
@@ -26,7 +26,6 @@ import {
   removeParkedDefinitionEntry,
   saveNavEntry,
 } from '@/src/utils/navInfoParking';
-import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 
 export { isRepeatingJourney };
 
@@ -90,7 +89,7 @@ export function saveAlarmNavInfo(key: string, info: AlarmNavInfo): Promise<void>
   });
 }
 
-// 반복 알람의 ARRIVED 마커를 규칙 ID로 직접 기록(재로그인 복원 전용) — 회차 엔트리 없이 FGS 유지 근거만 남긴다.
+// 다음 회차를 기다리는 반복 알람의 마커를 규칙 ID로 직접 기록 — 회차 엔트리 없이 FGS 유지 근거만 남긴다.
 export function parkAlarmDefinition(definitionId: number, info: AlarmNavInfo): Promise<void> {
   return withNavInfoLock(async () => {
     try {
@@ -120,6 +119,22 @@ export function removeParkedDefinition(definitionId: number): Promise<boolean> {
   });
 }
 
+// 백그라운드에서 시작한 회차는 러너 없이 nav info에만 있다
+export function findTrackedJourneyIds(definitionId: number): Promise<number[]> {
+  return withNavInfoLock(async () => {
+    try {
+      const raw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY);
+      if (!raw) return [];
+      const map: Record<string, AlarmNavInfo> = JSON.parse(raw);
+      return Object.entries(map)
+        .filter(([key, entry]) => key.startsWith('j_') && entry.definitionId === definitionId)
+        .map(([key]) => Number(key.slice(2)));
+    } catch {
+      return [];
+    }
+  });
+}
+
 // 서버가 돌려준 개인/막차 규칙 목록에 없는 nav 엔트리를 지운다. 반환값: 지운 개수.
 export function pruneOrphanNavEntries(validDefinitionIds: ReadonlySet<number>): Promise<number> {
   return withNavInfoLock(async () => {
@@ -139,7 +154,7 @@ export function pruneOrphanNavEntries(validDefinitionIds: ReadonlySet<number>): 
   });
 }
 
-async function getAlarmNavInfo(key: string): Promise<AlarmNavInfo | undefined> {
+export async function getAlarmNavInfo(key: string): Promise<AlarmNavInfo | undefined> {
   const raw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY).catch(() => null);
   if (!raw) return undefined;
   try {
@@ -171,12 +186,8 @@ export function clearAlarmNavInfo(): Promise<void> {
   });
 }
 
-// ARRIVED류 이벤트(수동 도착확인 버튼, 서버 강제 auto_arrived FCM)를 처리하는 헤드리스 경로
-// (notifications.ts의 백그라운드 도착확인, backgroundAlarmTask.ts의 auto_arrived) 전용 —
-// 이 경로들은 AlarmManager를 거치지 않고 nav info를 직접 지웠었는데, 반복 여정이면 지우지 않고
-// 파킹해야 한다(버그45). 읽기→반복여부 판단→(필요시)삭제를 한 락 안에서 원자적으로 처리해서
-// 그 사이 다른 컨텍스트가 같은 key를 갱신하는 경쟁을 피한다. 반환값: true면 파킹(유지),
-// false면 실제로 지움(반복 아님, 또는 원래 없던 key).
+// 도착으로 끝난 알람의 nav info 처리 — 반복 여정이면 지우지 않고 파킹한다(버그45). 읽기→반복여부
+// 판단→삭제를 한 락 안에서 처리해 다른 컨텍스트의 갱신과 섞이지 않게 한다. 반환값: 파킹했으면 true.
 export function removeOrParkAlarmNavInfo(key: string): Promise<boolean> {
   return withNavInfoLock(async () => {
     try {
@@ -217,14 +228,17 @@ export async function hasAlarmNavInfo(key: string): Promise<boolean> {
 // 유지, NEARDEST라고 안 끔)으로 배경 틱이 FGS를 끌지 말지 판단할 때 이걸 써야 한다 —
 // ACTIVE_JOURNEYS_KEY만 보면 NEARDEST로 넘어간 알람은 목록에서 빠지므로, 그것만 보고
 // "추적 대상 없음"이라 판단해 FGS를 잘못 꺼버리는 문제가 있었다.
-export async function hasAnyTrackedAlarm(): Promise<boolean> {
-  const raw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY).catch(() => null);
-  if (!raw) return false;
-  try {
-    return Object.keys(JSON.parse(raw)).length > 0;
-  } catch {
-    return false;
-  }
+export function hasAnyTrackedAlarm(): Promise<boolean> {
+  // 앞서 요청된 삭제·파킹이 반영된 뒤에 읽어야, 방금 끈 알람을 보고 FGS를 다시 켜지 않는다
+  return withNavInfoLock(async () => {
+    const raw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY).catch(() => null);
+    if (!raw) return false;
+    try {
+      return Object.keys(JSON.parse(raw)).length > 0;
+    } catch {
+      return false;
+    }
+  });
 }
 
 // ACTIVE_JOURNEYS_KEY/ACTIVE_APPOINTMENTS_KEY도 읽고→고치고→쓰는 구조라 위와 같은 이유로
@@ -257,8 +271,9 @@ function withActiveIdsLock(label: string, fn: () => Promise<void>): Promise<void
   return run;
 }
 
-export function addActiveId(journeyId?: number, appointmentId?: number): Promise<void> {
+export function addActiveId(journeyId?: number, appointmentId?: number, isStale: () => boolean = () => false): Promise<void> {
   return withActiveIdsLock(`add(j:${journeyId ?? '-'},a:${appointmentId ?? '-'})`, async () => {
+    if (isStale()) return;
     try {
       if (journeyId != null) {
         const raw = await AsyncStorage.getItem(ACTIVE_JOURNEYS_KEY);
@@ -495,17 +510,31 @@ function clearLastCallTime(key: string): Promise<void> {
   });
 }
 
-// 진행 중이던 /location 응답이 알람 중지·재시작 뒤에 도착해 새 상태에 적용되는 걸 막는다. 호출 시작 때의 값과 비교한다.
-// 메모리 값이라 같은 JS 런타임 안에서만 유효하다.
+// 진행 중이던 /location 처리가 알람 중지·재시작 뒤의 상태에 적용되는 걸 막는다. 처리 시작 때 captureTrackingSession()을
+// 부르고 등록하는 쪽 잠금 안에서 확인한다 — 중지 쪽은 번호를 올린 뒤 같은 잠금에 해제를 줄 세우므로, 확인을 통과한
+// 등록은 그 해제가 지운다. 메모리 값이라 같은 JS 런타임 안에서만 유효하다.
 const pollSessionGen = new Map<string, number>();
+let logoutGen = 0;
 export function invalidatePollSession(key: string): void {
   pollSessionGen.set(key, (pollSessionGen.get(key) ?? 0) + 1);
+}
+
+export function invalidateAllPollSessions(): void {
+  logoutGen += 1;
+}
+
+// 반환한 함수는 캡처 이후 이 key가 중지·재시작·대체됐으면 true.
+export function captureTrackingSession(key: string): () => boolean {
+  const current = () => `${logoutGen}:${pollSessionGen.get(key) ?? 0}`;
+  const captured = current();
+  return () => current() !== captured;
 }
 
 // 알람 (재)시작 시 이전 세션의 폴링 기록을 비운다 — 서버 DB 초기화 등으로 같은 key가 새 알람에
 // 재사용되면 옛 실패 시작 시각 때문에 첫 실패부터 120초 느린 재시도로 떨어진다.
 export async function resetPollingState(key: string): Promise<void> {
   invalidatePollSession(key);
+  forgetAlarmState(key);
   await Promise.all([clearFailureStarted(key), clearDesiredInterval(key), clearLastCallTime(key)]);
 }
 
@@ -598,7 +627,6 @@ export async function waitAndBeginLocationCall(key: string): Promise<{ began: bo
 // (2026-09-21) — 10초로는 정상 처리 중인 요청도 타임아웃으로 끊어서 재시도가 같은 계산을
 // 중복 요청하게 만들었다. 관측된 최악값보다 여유 있게 25초로 둔다.
 const PATCH_LOCATION_TIMEOUT_MS = 25000;
-const GET_APPOINTMENT_TIMEOUT_MS = 15000;
 
 // 백그라운드에서 오랜만에 호출하면 커넥션 풀의 죽은 연결 때문에 응답이 안 오는 경우가 있어(실측),
 // 타임아웃/네트워크 오류면 새 연결로 1회 재시도한다. 서버가 응답한 HTTP 오류는 재시도하지 않는다.
@@ -664,40 +692,6 @@ export function patchLocation(path: string, lat: number, lng: number) {
   return callWithAuth((token) => patchLocationWithRetry(path, token, lat, lng));
 }
 
-// 새벽 5시 READY 전환 FCM(헤드리스)에서 오늘 회차의 목적지·이동수단·규칙 ID를 읽는다. 회차 ID가 매일 바뀌면
-// 전날 nav info가 없어 폴링/지오펜스가 목적지를 못 읽으므로 여기서 새로 채운다. 실패하면 null — 호출부는 기존 값으로 폴백한다.
-export async function fetchJourneyNavInfo(journeyId: number): Promise<AlarmNavInfo | null> {
-  try {
-    const res = await callWithAuth((token) => xhrJson('GET', `/api/journeys/${journeyId}`, token, undefined, GET_APPOINTMENT_TIMEOUT_MS));
-    const d = res?.data;
-    if (!d) return null;
-    return {
-      destLat: d.dest_lat,
-      destLng: d.dest_lng,
-      destination: d.dest_name,
-      transportMode: toTransportMode(d.transport_type === 'DRIVING'),
-      isLastMode: d.journey_type === 'LAST_TRANSIT',
-      repeatDays: d.repeat_days ?? undefined,
-      definitionId: d.definition_id ?? undefined,
-    };
-  } catch (e: any) {
-    dlog('POLLING', `[fetchJourneyNavInfo] journeyId:${journeyId} 실패: ${e?.message ?? e}`);
-    return null;
-  }
-}
-
-// backgroundAlarmTask.ts의 방장 수정 FCM(participant_status) 처리용. 실패하면 null — 호출부는 기존 navInfo로 폴백한다.
-export async function fetchAppointmentDestination(appointmentId: number): Promise<{ destLat: number; destLng: number; destName: string } | null> {
-  try {
-    const res = await callWithAuth((token) => xhrJson('GET', `/api/appointments/${appointmentId}`, token, undefined, GET_APPOINTMENT_TIMEOUT_MS));
-    const d = res?.data;
-    return d ? { destLat: d.dest_lat, destLng: d.dest_lng, destName: d.dest_name } : null;
-  } catch (e: any) {
-    dlog('POLLING', `[fetchAppointmentDestination] appointmentId:${appointmentId} 실패: ${e?.message ?? e}`);
-    return null;
-  }
-}
-
 // 구독(GPS 측위) 주기 상한 — 주기가 길면 기기가 정지 상태일 때 Fused가 같은 타임스탬프의 옛 위치를 다시 보내고,
 // expo-location이 이를 중복으로 버려 움직일 때까지 틱이 아예 오지 않는다. 실제 API 호출 주기는 틱의 게이트가 지킨다.
 const MAX_SUBSCRIPTION_INTERVAL_SEC = 30;
@@ -760,11 +754,16 @@ export function startAlarmForegroundService(): Promise<void> {
 }
 
 // OS가 프로세스를 죽여 FGS가 사라졌어도, 지오펜스 발화로 깨어난 동안은 안드로이드가 백그라운드 FGS
-// 시작을 허용한다(실기기 확인 — FCM 웨이크는 거부됨). 알람이 남아 있는 상태에서만 불리므로 그대로 켠다.
+// 시작을 허용한다(실기기 확인 — FCM 웨이크는 거부됨). 방금 끈 알람의 지오펜스도 늦게 발화할 수 있어
+// 남은 알람이 있을 때만 켠다.
 export function restoreForegroundServiceOnGeofenceWake(): Promise<void> {
-  return withFgsLock(() => startAlarmForegroundServiceInternal(true)).catch((e) =>
-    dlog('FGS', `[geofenceWake] FGS 복구 실패: ${String(e)}`),
-  );
+  return withFgsLock(async () => {
+    if (!(await hasAnyTrackedAlarm())) {
+      dlog('FGS', '[geofenceWake] 남은 알람 없음 — 복구 안 함');
+      return;
+    }
+    await startAlarmForegroundServiceInternal(true);
+  }).catch((e) => dlog('FGS', `[geofenceWake] FGS 복구 실패: ${String(e)}`));
 }
 
 async function startAlarmForegroundServiceInternal(fromGeofenceWake: boolean): Promise<void> {
@@ -901,7 +900,7 @@ export async function stopBackgroundLocationUpdates(): Promise<void> {
 // 같은 JS 런타임에 AlarmManager가 떠 있으면 폴링 결과를 러너에도 반영한다(alarmService.ts가 모듈 로드 시 등록).
 // 앱 화면 없이 헤드리스로만 뜬 런타임에선 null이라 no-op — 그때는 메모리 러너 자체가 없다.
 export type AlarmRunnerBridge = {
-  onLocationResponse: (key: string, res: { status: JourneyStatus; preparationTime: number; whichStation?: string | null; departureAlarmTime?: string | null }) => void;
+  onLocationResponse: (key: string, res: { status: JourneyStatus; preparationTime: number; departureAlarmTime?: string | null }) => void;
   forget: (journeyId?: number, appointmentId?: number) => void;
 };
 let runnerBridge: AlarmRunnerBridge | null = null;
@@ -937,14 +936,16 @@ function summarizeCandidatesForLog(candidates: any[]): string {
 }
 
 // 이번 회차 추적이 끝났을 때(ARRIVED·SCHEDULED·영구 실패)의 공통 정리. arrived면 반복 여정의 nav info를
-// 다음 회차까지 남긴다(버그45). 메모리 러너는 onFinish 없이 지우고, GPS/FGS 정리는 호출부가 한다.
-async function finishTracking(key: string, journeyId: number | undefined, appointmentId: number | undefined, reason: 'arrived' | 'stopped'): Promise<void> {
+// 다음 회차까지 남기고(버그45), restarting은 곧 다시 시작하므로 남긴다. 메모리 러너는 onFinish 없이 지우고,
+// GPS/FGS 정리는 호출부가 한다.
+async function finishTracking(key: string, journeyId: number | undefined, appointmentId: number | undefined, reason: 'arrived' | 'stopped' | 'restarting'): Promise<void> {
+  invalidatePollSession(key);
   runnerBridge?.forget(journeyId, appointmentId);
   await cancelStagedAlarms(key).catch(() => {});
   if (reason === 'arrived') {
     const parked = await removeOrParkAlarmNavInfo(key).catch(() => false);
     dlog('POLLING', `key:${key} 추적 종료(ARRIVED) — ${parked ? '반복 여정, nav info 파킹(버그45)' : 'nav info 제거'}`);
-  } else {
+  } else if (reason === 'stopped') {
     await removeAlarmNavInfo(key).catch(() => {});
   }
   await removeActiveId(journeyId, appointmentId).catch(() => {});
@@ -960,6 +961,37 @@ async function finishTracking(key: string, journeyId: number | undefined, appoin
   ]);
 }
 
+// 삭제·추방처럼 알람 자체를 버릴 때. 앱 화면 없이도 끝까지 기다릴 수 있다.
+export async function abandonTracking(key: string): Promise<void> {
+  const { journeyId, appointmentId } = parseTrackingKey(key);
+  await finishTracking(key, journeyId, appointmentId, 'stopped');
+  await syncTrackingResources().catch(() => {});
+}
+
+// 일정이 바뀌어 다시 시작하기 직전의 정리 — nav info는 남기고, GPS/FGS는 이어지는 시작이 맞춘다.
+export async function releaseTracking(key: string): Promise<void> {
+  const { journeyId, appointmentId } = parseTrackingKey(key);
+  await finishTracking(key, journeyId, appointmentId, 'restarting');
+}
+
+// 도착이 확정된 알람의 정리 — 지오펜스 도착, 도착 확인 버튼, auto_arrived FCM 공용.
+export async function completeArrival(key: string): Promise<void> {
+  const { journeyId, appointmentId } = parseTrackingKey(key);
+  await finishTracking(key, journeyId, appointmentId, 'arrived');
+  emitAlarmLocationUpdate({ journeyId, appointmentId, status: 'ARRIVED', departureAlarmTime: null });
+  // 마지막 알람이었으면 GPS 구독과 FGS도 끈다
+  await syncTrackingResources().catch(() => {});
+}
+
+export async function completeArrivalsFromPush(data: Record<string, unknown>): Promise<void> {
+  const keys = [
+    ...parseIdList(data.journey_ids).map((id) => `j_${id}`),
+    ...parseIdList(data.appointment_ids).map((id) => `a_${id}`),
+  ];
+  await Promise.all(keys.map((key) => completeArrival(key)
+    .catch((e) => dlog('POLLING', `key:${key} 도착 정리 실패: ${e?.message ?? e}`))));
+}
+
 // keep: 폴링 유지 / handedOff: 지오펜스로 이관 / finished: 추적 종료 / paused: 권한 부족으로 재시도 안 함
 // busy: 다른 호출이 진행 중 / sessionExpired: 세션 만료(정리는 세션 만료 처리가 담당)
 type PollOutcome = 'keep' | 'handedOff' | 'finished' | 'paused' | 'busy' | 'sessionExpired';
@@ -970,12 +1002,13 @@ async function pollKey(key: string, lat: number, lng: number, force = false): Pr
   if (journeyId == null && appointmentId == null) return 'finished';
   const label = trackingLabel(journeyId, appointmentId);
   if (force) invalidatePollSession(key);
+  // 첫 await 전에 읽어야 호출 표시를 잡는 동안의 중지도 걸러진다
+  const isStale = captureTrackingSession(key);
   const callToken = await tryBeginLocationCall(key, force);
   if (callToken == null) {
     dlog('POLLING', `[폴링] ${label} 이미 진행 중 — 중복 스킵`);
     return 'busy';
   }
-  const sessionGen = pollSessionGen.get(key) ?? 0;
   try {
     await setLastCallTime(key, Date.now());
     const path = journeyId != null
@@ -983,7 +1016,7 @@ async function pollKey(key: string, lat: number, lng: number, force = false): Pr
       : `/api/appointments/${appointmentId}/participants/location`;
     dlog('POLLING', `[폴링] /location 호출 — ${label} (${lat.toFixed(5)}, ${lng.toFixed(5)}) (${appStateLabel()})`);
     const res = await patchLocation(path, lat, lng);
-    if ((pollSessionGen.get(key) ?? 0) !== sessionGen) {
+    if (isStale()) {
       dlog('POLLING', `[폴링] ${label} 호출 중 알람이 중지/재시작됨 — 응답 버림`);
       return 'busy';
     }
@@ -992,9 +1025,9 @@ async function pollKey(key: string, lat: number, lng: number, force = false): Pr
       dlog('POLLING', `[폴링] /location 응답 data 없음 — ${label} 폴링 유지`);
       return 'keep';
     }
-    return await applyLocationResponse(key, journeyId, appointmentId, lat, lng, res.data);
+    return await applyLocationResponse(key, journeyId, appointmentId, lat, lng, res.data, isStale);
   } catch (e: any) {
-    if ((pollSessionGen.get(key) ?? 0) !== sessionGen) return 'busy';
+    if (isStale()) return 'busy';
     return await handlePollFailure(key, journeyId, appointmentId, label, e);
   } finally {
     await releaseLocationCall(key, callToken);
@@ -1008,7 +1041,7 @@ export function reflectLocationResponse(key: string, journeyId: number | undefin
   const isGroup = appointmentId != null;
   const status: JourneyStatus | undefined = isGroup ? d.participant_status : d.journey_status;
   // store는 AsyncStorage에 영속화되므로 헤드리스에서 갱신해도 다음에 앱을 열 때 최신값이 보인다.
-  useRouteCandidatesStore.getState().setCandidates(key, d.candidates, d.departure_alarm_time, d.no_candidates_reason, d.origin_name ?? null);
+  useRouteCandidatesStore.getState().setCandidates(key, d.candidates, d.no_candidates_reason, d.origin_name ?? null);
   if (!status) return;
   emitAlarmLocationUpdate(isGroup
     ? { appointmentId, status, departureAlarmTime: d.departure_alarm_time ?? null }
@@ -1016,7 +1049,6 @@ export function reflectLocationResponse(key: string, journeyId: number | undefin
   runnerBridge?.onLocationResponse(key, {
     status,
     preparationTime: d.preparation_time ?? 0,
-    whichStation: d.which_station,
     departureAlarmTime: d.departure_alarm_time,
   });
 }
@@ -1028,6 +1060,7 @@ async function applyLocationResponse(
   lat: number,
   lng: number,
   d: any,
+  isStale: () => boolean,
 ): Promise<PollOutcome> {
   const isGroup = appointmentId != null;
   const label = trackingLabel(journeyId, appointmentId);
@@ -1042,17 +1075,17 @@ async function applyLocationResponse(
   }
   reflectLocationResponse(key, journeyId, appointmentId, d);
   if (interval != null && interval !== (await getDesiredIntervalSec(key))) {
-    // 서버가 매 MOVING 폴링마다 주기를 보내므로(60/15초) 값이 바뀔 때만 반영·재조회한다.
+    // 서버가 매 MOVING 폴링마다 주기를 보내므로(60/15초) 값이 바뀔 때만 반영한다.
     dlog('POLLING', `[폴링] interval 갱신 — ${label} → ${interval}s`);
     await setDesiredInterval(key, interval);
-    useCalendarStore.getState().bumpAlarmVersion();
   }
   sendDebugNotification(`GPS 호출 완료(${appStateLabel()})`, `${label} status:${status} interval: ${interval != null ? interval : '유지'}`).catch(() => {});
 
   // departure_alarm_time이 null이어도(NO_ROUTE 확정) 호출해야 이전에 예약된 로컬 알람이 취소된다.
   if (status === 'READY' || status === 'DEPARTING' || status === 'NEARDEST') {
-    await syncStagedAlarms(key, alarmType, d.dest_name ?? nav?.destination, journeyId, appointmentId, d.preparation_time ?? 0, d.which_station, d.departure_alarm_time, nav?.destLat, nav?.destLng, nav?.transportMode, nav?.isLastMode);
+    await syncStagedAlarms(key, alarmType, d.dest_name ?? nav?.destination, journeyId, appointmentId, d.preparation_time ?? 0, d.departure_alarm_time, nav?.destLat, nav?.destLng, nav?.transportMode, nav?.isLastMode, isStale);
   }
+  if (isStale()) return 'busy';
 
   switch (status) {
     case 'ARRIVED':
@@ -1067,19 +1100,21 @@ async function applyLocationResponse(
     case 'NEARDEST':
       // READY 지오펜스가 남아 있을 수 있다(departing_transition 재확인 중 목적지 근처까지 온 경우 등).
       await exitReadyGeofenceMode(key).catch(() => {});
-      await enterNearDestGeofenceMode(key, nav?.destLat, nav?.destLng, nav?.destination);
+      await enterNearDestGeofenceMode(key, nav?.destLat, nav?.destLng, nav?.destination, isStale);
       await removeActiveId(journeyId, appointmentId);
       dlog('NEARDEST', `[폴링] ${label} 지오펜스로 전환`);
       return 'handedOff';
     case 'DEPARTING':
       // 이번 호출에 보낸 좌표를 앵커 근사치로 쓴다(근거는 enterDepartingGeofenceMode 주석).
       await exitReadyGeofenceMode(key).catch(() => {});
-      await enterDepartingGeofenceMode(key, lat, lng, nav?.destLat, nav?.destLng);
+      await enterDepartingGeofenceMode(key, lat, lng, nav?.destLat, nav?.destLng, isStale);
       await removeActiveId(journeyId, appointmentId);
       dlog('DEPARTING', `[폴링] ${label} 지오펜스로 전환 — 앵커(${lat.toFixed(6)}, ${lng.toFixed(6)})`);
       return 'handedOff';
     case 'READY':
-      await enterReadyGeofenceMode(key, lat, lng, nav?.destLat, nav?.destLng, d.departure_alarm_time != null);
+      // 목적지를 지나쳐 NEARDEST에서 돌아온 경우의 도착 확인 알림 정리
+      await exitNearDestGeofenceMode(key).catch(() => {});
+      await enterReadyGeofenceMode(key, lat, lng, nav?.destLat, nav?.destLng, d.departure_alarm_time != null, isStale);
       await removeActiveId(journeyId, appointmentId);
       dlog('READY', `[폴링] ${label} 지오펜스로 전환 — 앵커(${lat.toFixed(6)}, ${lng.toFixed(6)})`);
       return 'handedOff';
@@ -1091,13 +1126,13 @@ async function applyLocationResponse(
       const farEnough = destLat != null && destLng != null && isFarEnoughForMovingGeofence(lat, lng, destLat, destLng);
       if (isGroup) {
         // 그룹은 대시보드 진행률용으로 폴링을 유지하고, 지오펜스는 빠른 도착 감지용 보조다.
-        if (farEnough) await enterMovingGeofenceMode(key, destLat, destLng);
+        if (farEnough) await enterMovingGeofenceMode(key, destLat, destLng, isStale);
         dlog('POLLING', `[폴링] MOVING — ${label} 폴링 유지${farEnough ? ', 보조 지오펜스 확인/등록' : '(목적지 근처라 보조 지오펜스 생략)'}`);
         return 'keep';
       }
       // 개인/막차는 MOVING도 목적지 100m ENTER 지오펜스만으로 도착을 감지한다.
       if (farEnough) {
-        await enterMovingGeofenceMode(key, destLat, destLng);
+        await enterMovingGeofenceMode(key, destLat, destLng, isStale);
         await removeActiveId(journeyId, appointmentId);
         dlog('MOVING', `[폴링] ${label} 지오펜스로 전환`);
         return 'handedOff';
@@ -1140,7 +1175,8 @@ async function handlePollFailure(key: string, journeyId: number | undefined, app
 
 // 구독의 첫 위치는 timeInterval 뒤에야 올 수 있어, 알람 시작·수동 재확인처럼 지금 바로 계산해야 할 때
 // 직접 1회 측정해 호출한다. 결과가 "폴링 유지"면 추적 목록에 넣어 이후는 구독이 이어받는다.
-export async function pollOnceNow(key: string, reason: string): Promise<void> {
+// 측정·호출이 수 초 걸리므로, isCancelled가 참이 되면(그 사이 알람 중지) 아무것도 되살리지 않는다.
+export async function pollOnceNow(key: string, reason: string, isCancelled: () => boolean = () => false): Promise<void> {
   const { journeyId, appointmentId } = parseTrackingKey(key);
   if (journeyId == null && appointmentId == null) return;
   dlog('POLLING', `[즉시 폴링] key:${key} 사유:${reason} (${appStateLabel()})`);
@@ -1153,25 +1189,34 @@ export async function pollOnceNow(key: string, reason: string): Promise<void> {
       dlog('POLLING', `[즉시 폴링] key:${key} GPS 실패 + 위치 권한 "항상 허용" 아님(${permission}) — 중단`);
       return;
     }
+    if (isCancelled()) {
+      dlog('POLLING', `[즉시 폴링] key:${key} 그 사이 알람 중지 — 중단`);
+      return;
+    }
     dlog('POLLING', `[즉시 폴링] key:${key} GPS 실패 — 구독이 빠른 재시도로 이어받음 error:${e?.message ?? e}`);
     await addActiveId(journeyId, appointmentId);
     await markFailureStarted(key);
     await syncTrackingResources().catch(() => {});
     return;
   }
+  if (isCancelled()) {
+    dlog('POLLING', `[즉시 폴링] key:${key} 위치 측정 중 알람 중지 — 호출하지 않음`);
+    return;
+  }
   const outcome = await pollKey(key, coords.latitude, coords.longitude, true);
   dlog('POLLING', `[즉시 폴링] key:${key} 결과:${outcome}`);
-  // busy: 호출 중 알람이 중지/재시작돼 이번 응답을 버렸다 — 구독의 다음 틱이 이어받게 한다.
-  if (outcome === 'keep' || outcome === 'busy') await addActiveId(journeyId, appointmentId);
+  // busy: 다른 호출이 이번 응답을 대체해 버렸다 — 구독의 다음 틱이 이어받게 한다.
+  if (!isCancelled() && (outcome === 'keep' || outcome === 'busy')) await addActiveId(journeyId, appointmentId);
   await syncTrackingResources().catch(() => {});
 }
 
 // 지오펜스가 실패했거나(markFailure) 목적지 경계처럼 지오펜스를 다시 걸 수 없을 때 이 key를 폴링으로 넘긴다.
 // 바로 호출하지 않고 구독에 맡긴다 — 실패 직후 즉시 재시도는 같은 결과일 가능성이 높고, 실패면 처음 3분은
 // 빠른 주기로 구독이 재시도한다.
-export async function resumeKeyPolling(journeyId?: number, appointmentId?: number, markFailure = true): Promise<void> {
+export async function resumeKeyPolling(journeyId?: number, appointmentId?: number, markFailure = true, isStale: () => boolean = () => false): Promise<void> {
   const key = journeyId != null ? `j_${journeyId}` : `a_${appointmentId}`;
-  await addActiveId(journeyId, appointmentId);
+  await addActiveId(journeyId, appointmentId, isStale);
+  if (isStale()) return;
   if (markFailure) await markFailureStarted(key);
   dlog('POLLING', `key:${key} 폴링으로 전환${markFailure ? '(실패 폴백, 빠른 재시도)' : ''} (${appStateLabel()})`);
   await startGpsPolling().catch((e) => {

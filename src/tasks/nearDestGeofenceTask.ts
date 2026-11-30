@@ -3,7 +3,7 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 import { SessionExpiredError } from '@/src/store/authStore';
-import { sendArrivalCheckAlarm, sendDebugNotification } from '@/src/utils/notifications';
+import { cancelArrivalCheckAlarm, cancelOrphanArrivalCheckAlarms, sendArrivalCheckAlarm, sendDebugNotification } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
 import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
 import {
@@ -18,6 +18,7 @@ import {
   restoreForegroundServiceOnGeofenceWake,
   isPermanentLocationFailure,
   stopTrackingOnPermanentFailure,
+  captureTrackingSession,
 } from '@/src/tasks/backgroundLocationTask';
 
 export const NEARDEST_GEOFENCE_TASK = 'NEARDEST-GEOFENCE-TASK';
@@ -98,8 +99,13 @@ export function enterNearDestGeofenceMode(
   destLat: number | undefined,
   destLng: number | undefined,
   destination: string | undefined,
+  isStale: () => boolean,
 ): Promise<void> {
   return withRegionLock(async () => {
+    if (isStale()) {
+      dlog('NEARDEST', `[NEARDEST 지오펜스] key:${key} 그 사이 알람 중지/재시작 — 등록 안 함`);
+      return;
+    }
     if (destLat == null || destLng == null) {
       dlog('NEARDEST', `[NEARDEST 지오펜스] key:${key} 목적지 좌표 없음 — 등록 스킵`);
       return;
@@ -123,20 +129,32 @@ export function enterNearDestGeofenceMode(
     }
     dlog('NEARDEST', `key:${key} 등록 완료 (${destLat.toFixed(6)}, ${destLng.toFixed(6)})`);
 
+    if (isStale()) return;
     const { journeyId, appointmentId } = parseKey(key);
-    sendArrivalCheckAlarm(destination ?? '목적지', journeyId, appointmentId).catch(() => {});
+    // 해제의 알림 취소가 발송보다 먼저 끝나지 않도록 잠금 안에서 기다린다
+    await sendArrivalCheckAlarm(destination ?? '목적지', journeyId, appointmentId)
+      .catch((e) => dlog('NEARDEST', `[도착여부확인] 알림 발송 실패 — key:${key} ${e}`));
   });
 }
 
-// key의 NEARDEST 지오펜스 모니터링 종료 — EXIT 처리 후(결과 무관), 도착 확인 알림의
-// "예"/"아니오" 액션 처리 시(아직 EXIT가 안 뜬 상태로 확인한 경우), 여정 재시작 시 각각 호출.
+async function removeRegion(key: string): Promise<void> {
+  const regions = await loadRegions();
+  if (!(key in regions)) return;
+  delete regions[key];
+  await saveRegionsAndSync(regions);
+  dlog('NEARDEST', `[NEARDEST 지오펜스] key:${key} 해제 완료`);
+}
+
+// 서버 상태가 아직 NEARDEST이거나 확인하지 못한 경우 — 도착 확인 알림은 답할 수 있게 남긴다.
+function stopNearDestMonitoring(key: string): Promise<void> {
+  return withRegionLock(() => removeRegion(key));
+}
+
+// 이 알람의 NEARDEST가 끝난 경우(도착·READY 복귀·중지·재시작) — 도착 확인 알림도 함께 지운다.
 export function exitNearDestGeofenceMode(key: string): Promise<void> {
   return withRegionLock(async () => {
-    const regions = await loadRegions();
-    if (!(key in regions)) return;
-    delete regions[key];
-    await saveRegionsAndSync(regions);
-    dlog('NEARDEST', `[NEARDEST 지오펜스] key:${key} 해제 완료`);
+    await cancelArrivalCheckAlarm(key);
+    await removeRegion(key);
   });
 }
 
@@ -152,6 +170,7 @@ export async function reregisterNearDestGeofences(): Promise<void> {
 // 정상 플로우(도착확인 버튼, EXIT 처리)에서 이미 정리되지만, 네트워크 실패 등 예상 못한
 // 경로로 정리가 누락된 경우를 대비 — 안드로이드 지오펜스 개수 상한(100개)과 직결됨.
 export async function reconcileNearDestGeofences(activeKeys: string[]): Promise<void> {
+  await cancelOrphanArrivalCheckAlarms(activeKeys);
   const regions = await loadRegions();
   const activeSet = new Set(activeKeys);
   const orphanKeys = Object.keys(regions).filter((k) => !activeSet.has(k));
@@ -167,9 +186,9 @@ export async function reconcileNearDestGeofences(activeKeys: string[]): Promise<
 // EXIT 이후(READY 복귀) 또는 /location 호출 자체가 실패했을 때, 이 key를 일반 폴링 경로로
 // 되돌린다 — 지오펜스 EXIT는 폴링과 달리 재시도가 없는 단발 이벤트라, 실패를 그냥 버리지
 // 않고 알려진 안정적 경로(기존 폴링)로 폴백시키는 게 안전하다.
-async function fallbackToPolling(journeyId?: number, appointmentId?: number): Promise<void> {
+async function fallbackToPolling(journeyId: number | undefined, appointmentId: number | undefined, isStale: () => boolean): Promise<void> {
   dlog('NEARDEST', `[NEARDEST 지오펜스] fallbackToPolling — j:${journeyId ?? '-'} a:${appointmentId ?? '-'}`);
-  await resumeKeyPolling(journeyId, appointmentId);
+  await resumeKeyPolling(journeyId, appointmentId, true, isStale);
 }
 
 TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
@@ -203,18 +222,17 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
     const errorMsg = region?.error ?? 'unknown';
     dlog('NEARDEST', `지오펜스 등록 실패 감지 — ${errorMsg}`);
     await sendDebugNotification('지오펜스 등록 실패 감지', String(errorMsg));
-    const affected = await loadRegions();
-    const affectedKeys = Object.keys(affected);
+    const affected = Object.keys(await loadRegions()).map((k) => ({ key: k, isStale: captureTrackingSession(k) }));
     // key마다 exitNearDestGeofenceMode()를 반복 호출하면 그때마다 saveRegionsAndSync()가
     // "남은 목록으로" startGeofencingAsync를 다시 불러서, 지금 피하려는 "짧은 시간 재등록
     // 경쟁"(stop→start race)을 이 복구 코드 스스로 다시 만들게 된다 — 한 번에 통째로 비운다.
     await withRegionLock(async () => {
       await saveRegionsAndSync({});
-      dlog('NEARDEST', `[NEARDEST 지오펜스] 등록 실패로 전체 해제 완료 — 대상:${affectedKeys}`);
+      dlog('NEARDEST', `[NEARDEST 지오펜스] 등록 실패로 전체 해제 완료 — 대상:${affected.map((a) => a.key)}`);
     });
-    for (const affectedKey of affectedKeys) {
-      const parsed = parseKey(affectedKey);
-      await fallbackToPolling(parsed.journeyId, parsed.appointmentId);
+    for (const { key, isStale } of affected) {
+      const parsed = parseKey(key);
+      await fallbackToPolling(parsed.journeyId, parsed.appointmentId, isStale);
     }
     return;
   }
@@ -232,6 +250,7 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
   }
 
   await withKeyLock(key, async () => {
+    const isStale = captureTrackingSession(key);
     // OS가 같은 EXIT 이벤트를 중복 전달했다면, 먼저 처리된 호출이 이미 지오펜스를 해제했을 수
     // 있다 — 그러면 이 호출은 더 할 일이 없으므로 GPS/서버 호출 없이 조용히 스킵한다.
     const stillRegistered = key in (await loadRegions());
@@ -247,10 +266,11 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
       coords = await getAccurateCurrentPosition('NEARDEST 지오펜스');
     } catch {}
     if (!coords) {
+      if (isStale()) return;
       dlog('NEARDEST', `key:${key} +${Date.now() - t0}ms 신규 GPS 획득 실패 — 폴백`);
       await sendDebugNotification('신규 GPS 획득 실패 → 폴백', `key:${key}`);
-      await exitNearDestGeofenceMode(key);
-      await fallbackToPolling(journeyId, appointmentId);
+      await stopNearDestMonitoring(key);
+      await fallbackToPolling(journeyId, appointmentId, isStale);
       return;
     }
 
@@ -268,10 +288,19 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
       }
       dlog('NEARDEST', `key:${key} 진행 중인 호출 ${waitedMs}ms 대기 후 이어서 처리`);
     }
+    if (isStale()) {
+      await setInFlight(key, false);
+      dlog('NEARDEST', `key:${key} 위치 측정 중 알람 중지/재시작 — 호출하지 않음`);
+      return;
+    }
     try {
       const response = journeyId != null
         ? await patchLocation(`/api/journeys/${journeyId}/location`, coords.latitude, coords.longitude)
         : await patchLocation(`/api/appointments/${appointmentId}/participants/location`, coords.latitude, coords.longitude);
+      if (isStale()) {
+        dlog('NEARDEST', `key:${key} 호출 중 알람 중지/재시작 — 응답 버림`);
+        return;
+      }
 
       reflectLocationResponse(key, journeyId, appointmentId, response?.data);
       const status = journeyId != null ? response?.data?.journey_status : response?.data?.participant_status;
@@ -282,15 +311,16 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
       dlog('NEARDEST', `key:${key} +${elapsed}ms /location 응답 status:${status} (${appStateLabel})`);
       await sendDebugNotification(`목적지 EXIT[->READY] (${appStateLabel})`, `+${elapsed}ms key:${key} status:${status}`);
 
-      await exitNearDestGeofenceMode(key);
+      await (status === 'NEARDEST' ? stopNearDestMonitoring(key) : exitNearDestGeofenceMode(key));
 
       if (status === 'READY') {
         dlog('NEARDEST', `key:${key} → READY 복귀, 폴링 재개`);
-        await fallbackToPolling(journeyId, appointmentId);
+        await fallbackToPolling(journeyId, appointmentId, isStale);
       }
       // NEARDEST(고정, P>=Q)면 아무것도 안 함 — 더 이상 위치로 할 수 있는 일이 없음
       // (/arrive 수동 확인이나 서버 스케줄러의 자동 ARRIVED만 남음)
     } catch (e) {
+      if (isStale()) return;
       if (e instanceof SessionExpiredError) {
         dlog('NEARDEST', `key:${key} 세션 만료 — 폴백 없이 지오펜스만 해제`);
         await exitNearDestGeofenceMode(key);
@@ -303,8 +333,8 @@ TaskManager.defineTask(NEARDEST_GEOFENCE_TASK, async ({ data, error }) => {
       }
       dlog('NEARDEST', `key:${key} /location 호출 실패 — 폴백. 에러:${String(e)}`);
       await sendDebugNotification('/location 호출 실패 → 폴백', `key:${key} 에러:${String(e)}`);
-      await exitNearDestGeofenceMode(key);
-      await fallbackToPolling(journeyId, appointmentId);
+      await stopNearDestMonitoring(key);
+      await fallbackToPolling(journeyId, appointmentId, isStale);
     } finally {
       await setInFlight(key, false);
     }

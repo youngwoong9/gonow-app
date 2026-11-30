@@ -2,7 +2,7 @@ import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { createJourneysApi, type RouteCandidate } from '@/src/api/journeys';
 import { createAppointmentsApi } from '@/src/api/appointments';
 import { alarmService } from '@/src/services/alarmService';
-import { emitAlarmLocationUpdate, subscribeAlarmLocationUpdate, subscribeSecondAlarmDelivered } from '@/src/services/alarmEvents';
+import { emitAlarmLocationUpdate, forgetAlarmState, subscribeAlarmLocationUpdate, subscribeSecondAlarmDelivered } from '@/src/services/alarmEvents';
 import { isDeadlinePassed } from '@/src/components/alarmManage/routeCandidateShared';
 import { useEffect, useState } from 'react';
 
@@ -81,9 +81,7 @@ export function useRouteCandidateSelection({
   // 최초 1회는 store에 이미 있는 대표 카드 값으로 시드해야 곧바로 잠금이 반영된다.
   useEffect(() => {
     if (liveDepartureAlarmTime != null || !data) return;
-    const seed = data.manualDepartureAlarmTime
-      ?? data.candidates.find((c) => c.is_representative)?.departure_alarm_time
-      ?? null;
+    const seed = data.candidates.find((c) => c.is_representative)?.departure_alarm_time;
     if (seed) setLiveDepartureAlarmTime(seed);
   }, [data, liveDepartureAlarmTime]);
   // 탭한 카드 인덱스만 스피너 표시용으로 잠깐 들고 있는다 — 서버 저장(departureAlarmTime만
@@ -91,19 +89,11 @@ export function useRouteCandidateSelection({
   // (store 갱신) 자동으로 사라짐.
   const [selectingIndex, setSelectingIndex] = useState<number | null>(null);
 
-  // manualDepartureAlarmTime이 있으면(방금 카드를 pin함) 그게 유일한 판정 기준이다 — pin 전
-  // 대표였던 카드와 동시에 "현재 알림"이 뜨는 걸 막는다. 아니면
-  // 플라스크가 직접 표시한 is_representative를 그대로 읽는다 —
-  // candidate.transit_type을 effectiveTransitType과 비교해서 재구성하던 예전 방식은 ALL 선호
-  // 회원(대표가 SUBWAY/BUS/MIXED 중 아무거나 될 수 있음)에서 구조적으로 항상 실패했다.
-  const isCandidateCurrent = (candidate: RouteCandidate): boolean =>
-    data?.manualDepartureAlarmTime != null
-      ? candidate.departure_alarm_time === data.manualDepartureAlarmTime
-        && candidate.route_id === data.manualRouteId
-      : !!candidate.is_representative;
+  // transit_type으로 대표를 재구성하지 않는다 — ALL 선호는 대표가 SUBWAY/BUS/MIXED 중 아무거나 될 수 있다.
+  const isCandidateCurrent = (candidate: RouteCandidate): boolean => !!candidate.is_representative;
 
   // 카드 탭 → 이번 대표(departure_alarm_time)만 교체. candidate엔 이미 확정된
-  // departure_alarm_time/which_station이 다 있으므로, 플라스크를 다시 부를 필요 없이 그
+  // departure_alarm_time이 있으므로, 플라스크를 다시 부를 필요 없이 그
   // 값을 그대로 서버에 반영하고(Journey.departureAlarmTime) 로컬 단계별 알람도 즉시
   // 재등록한다. override 축 자체가 없으므로 모든 카드가 동일하게 동작한다. 그룹(appointment)은
   // candidate 전체를 같이 보낸다 — 서버가 MOVING 진행률 추적용 ProgressTrack을 이 후보로
@@ -113,20 +103,14 @@ export function useRouteCandidateSelection({
     if (isDeadlinePassed(candidate, nowTick)) return; // 이 카드는 이미 출발 마감이 지나 선택 불가
     setSelectingIndex(index);
     const request = journeyId != null
-      ? journeysApi.selectPriority(journeyId, candidate.departure_alarm_time)
+      ? journeysApi.selectPriority(journeyId, candidate.departure_alarm_time, candidate.arrival_time, candidate.route_id)
       : appointmentsApi.selectParticipantPriority(appointmentId!, candidate);
     request
       .then(() => {
-        // is_representative는 플라스크가 다음 GPS 재계산 때만 새로 찍어주는 값이라, 지금 탭한
-        // 카드가 그 전까지 화면에서 바로 "현재 알림"으로 보이려면 로컬에서 departure_alarm_time을
-        // 직접 pin하는 수밖에 없다. 다음 실제 재계산이 오면(항상 회원 전역 설정 기준으로 새
-        // 대표가 다시 뽑힘) manualPinStillValid 검사로 이 pin은 자동 해제된다.
-        useRouteCandidatesStore.getState().pinManualSelection(
-          storeKey, candidate.departure_alarm_time, candidate.route_id ?? '',
-        );
-        alarmService.applyPrioritySelection(journeyId, appointmentId, candidate.departure_alarm_time, candidate.which_station);
-        // 알람 목록 화면(DailyAlarmScreen)의 "준비 시작 HH:MM"이 재조회 없이 바로 갱신되도록
-        // departureAlarmTime 변경을 이 이벤트로도 알린다.
+        useRouteCandidatesStore.getState().markRepresentative(storeKey, candidate.route_id);
+        alarmService.applyPrioritySelection(journeyId, appointmentId, candidate.departure_alarm_time);
+        // 막차는 출발 알람 시각이 같아도 목표 시각이 바뀔 수 있어 상태 기억을 지우고 알린다
+        forgetAlarmState(storeKey);
         emitAlarmLocationUpdate({ journeyId, appointmentId, status: 'READY', departureAlarmTime: candidate.departure_alarm_time });
       })
       .catch(() => {}) // 실패해도 카드 목록은 그대로 두고 조용히 무시 — 다음 자연 폴링이 정정함

@@ -1,6 +1,4 @@
-// 백엔드 scheduler.day-boundary-hour 기본값(새벽 5시)과 동일 — 프론트에서 서버 설정을
-// 직접 조회할 방법이 없어 CLAUDE.md 문서화된 기본값을 그대로 상수화.
-const DAY_BOUNDARY_HOUR = 5;
+import { DAY_BOUNDARY_HOUR, serviceDayOf } from './serviceDay';
 
 export type AlarmTimeState =
   | 'confirmed' | 'pending_boundary' | 'pending_gps' | 'future'
@@ -26,6 +24,11 @@ function to24hFromIso(iso: string): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
+// 알람 카드와 첫 화면의 다가오는 일정이 같은 문구를 쓴다
+export function nextDayDawnLabel(targetTime: string): string {
+  return `다음날 새벽 ${to24hFromIso(targetTime)}`;
+}
+
 function toDateStr(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -48,9 +51,9 @@ const ACTIVE_STATUSES = ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'];
 
 // 후보가 비어 있는 이유별 안내 분기. 후보 캐시는 도착 처리 즉시 지워지므로 완료된 알람은 다시 안 채워진다.
 // displayDate는 없을 수 있다(전체 관리 시트에서 연 경우) — 그땐 상태만으로 판정한다.
-export function getNoCandidatesKind(params: { displayDate?: string; myStatus?: string; now?: Date }): NoCandidatesKind {
-  const { displayDate, myStatus, now = new Date() } = params;
-  const todayStr = toDateStr(now);
+export function getNoCandidatesKind(params: { displayDate?: string; myStatus?: string; isLastMode?: boolean; now?: Date }): NoCandidatesKind {
+  const { displayDate, myStatus, isLastMode, now = new Date() } = params;
+  const todayStr = toDateStr(isLastMode ? serviceDayOf(now) : now);
   if (displayDate != null && displayDate < todayStr) return 'finished';
   if (myStatus === 'ARRIVED') return 'finished';
   if (myStatus != null && ACTIVE_STATUSES.includes(myStatus)) return 'waiting';
@@ -112,7 +115,9 @@ export function getAlarmTimeDisplay(params: {
   now?: Date;
 }): AlarmTimeDisplay {
   const { targetAmpm, targetHour, targetMinute, targetTime, hasTargetTime = true, departureAlarmTime, displayDate, isLastMode, myStatus, noCandidatesReason, isRepeating, now = new Date() } = params;
-  const todayStr = toDateStr(now);
+  // 막차는 날짜가 서비스데이라 자정~05시엔 "오늘"이 전날이다(이동 중인 전날 밤 회차가 오늘 카드). D-n·"05:00 계산 예정"은
+  // D-n도 같은 기준으로 센다 — 오늘 밤 회차는 자정~05시엔 아직 D-1이다.
+  const todayStr = toDateStr(isLastMode ? serviceDayOf(now) : now);
   // 막차는 target_time이 채워지는 순간(=departureAlarmTime과 동시에 서버가 계산) 실제
   // 도착 목표 시각을 알 수 있으므로, 그 전까지만 "막차 기준"이라는 자리표시자를 쓴다.
   const targetTimeTrusted = isLastMode && isRepeating
@@ -121,8 +126,8 @@ export function getAlarmTimeDisplay(params: {
   const crossesMidnight = isLastModeCrossingMidnight(isLastMode, targetTime, displayDate);
   const targetLabel = (isLastMode && !targetTimeTrusted)
     ? '막차 기준'
-    : crossesMidnight
-    ? `다음날 새벽 ${to24h(targetAmpm, targetHour, targetMinute)}`
+    : crossesMidnight && targetTime != null
+    ? nextDayDawnLabel(targetTime)
     : `목표 시각 ${to24h(targetAmpm, targetHour, targetMinute)}`;
   // 막차는 목적지(귀가지) 700m 이내일 때 서버가 아예 계산을 보류한다(대중교통을
   // 탈 필요가 없는 도보 권역이라 막차 탐색 자체가 무의미 — gps_api/routes/alarm.py의

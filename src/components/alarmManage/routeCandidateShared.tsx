@@ -6,6 +6,7 @@ import { getSubwayLineColor, getSubwayLineName, getBusTypeLabel, BUS_SEGMENT_COL
 import { useThemeColors, type ThemeColors } from '@/src/hooks/useThemeColors';
 import { handleNavigateAlarm } from '@/src/utils/kakaoMapDeeplink';
 import { getNoCandidatesKind } from '@/src/utils/alarmTimeDisplay';
+import { formatColonClock } from '@/src/utils/timeFormat';
 import { Feather, MaterialIcons } from '@expo/vector-icons';
 import React, { memo, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Text, TouchableOpacity, View } from 'react-native';
@@ -37,11 +38,10 @@ const SORT_METRIC_ORDER: Record<TransitPriorityType, NumericCandidateField[]> = 
 };
 
 // 후보 알림 카드 — SUBWAY/BUS/MIXED 혼합 풀에서 후보가 옴. 카드를 탭하면 이미 계산되어
-// 있던 그 후보의 departure_alarm_time만 journeysApi.selectPriority()로 서버에 보내
-// Journey.departureAlarmTime을 갱신한다 — 플라스크 재호출/재폴링 없음(READY 상태에서만
-// 허용, useRouteCandidateSelection의 handleSelect 참고). 이 선택은 "이번엔 이걸 타겠다"는
-// 1회성 의사표시일 뿐이라 다음 실제 재계산(GPS 갱신)에는 전혀 영향을 주지 않는다 — 항상 회원
-// 전역 설정 기준으로 대표가 다시 뽑힌다.
+// 있던 그 후보의 값을 서버에 보내 출발 알람 시각과 대표 표시를 바꾼다 — 플라스크 재호출/재폴링
+// 없음(READY 상태에서만 허용, useRouteCandidateSelection의 handleSelect 참고). 이 선택은 "이번엔
+// 이걸 타겠다"는 1회성 의사표시라 다음 실제 재계산(GPS 갱신)에서는 회원 전역 설정 기준으로
+// 대표가 다시 뽑힌다.
 // 실제로 채택된(대표) 카드에만 "현재 알림" 배지 + 굵은 파란 테두리를 주고, [최단시간]/
 // [최소환승] 태그는 "왜 이 카드가 존재하는지"를 알려주는 순수 정보성 표시라 모든 카드에 유지한다.
 
@@ -51,15 +51,6 @@ export function formatDurationMin(durationSec: number): string {
   const h = Math.floor(min / 60);
   const m = min % 60;
   return m === 0 ? `${h}시간` : `${h}시간 ${m}분`;
-}
-
-// 자정(0시)만 12 대신 0으로 표기 — 정오(12시)는 그대로 12.
-export function formatColonClock(isoString: string): string {
-  const d = new Date(isoString);
-  const h = d.getHours();
-  const period = h < 12 ? '오전' : '오후';
-  const displayHour = h === 0 ? 0 : h > 12 ? h - 12 : h;
-  return `${period} ${displayHour}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 // 오늘보다 늦은 달력 날짜면 "다음날" 표기 — 자정을 넘겨 재계산되면 자연히 사라진다.
@@ -496,16 +487,17 @@ export function compareCandidates(a: RouteCandidate, b: RouteCandidate, sortOpti
 // 응답 전)와 noCandidatesReason이 명시적으로 채워진 경우
 // (WALK_ONLY/NO_ROUTE_EXISTS/ALL_ROUTES_LATE) 둘 다 같은 화면에서 다룬다 — "대기 중"과
 // "확정된 이유"를 문구로만 구분하고 레이아웃은 동일하게 둬서 화면이 덜 들썩이게 한다.
-export function NoCandidatesView({ data, isDriving, destLat, destLng, myStatus, displayDate }: {
+export function NoCandidatesView({ data, isDriving, destLat, destLng, myStatus, displayDate, isLastMode }: {
   data: JourneyCandidates | null | undefined;
   isDriving: boolean;
   destLat?: number | null;
   destLng?: number | null;
   myStatus?: string;
   displayDate?: string;
+  isLastMode?: boolean;
 }) {
   const colors = useThemeColors();
-  const kind = getNoCandidatesKind({ displayDate, myStatus });
+  const kind = getNoCandidatesKind({ displayDate, myStatus, isLastMode });
   // ALL_ROUTES_LATE 길찾기 버튼용 — 매번 GPS를 새로 잡아 1~2초 걸릴 수 있어(kakaoMapDeeplink.ts
   // 참고) 로딩 중임을 보여준다. 모드는 isDriving과 무관하게 항상 'car'로 연다 — 대중교통도
   // "전부 지각"이 확정된 상황이라 대중교통 길찾기를 다시 보여주는 건 의미가 없다.

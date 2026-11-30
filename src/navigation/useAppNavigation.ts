@@ -3,17 +3,17 @@ import { useCallback, useMemo } from 'react';
 
 import { ROUTES } from './routes';
 
-// 딥링크(그룹 초대 링크 등)로 (tabs)에 진입할 때 쓴다 — 훅이 아니라 독립 함수인 이유는
-// app/_layout.tsx의 Linking 이벤트 리스너처럼 컴포넌트 훅을 쓸 수 없는 곳에서도 호출해야
-// 해서다(expo-router의 전역 router 싱글턴 사용). replace만 쓰면, 이미 스택에 (tabs)
-// 인스턴스가 하나 깔려있는 상태(다른 화면을 보고 있었거나 로그인 리다이렉트가 이미
-// 만들어둔 경우)에서 그 위 화면 하나만 바꿔치기해 (tabs)가 2개 남는다 — 뒤로가기를 눌러도
-// 다른 (tabs) 인스턴스가 나와 앱이 안 꺼지는 것처럼 보였다(app/_layout.tsx, app/join.tsx
-// 공통 발견). dismissAll()로 스택을 완전히 비운 뒤 replace하면 콜드/웜스타트 어느 경우든
-// 항상 하나만 남는다.
+// 딥링크·알림 탭으로 (tabs)에 진입할 때 쓴다 — app/_layout.tsx의 알림 리스너처럼 훅을 쓸 수 없는
+// 곳에서도 불러야 해서 전역 router를 쓴다. replace만 하면 이미 (tabs)가 깔려 있을 때 2개가 남아
+// 뒤로가기로 다른 (tabs)가 나오므로, 스택을 비운 뒤 replace한다.
 export function resetToMainTabs(): void {
-  globalRouter.dismissAll();
+  dismissAllIfPossible();
   globalRouter.replace(ROUTES.mainTabs);
+}
+
+// 스택에 화면이 하나뿐일 때 dismissAll()을 부르면 POP_TO_TOP 미처리 경고가 난다
+export function dismissAllIfPossible(): void {
+  if (globalRouter.canDismiss()) globalRouter.dismissAll();
 }
 
 /**
@@ -29,7 +29,7 @@ export function useAppNavigation() {
   // 2026-08-25 발견 후 동일하게 적용) — "로그인 화면으로 보낸다"는 이 함수의 목적상 항상
   // 스택을 비우는 게 안전하다.
   const goToLogin = useCallback(() => {
-    router.dismissAll();
+    dismissAllIfPossible();
     router.replace(ROUTES.login);
   }, [router]);
 

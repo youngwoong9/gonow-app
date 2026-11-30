@@ -4,13 +4,15 @@ import { Alert, AppState } from 'react-native';
 
 import type { LoginTokens } from '@/src/api/auth';
 import { createMembersApi } from '@/src/api/members';
+import { dismissAllIfPossible } from '@/src/navigation/useAppNavigation';
 import { alarmService, restoreReadyAlarms } from '@/src/services/alarmService';
 import { clearSession, saveSession, useAuthStore } from '@/src/store/authStore';
 import { useMemberSettingStore } from '@/src/store/memberSettingStore';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
-import { isRepeatingJourney, parkAlarmDefinition, startAlarmForegroundService } from '@/src/tasks/backgroundLocationTask';
+import { parkAlarmDefinition, startAlarmForegroundService } from '@/src/tasks/backgroundLocationTask';
 import { dlog } from '@/src/utils/deviceLogger';
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
+import { isWaitingForNextOccurrence } from '@/src/utils/navInfoParking';
 import { sendErrorAlarm } from '@/src/utils/notifications';
 
 // 로그인(기존 회원)과 가입 완료가 공유하는 로그인 후처리. 화면 이동은 호출부가 한다.
@@ -45,9 +47,9 @@ async function restoreAlarmsAfterLogin(): Promise<void> {
   try {
     const alarms = await restoreReadyAlarms();
 
-    // 반복 여정의 ARRIVED(다음 회차 대기) 알람 — 로그아웃(stopAll)이 파킹 엔트리까지 지우므로
+    // 다음 회차를 기다리는 반복 여정 — 로그아웃(stopAll)이 파킹 엔트리까지 지우므로
     // 재로그인 시 nav info를 다시 채우지 않으면 다음 회차에 FGS를 못 켠다(버그45 재발 경로).
-    const parkedRepeatItems = alarms.filter((a) => a.my_status === 'ARRIVED' && a.is_active && a.definition_id != null && isRepeatingJourney(a.repeat_days));
+    const parkedRepeatItems = alarms.filter(isWaitingForNextOccurrence);
     for (const a of parkedRepeatItems) {
       await parkAlarmDefinition(a.definition_id as number, {
         destLat: a.dest_lat,
@@ -79,11 +81,7 @@ export async function endSession(): Promise<void> {
 
 // dismissAll() 없이 replace()만 하면 아래 쌓인 인증 화면이 남아 뒤로가기로 노출된다
 export function goToLogin(): void {
-  try {
-    router.dismissAll();
-  } catch {
-    // 닫을 화면이 없으면 던질 수 있음
-  }
+  dismissAllIfPossible();
   router.replace('/(auth)/login');
 }
 

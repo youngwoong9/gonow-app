@@ -1,6 +1,6 @@
 import { useThemeColors } from '@/src/hooks/useThemeColors';
 import AddressSearchView, { SearchResult } from '@/src/components/common/AddressSearchView';
-import { createJourneysApi, DefinitionDetail, ensureFutureDateTime, LastTransitJourneyPayload, maskToRepeatDays, repeatDaysToMask, trackingActionAfterSave } from '@/src/api/journeys';
+import { createJourneysApi, DefinitionDetail, LastTransitJourneyPayload, lastTransitSaveDate,maskToRepeatDays, repeatDaysToMask, trackingActionAfterSave } from '@/src/api/journeys';
 import { alarmService } from '@/src/services/alarmService';
 import { extractApiErrorMessage } from '@/src/utils/notifications';
 import { checkCoreAlarmPermissions } from '@/src/utils/permissions';
@@ -175,19 +175,13 @@ export default function LastTransitAlarmEditScreen() {
     setSaving(true);
     try {
       // 막차 지남 여부는 서버가 실제 경로 조회로 판단(NO_ROUTE) — 여기선 과거 날짜만 막는다.
-      const now = new Date();
-      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      const hasRepeat = !editAlarm.repeat.includes('안함') && editAlarm.repeat.length > 0;
       const repeatMask = repeatDaysToMask(editAlarm.repeat);
-      const isPastDate = baseDate < todayStr;
-      if (isPastDate && !hasRepeat) {
+      const calendar_date = lastTransitSaveDate(baseDate, repeatMask);
+      if (calendar_date == null) {
         Alert.alert('시간 오류', '이미 지난 날짜입니다. 날짜를 다시 설정해주세요.');
         setSaving(false);
         return;
       }
-      const calendar_date = isPastDate && hasRepeat
-        ? ensureFutureDateTime(baseDate, `${baseDate}T00:00:00`, repeatMask).date
-        : baseDate;
       const payload: LastTransitJourneyPayload = {
         calendar_date,
         dest_name: editAlarm.home_name,
@@ -201,11 +195,12 @@ export default function LastTransitAlarmEditScreen() {
       const res = isEditMode && editAlarm.definitionId
         ? await journeysApi.updateLastTransit(editAlarm.definitionId, payload)
         : await journeysApi.createLastTransit(payload);
-      const action = trackingActionAfterSave(res.data.today, isEditMode ? editAlarm.journeyId : undefined);
+      const action = trackingActionAfterSave(res.data.today, isEditMode ? editAlarm.journeyId : undefined, editAlarm.enabled);
       if (action.type === 'start') {
         alarmService.start({ alarmType: 'lastTransit', destination: editAlarm.home_name, journeyId: action.journeyId, definitionId: res.data.definition_id, destLat: editAlarm.home_lat, destLng: editAlarm.home_lng, transportMode: toTransportMode(false), isLastMode: true, repeatDays: payload.repeat_days });
-      } else if (action.type === 'stop') {
-        alarmService.stop(action.journeyId);
+      } else {
+        if (action.type === 'stop') alarmService.stop(action.journeyId);
+        alarmService.syncParkedDefinition(res.data.definition_id);
       }
       bumpAlarmVersion();
       router.back();

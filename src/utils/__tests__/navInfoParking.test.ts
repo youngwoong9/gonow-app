@@ -1,5 +1,6 @@
 import {
   isRepeatingJourney,
+  isWaitingForNextOccurrence,
   parkDefinitionEntry,
   parkedDefinitionKey,
   parkOrRemoveNavEntry,
@@ -16,6 +17,26 @@ describe('isRepeatingJourney', () => {
     expect(isRepeatingJourney(0)).toBe(false);
     expect(isRepeatingJourney(undefined)).toBe(false);
     expect(isRepeatingJourney(null)).toBe(false);
+  });
+});
+
+describe('isWaitingForNextOccurrence', () => {
+  const base = { my_status: 'ARRIVED', is_active: true, definition_id: 3, repeat_days: 21 };
+
+  it('오늘 회차가 끝났거나(ARRIVED) 아직 회차가 없는(SCHEDULED) 활성 반복 규칙이면 다음 회차 대기다', () => {
+    expect(isWaitingForNextOccurrence(base)).toBe(true);
+    expect(isWaitingForNextOccurrence({ ...base, my_status: 'SCHEDULED' })).toBe(true);
+  });
+
+  it('진행 중인 회차는 대기가 아니다', () => {
+    expect(isWaitingForNextOccurrence({ ...base, my_status: 'READY' })).toBe(false);
+    expect(isWaitingForNextOccurrence({ ...base, my_status: 'MOVING' })).toBe(false);
+  });
+
+  it('비활성·비반복·그룹(definition_id 없음)은 대기가 아니다', () => {
+    expect(isWaitingForNextOccurrence({ ...base, is_active: false })).toBe(false);
+    expect(isWaitingForNextOccurrence({ ...base, repeat_days: 0 })).toBe(false);
+    expect(isWaitingForNextOccurrence({ ...base, my_status: 'SCHEDULED', definition_id: null })).toBe(false);
   });
 });
 

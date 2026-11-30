@@ -10,11 +10,11 @@ import {
   SegmentBar,
   RouteCandidatesHeader,
   formatDurationMin,
-  formatColonClock,
   formatArrivalClock,
   formatMinutesUntil,
   formatBoardingClock24,
 } from '@/src/components/alarmManage/routeCandidateShared';
+import { formatColonClock } from '@/src/utils/timeFormat';
 import { useMyLocationOverlay, fitCameraToCoords, RouteEndpointMarker, StationMarker } from '@/src/components/alarmManage/routeMapShared';
 import { useThemeColors, useIsDarkMode, type ThemeColors } from '@/src/hooks/useThemeColors';
 import { dlog } from '@/src/utils/deviceLogger';
