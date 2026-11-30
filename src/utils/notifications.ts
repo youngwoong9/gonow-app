@@ -81,7 +81,6 @@ export function stopSecondAlarmSound(key: string | null, closeFullscreen: boolea
 // 읽고 덮어쓸 때 상대 알람의 기록이 사라진다(같은 알람끼리는 withStagingLock이 직렬화).
 const TRIGGER_IDS_PREFIX = 'gonow_trigger_ids:'; // + 'j_N' | 'a_N' → string[]
 const STAGING_FINGERPRINT_PREFIX = 'gonow_staging_fingerprint:'; // + key → StagingFingerprint
-const LEGACY_STORAGE_KEYS = ['gonow_trigger_ids', 'gonow_staging_fingerprint'];
 
 async function loadTriggerIds(key: string): Promise<string[]> {
   const raw = await AsyncStorage.getItem(TRIGGER_IDS_PREFIX + key);
@@ -450,21 +449,8 @@ async function ensureChannels(): Promise<void> {
     }),
   ];
 
-  // 더 이상 안 쓰는 채널 — 옛 1~4단계 채널과, 2차 소리를 서비스로 옮긴 뒤 남은 2차 소리/진동 채널.
-  // 재빌드만으로는 기존 설치 기기에서 안 사라지고(안드로이드 채널은 앱이 명시적으로 지우기 전까지
-  // 시스템 설정에 남음), 없는 채널을 지워도 무시되므로 신규 설치에도 안전하다.
-  const legacyChannelIds = [
-    ...['1', '2', '3', '4'].flatMap((stage) =>
-      (['sound', 'vibrate', 'silent'] as DepartureSoundMode[]).map((mode) => `gonow-alarm-${stage}-${mode}`),
-    ),
-    'gonow-alarm-second-sound',
-    'gonow-alarm-second-vibrate',
-  ];
-  const legacyChannelCleanup = legacyChannelIds.map((id) => notifee.deleteChannel(id).catch(() => {}));
-
   await Promise.all([
     ...departureChannelPromises,
-    ...legacyChannelCleanup,
 
     notifee.createChannel({
       id: ARRIVAL_CHECK_CHANNEL_IDS.sound,
@@ -928,7 +914,7 @@ export async function cancelAllStagedAlarms(): Promise<void> {
     await cancelStagedAlarms(key).catch(() => {});
   }
   const leftovers = storageKeys.filter(k =>
-    k.startsWith(TRIGGER_IDS_PREFIX) || k.startsWith(STAGING_FINGERPRINT_PREFIX) || LEGACY_STORAGE_KEYS.includes(k));
+    k.startsWith(TRIGGER_IDS_PREFIX) || k.startsWith(STAGING_FINGERPRINT_PREFIX));
   await AsyncStorage.multiRemove(leftovers).catch(() => {});
   stagingFingerprintCache.clear();
   // 저장된 ID를 잃은 예약은 위에서 안 잡힌다 — 앱의 예약 알림은 출발 알람뿐이라 통째로 취소한다

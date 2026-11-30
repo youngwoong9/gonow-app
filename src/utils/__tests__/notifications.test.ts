@@ -22,7 +22,6 @@ jest.mock('@notifee/react-native', () => {
   const notifee = {
     createChannel: jest.fn(async () => {}),
     createChannelGroup: jest.fn(async () => {}),
-    deleteChannel: jest.fn(async () => {}),
     displayNotification: create,
     createTriggerNotification: create,
     cancelTriggerNotification: remove,
@@ -189,11 +188,9 @@ test('등록 중에 이전 알림을 확인(닫기)해도 새 2차 알람은 등
   expect(await storedIds('j_1')).toHaveLength(1);
 });
 
-test('로그아웃 전체 정리는 모든 알람의 예약·등록 기록과 옛 저장 항목을 지운다', async () => {
+test('로그아웃 전체 정리는 모든 알람의 예약·등록 기록을 지운다', async () => {
   const time = futureTime();
   await Promise.all([sync(1, time), sync(2, futureTime())]);
-  await storage.setItem('gonow_trigger_ids', '{}');
-  await storage.setItem('gonow_staging_fingerprint', '{}');
   notifee.__scheduled.add('저장 기록이 없는 예약');
 
   await notifications.cancelAllStagedAlarms();

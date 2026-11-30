@@ -9,8 +9,6 @@ const ACCESS_TOKEN_KEY = 'auth_access_token';
 const REFRESH_TOKEN_KEY = 'auth_refresh_token';
 const MEMBER_ID_KEY = 'auth_member_id';
 const NICKNAME_KEY = 'auth_nickname';
-// AT가 AsyncStorage(평문)에 있던 시절의 값 — 다음 저장/삭제 때 지워서 흔적을 없앤다
-const LEGACY_PLAIN_TOKEN_KEY = 'auth_token';
 
 const STORAGE_RETRY_DELAY_MS = 300;
 
@@ -106,7 +104,6 @@ export async function saveSession(session: { accessToken: string; refreshToken: 
       SecureStore.setItemAsync(ACCESS_TOKEN_KEY, session.accessToken),
       SecureStore.setItemAsync(REFRESH_TOKEN_KEY, session.refreshToken),
       AsyncStorage.setItem(MEMBER_ID_KEY, String(session.memberId)),
-      AsyncStorage.removeItem(LEGACY_PLAIN_TOKEN_KEY),
     ]),
   );
 }
@@ -118,7 +115,6 @@ export async function clearSession(): Promise<void> {
       SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
       SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
       AsyncStorage.removeItem(MEMBER_ID_KEY),
-      AsyncStorage.removeItem(LEGACY_PLAIN_TOKEN_KEY),
     ]),
   );
 }
