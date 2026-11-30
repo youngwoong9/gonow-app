@@ -6,6 +6,7 @@ import { SessionExpiredError } from '@/src/store/authStore';
 import { sendDebugNotification, syncStagedAlarms, AlarmType } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
 import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
+import { canRearmDestGeofence } from '@/src/utils/geoDistance';
 import {
   SESSION_READY_KEY,
   ALARM_NAV_INFO_KEY,
@@ -32,6 +33,7 @@ const DEPARTING_GEOFENCE_REGIONS_KEY = 'gonow_departing_geofence_regions';
 type DepartingRegions = Record<string, {
   anchor: { latitude: number; longitude: number };
   dest: { latitude: number; longitude: number };
+  registeredAt: number;
 }>;
 
 // nearDestGeofenceTask.ts와 동일한 패턴 — 포그라운드/백그라운드가 이 목록을 동시에 고칠 수 있어 직렬화.
@@ -156,6 +158,7 @@ export function enterDepartingGeofenceMode(
     regions[key] = {
       anchor: { latitude: anchorLat, longitude: anchorLng },
       dest: { latitude: destLat, longitude: destLng },
+      registeredAt: Date.now(),
     };
     try {
       await saveRegionsAndSync(regions);
@@ -267,8 +270,8 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
     // 같은 key의 다른 지오펜스(앵커/목적지)가 거의 동시에 발화했거나 OS가 이벤트를 중복
     // 전달한 경우, 먼저 처리된 호출이 이미 지오펜스를 해제했을 수 있다 — 그러면 이 호출은
     // 더 할 일이 없으므로 GPS/서버 호출 없이 조용히 스킵한다(2026-08-16 실기기 동시성 버그 수정).
-    const stillRegistered = key in (await loadRegions());
-    if (!stillRegistered) {
+    const registered = (await loadRegions())[key];
+    if (!registered) {
       dlog('DEPARTING', `key:${key} kind:${kind} 이미 처리됨(동시 발화) — skip`);
       return;
     }
@@ -364,17 +367,15 @@ TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
       } else if (status === 'ARRIVED') {
         dlog('DEPARTING', `key:${key} → ARRIVED 확정, 정리`);
         await completeArrival(key);
-      } else {
-        // 여전히 DEPARTING(위 앵커 근사치 오차나 GPS 오차로 서버 판정이 클라이언트 예상과 다를 때
+      } else if (canRearmDestGeofence(coords, registered.dest, registered.registeredAt)) {
+        // 여전히 DEPARTING(앵커 근사치 오차나 GPS 오차로 서버 판정이 클라이언트 예상과 다를 때
         // 발생 가능) — 방금 확보한 최신 좌표를 새 앵커 근사치로 삼아 지오펜스를 재등록해 계속 감시.
         dlog('DEPARTING', `key:${key} 여전히 DEPARTING — 새 앵커로 재등록`);
-        const navRaw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY);
-        const nav = navRaw ? JSON.parse(navRaw)[key] : undefined;
-        if (nav?.destLat != null && nav?.destLng != null) {
-          await enterDepartingGeofenceMode(key, coords.latitude, coords.longitude, nav.destLat, nav.destLng, isStale);
-        } else {
-          await resumeKeyPolling(journeyId, appointmentId, true, isStale);
-        }
+        await enterDepartingGeofenceMode(key, coords.latitude, coords.longitude, registered.dest.latitude, registered.dest.longitude, isStale);
+      } else {
+        // 목적지 경계 근처(또는 등록 직후 재발화)라 재등록하면 핑퐁 — 평소 간격 폴링으로 확인한다.
+        dlog('DEPARTING', `key:${key} 여전히 DEPARTING, 목적지 경계 근처 또는 등록 직후 재발화 — 폴링으로 확인`);
+        await resumeKeyPolling(journeyId, appointmentId, false, isStale);
       }
     } catch (e) {
       if (isStale()) return;

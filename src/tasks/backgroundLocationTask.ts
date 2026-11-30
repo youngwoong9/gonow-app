@@ -12,10 +12,11 @@ import type { KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import type { JourneyStatus } from '@/src/api/journeys';
 import { enterNearDestGeofenceMode, exitNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { enterDepartingGeofenceMode, exitDepartingGeofenceMode } from '@/src/tasks/departingGeofenceTask';
-import { enterMovingGeofenceMode, exitMovingGeofenceMode, isFarEnoughForMovingGeofence } from '@/src/tasks/movingGeofenceTask';
+import { enterMovingGeofenceMode, exitMovingGeofenceMode } from '@/src/tasks/movingGeofenceTask';
 import { enterReadyGeofenceMode, exitReadyGeofenceMode } from '@/src/tasks/readyGeofenceTask';
 import { dlog } from '@/src/utils/deviceLogger';
 import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
+import { isFarEnoughForDestGeofence } from '@/src/utils/geoDistance';
 import ForegroundService from '@/modules/foreground-service';
 import { getLocationAlwaysStatus } from '@/src/utils/permissions';
 import {
@@ -1087,6 +1088,12 @@ async function applyLocationResponse(
   }
   if (isStale()) return 'busy';
 
+  // 목적지 150m 안에서 지오펜스를 걸면 등록 즉시 울려 핑퐁한다 — DEPARTING·MOVING은 그 안에서 폴링으로 확인한다.
+  const destLat = nav?.destLat;
+  const destLng = nav?.destLng;
+  const farEnough = destLat != null && destLng != null
+    && isFarEnoughForDestGeofence({ latitude: lat, longitude: lng }, { latitude: destLat, longitude: destLng });
+
   switch (status) {
     case 'ARRIVED':
       dlog('POLLING', `[폴링] ARRIVED — ${label} 추적 종료`);
@@ -1105,9 +1112,13 @@ async function applyLocationResponse(
       dlog('NEARDEST', `[폴링] ${label} 지오펜스로 전환`);
       return 'handedOff';
     case 'DEPARTING':
-      // 이번 호출에 보낸 좌표를 앵커 근사치로 쓴다(근거는 enterDepartingGeofenceMode 주석).
       await exitReadyGeofenceMode(key).catch(() => {});
-      await enterDepartingGeofenceMode(key, lat, lng, nav?.destLat, nav?.destLng, isStale);
+      if (!farEnough) {
+        dlog('DEPARTING', `[폴링] ${label} 폴링 유지(${destLat == null ? '목적지 좌표 없음' : '목적지 근처'})`);
+        return 'keep';
+      }
+      // 이번 호출에 보낸 좌표를 앵커 근사치로 쓴다(근거는 enterDepartingGeofenceMode 주석).
+      await enterDepartingGeofenceMode(key, lat, lng, destLat, destLng, isStale);
       await removeActiveId(journeyId, appointmentId);
       dlog('DEPARTING', `[폴링] ${label} 지오펜스로 전환 — 앵커(${lat.toFixed(6)}, ${lng.toFixed(6)})`);
       return 'handedOff';
@@ -1120,10 +1131,6 @@ async function applyLocationResponse(
       return 'handedOff';
     case 'MOVING': {
       await cancelStagedAlarms(key).catch(() => {});
-      const destLat = nav?.destLat;
-      const destLng = nav?.destLng;
-      // 목적지 150m 안에서 걸면 등록 즉시 울려 핑퐁한다 — 그 안에서는 폴링으로 확인한다.
-      const farEnough = destLat != null && destLng != null && isFarEnoughForMovingGeofence(lat, lng, destLat, destLng);
       if (isGroup) {
         // 그룹은 대시보드 진행률용으로 폴링을 유지하고, 지오펜스는 빠른 도착 감지용 보조다.
         if (farEnough) await enterMovingGeofenceMode(key, destLat, destLng, isStale);

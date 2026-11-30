@@ -1,4 +1,11 @@
-import { haversineMeters, isStaleAnchorExit, STALE_ANCHOR_EXIT_THRESHOLD_M } from '../geoDistance';
+import {
+  canRearmDestGeofence,
+  DEST_HANDOFF_MIN_DISTANCE_M,
+  haversineMeters,
+  isFarEnoughForDestGeofence,
+  isStaleAnchorExit,
+  STALE_ANCHOR_EXIT_THRESHOLD_M,
+} from '../geoDistance';
 
 const anchor = { latitude: 37.4979, longitude: 127.0276 };
 
@@ -11,6 +18,25 @@ describe('haversineMeters', () => {
     const moved = { latitude: anchor.latitude + 0.001, longitude: anchor.longitude };
     expect(haversineMeters(anchor, moved)).toBeGreaterThan(110);
     expect(haversineMeters(anchor, moved)).toBeLessThan(112);
+  });
+});
+
+describe('목적지 지오펜스를 걸 수 있는 거리', () => {
+  const north = (meters: number) => ({ latitude: anchor.latitude + meters / 111_195, longitude: anchor.longitude });
+  const longAgo = () => Date.now() - 2 * 60 * 1000;
+
+  it('150m 바로 안쪽은 걸지 않고, 바깥쪽은 건다', () => {
+    expect(isFarEnoughForDestGeofence(north(DEST_HANDOFF_MIN_DISTANCE_M - 5), anchor)).toBe(false);
+    expect(isFarEnoughForDestGeofence(north(DEST_HANDOFF_MIN_DISTANCE_M + 5), anchor)).toBe(true);
+  });
+
+  it('멀어도 등록한 지 1분이 안 됐으면 다시 걸지 않는다', () => {
+    expect(canRearmDestGeofence(north(1000), anchor, Date.now() - 30 * 1000)).toBe(false);
+    expect(canRearmDestGeofence(north(1000), anchor, longAgo())).toBe(true);
+  });
+
+  it('1분이 지났어도 가까우면 다시 걸지 않는다', () => {
+    expect(canRearmDestGeofence(north(100), anchor, longAgo())).toBe(false);
   });
 });
 

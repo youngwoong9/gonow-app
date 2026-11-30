@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 import { sendDebugNotification } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
 import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
+import { canRearmDestGeofence, DEST_HANDOFF_MIN_DISTANCE_M } from '@/src/utils/geoDistance';
 import { SESSION_READY_KEY, patchLocation, waitAndBeginLocationCall, reflectLocationResponse, completeArrival, setInFlight, restoreForegroundServiceOnGeofenceWake, isPermanentLocationFailure, stopTrackingOnPermanentFailure, resumeKeyPolling, markAsGeofenceRegistrationError, captureTrackingSession } from '@/src/tasks/backgroundLocationTask';
 import { SessionExpiredError } from '@/src/store/authStore';
 
@@ -13,25 +14,10 @@ export const MOVING_GEOFENCE_TASK = 'MOVING-GEOFENCE-TASK';
 // key(j_<id>|a_<id>) → 목적지 좌표. 목적지 100m 진입(→ARRIVED) 감지용.
 // 개인/막차: 이 지오펜스가 MOVING의 유일한 도착 감지 수단 — 실패하면 다른 지오펜스처럼 임시 폴링으로 넘긴다.
 // 그룹: MOVING 내내 대시보드용 폴링이 돌고 있어, 도착을 폴링 주기보다 빨리 잡는 보조 트리거다.
-// 재등록 규칙(목적지 150m 밖 + 등록 1분 경과)은 둘 다 같다 — 그룹도 경계 밖에선 빠른 도착 감지를 유지한다.
+// 재등록 규칙(canRearmDestGeofence)은 둘 다 같다 — 그룹도 경계 밖에선 빠른 도착 감지를 유지한다.
 const MOVING_GEOFENCE_REGIONS_KEY = 'gonow_moving_geofence_regions';
 
-type MovingRegion = { latitude: number; longitude: number; registeredAt?: number };
-
-// 목적지 경계 근처에선 OS(대략 위치)는 "안", 새 GPS는 "밖"으로 갈려, 재등록 즉시 ENTER가 다시
-// 오는(INITIAL_TRIGGER_ENTER) 핑퐁이 생긴다. 그래서 목적지 HANDOFF_MIN_DISTANCE_M 안에서는 지오펜스를
-// 다시 걸지 않고 폴링으로 확인한다. RAPID_REFIRE_WINDOW_MS는 OS 오차가 그보다 커서 등록 직후 또
-// 울리는 드문 경우의 무한 반복 방지용.
-const HANDOFF_MIN_DISTANCE_M = 150;
-const RAPID_REFIRE_WINDOW_MS = 60 * 1000;
-
-export function isFarEnoughForMovingGeofence(lat: number, lng: number, destLat: number, destLng: number): boolean {
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(destLat - lat);
-  const dLng = toRad(destLng - lng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat)) * Math.cos(toRad(destLat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * 6371000 * Math.asin(Math.sqrt(h)) > HANDOFF_MIN_DISTANCE_M;
-}
+type MovingRegion = { latitude: number; longitude: number; registeredAt: number };
 
 // nearDestGeofenceTask.ts/departingGeofenceTask.ts와 동일한 패턴 — 포그라운드/백그라운드가 이
 // 목록을 동시에 고칠 수 있어 직렬화.
@@ -273,13 +259,12 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
       if (status === 'ARRIVED') {
         dlog('MOVING', `key:${key} → ARRIVED 확정, 정리`);
         await completeArrival(key);
-      } else if (isFarEnoughForMovingGeofence(coords.latitude, coords.longitude, registered.latitude, registered.longitude)
-        && Date.now() - (registered.registeredAt ?? 0) >= RAPID_REFIRE_WINDOW_MS) {
-        dlog('MOVING', `key:${key} 아직 MOVING, 목적지에서 ${HANDOFF_MIN_DISTANCE_M}m 밖 — 지오펜스 재등록`);
+      } else if (canRearmDestGeofence(coords, registered, registered.registeredAt)) {
+        dlog('MOVING', `key:${key} 아직 MOVING, 목적지에서 ${DEST_HANDOFF_MIN_DISTANCE_M}m 밖 — 지오펜스 재등록`);
         await enterMovingGeofenceMode(key, registered.latitude, registered.longitude, isStale);
       } else {
         // 목적지 경계 근처(또는 등록 직후 재발화)라 재등록하면 핑퐁 — 평소 간격 폴링으로 확인하다가,
-        // 폴링이 HANDOFF_MIN_DISTANCE_M 밖에서 MOVING을 받으면 지오펜스를 다시 건다(그룹은 폴링이 이미 돌고 있음).
+        // 폴링이 경계 밖에서 MOVING을 받으면 지오펜스를 다시 건다(그룹은 폴링이 이미 돌고 있음).
         await fallbackIfJourney(key, journeyId, false, isStale);
       }
     } catch (e) {
