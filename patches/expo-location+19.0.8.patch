@@ -1,8 +1,29 @@
 diff --git a/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/GeofencingTaskConsumer.kt b/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/GeofencingTaskConsumer.kt
-index cafc11b..00e8df5 100644
+index cafc11b..d82ebeb 100644
 --- a/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/GeofencingTaskConsumer.kt
 +++ b/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/GeofencingTaskConsumer.kt
-@@ -148,21 +148,49 @@ class GeofencingTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtil
+@@ -64,9 +64,8 @@ class GeofencingTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtil
+     }
+ 
+     if (event.hasError()) {
+-      val errorMessage = getErrorString(event.errorCode)
+-      val error = Error(errorMessage)
+-      mTask?.execute(null, error)
++      // GONOW_PATCH: 감시 중 위치 서비스가 꺼지면 OS가 지오펜스를 지우고 오류만 보낸다 — 등록 실패와 같이 처리한다.
++      notifyRegistrationResult(getErrorString(event.errorCode))
+       return
+     }
+ 
+@@ -119,6 +118,8 @@ class GeofencingTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtil
+ 
+     if (!LocationHelpers.isAnyProviderAvailable(context)) {
+       Log.w(TAG, "There is no location provider available")
++      // GONOW_PATCH: 조용히 반환하면 JS는 등록됐다고 믿는다.
++      notifyRegistrationResult("no location provider")
+       return
+     }
+     mRegions = HashMap()
+@@ -148,21 +149,49 @@ class GeofencingTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtil
      try {
        mPendingIntent?.let { pendingIntent ->
          mGeofencingRequest?.let { geofencingRequest ->
@@ -34,9 +55,9 @@ index cafc11b..00e8df5 100644
      }
    }
  
-+  // GONOW_PATCH(2026-08-13): addGeofences 실패를 didReceiveBroadcast와 동일한 통로
++  // GONOW_PATCH(2026-08-13): 지오펜스를 감시하지 못하게 된 사실을 didReceiveBroadcast와 동일한 통로
 +  // (taskManagerUtils.scheduleJob → didExecuteJob → task.execute)로 JS까지 전달한다.
-+  // eventType에 ENTER(1)/EXIT(2)와 겹치지 않는 REGISTRATION_FAILED_EVENT_TYPE(0)을 실어서
++  // eventType에 ENTER(1)/EXIT(2)와 겹치지 않는 REGISTRATION_FAILED_EVENT_TYPE(-1)을 실어서
 +  // JS 쪽이 구분할 수 있게 하고, 에러 메시지는 기존 "region" 필드 복사 로직을 그대로 타도록
 +  // region 번들 안에 담는다(didExecuteJob 수정 불필요).
 +  private fun notifyRegistrationResult(errorMessage: String?) {
@@ -52,7 +73,7 @@ index cafc11b..00e8df5 100644
    private fun prepareGeofencingRequest(geofences: List<Geofence>): GeofencingRequest {
      return GeofencingRequest.Builder()
        .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER or GeofencingRequest.INITIAL_TRIGGER_EXIT)
-@@ -232,6 +260,10 @@ class GeofencingTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtil
+@@ -232,6 +261,10 @@ class GeofencingTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtil
  
    companion object {
      private const val TAG = "GeofencingTaskConsumer"
@@ -63,3 +84,19 @@ index cafc11b..00e8df5 100644
  
      private fun getErrorString(errorCode: Int): String {
        return when (errorCode) {
+diff --git a/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt b/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt
+index e659285..4bdf5d9 100644
+--- a/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt
++++ b/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt
+@@ -126,10 +126,7 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
+       return
+     }
+ 
+-    if (!LocationHelpers.isAnyProviderAvailable(context)) {
+-      Log.w(TAG, "There is no location provider available")
+-      return
+-    }
++    // GONOW_PATCH: 위치 서비스가 꺼져 있어도 요청은 등록한다 — 건너뛰면 다시 켜도 위치가 오지 않는다.
+     val task = mTask ?: run {
+       Log.w(TAG, "Could not find a location task for the location update")
+       return

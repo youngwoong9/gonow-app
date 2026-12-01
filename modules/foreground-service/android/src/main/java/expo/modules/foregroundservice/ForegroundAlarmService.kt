@@ -6,9 +6,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Color
+import android.location.LocationManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -19,6 +23,14 @@ import android.util.Log
 // 표시/유지 로직만 복제했다 — 위치 콜백을 전혀 참조하지 않는다는 점이 핵심.
 class ForegroundAlarmService : Service() {
   override fun onBind(intent: Intent): IBinder? = null
+
+  private var locationWasEnabled = true
+  private var locationSwitchReceiver: BroadcastReceiver? = null
+
+  override fun onCreate() {
+    super.onCreate()
+    watchLocationSwitch()
+  }
 
   @TargetApi(26)
   override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
@@ -54,8 +66,34 @@ class ForegroundAlarmService : Service() {
   override fun onDestroy() {
     Log.d(TAG, "onDestroy")
     running = false
+    locationSwitchReceiver?.let { unregisterReceiver(it) }
+    locationSwitchReceiver = null
     stopForeground(true)
     super.onDestroy()
+  }
+
+  // 위치 서비스를 끄면 OS가 지오펜스를 지우는데 알려 주지 않는 경우가 있어, 다시 켜지는 순간 복구한다.
+  private fun watchLocationSwitch() {
+    locationWasEnabled = isLocationEnabled()
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent) {
+        val enabled = isLocationEnabled()
+        if (enabled && !locationWasEnabled) {
+          Log.d(TAG, "위치 서비스 켜짐 — 복구 작업 시작")
+          GonowBootTaskService.start(context)
+        }
+        locationWasEnabled = enabled
+      }
+    }
+    registerReceiver(receiver, IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION))
+    locationSwitchReceiver = receiver
+  }
+
+  private fun isLocationEnabled(): Boolean {
+    val manager = getSystemService(LOCATION_SERVICE) as LocationManager
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) return manager.isLocationEnabled
+    return manager.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+      manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
   }
 
   // "스와이프해도 알람이 있으면 FGS 유지"라는 기존 정책과 일치시키기 위해 onTaskRemoved는
