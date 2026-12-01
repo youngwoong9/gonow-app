@@ -20,7 +20,7 @@ const AUTO_REFRESH_INTERVAL_MS = 15000;
 
 // 이 중 하나라도 있으면 다음 폴링에서 뭔가 바뀔 가능성이 있다는 뜻 — SCHEDULED/ARRIVED만
 // 남은 경우는 다음 서비스데이 전환/스케줄러까지 아무것도 안 바뀌므로 폴링을 멈춘다.
-const ACTIVE_PARTICIPANT_STATUSES: JourneyStatus[] = ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'];
+const ACTIVE_PARTICIPANT_STATUSES: JourneyStatus[] = ['READY', 'DEPARTING', 'MOVING'];
 
 const formatEstimatedArrival = formatAmPmClock;
 const formatTargetTime = formatAmPmClock;
@@ -35,15 +35,10 @@ const TransportBadge = memo(function TransportBadge({ transport, groupColor }: {
   return <FontAwesome5 name="car-side" size={18} color={groupColor} />;
 });
 
-// SCHEDULED/READY/NEARDEST를 전부 "준비 중"으로 묶는다 — READY↔NEARDEST는 "스쳐 지나간
-// 케이스"로 서로 되돌아갈 수 있는데(departingGeofenceTask.ts류와 동일한 상태머신), 둘을 다른
-// 문구로 나누면 참가자 목록에서 그 되돌림이 그대로 보여 혼란스럽다. 같은 문구를 쓰면 전이
-// 자체가 화면에 드러나지 않아 문제가 생기지 않는다.
 function getStatusText(status: DashboardParticipant['participant_status'], estimatedArrival: string | null): string {
   switch (status) {
     case 'SCHEDULED':
     case 'READY':
-    case 'NEARDEST':
       return '준비 중';
     case 'DEPARTING':
       return '출발 중';
@@ -149,7 +144,7 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
     if (mode === 'initial') setLoading(false);
     else if (mode === 'manual') setRefreshing(false);
 
-    // 진행 중인 참가자(READY/DEPARTING/MOVING/NEARDEST)가 하나도 없으면 더 갱신할 게 없어
+    // 진행 중인 참가자(READY/DEPARTING/MOVING)가 하나도 없으면 더 갱신할 게 없어
     // 멈춘다. 화면이 백그라운드에 있는 동안도 새로 예약하지 않는다 — AppState 리스너가 복귀
     // 시점에 즉시 1회 갱신 + 재예약을 대신 맡는다.
     //

@@ -2,7 +2,6 @@
 import { ACTIVE_JOURNEYS_KEY, SESSION_READY_KEY, invalidatePollSession } from '@/src/tasks/backgroundLocationTask';
 import { DEPARTING_GEOFENCE_TASK, enterDepartingGeofenceMode, exitDepartingGeofenceMode } from '@/src/tasks/departingGeofenceTask';
 import { MOVING_GEOFENCE_TASK, enterMovingGeofenceMode, exitMovingGeofenceMode } from '@/src/tasks/movingGeofenceTask';
-import { NEARDEST_GEOFENCE_TASK, enterNearDestGeofenceMode, exitNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { READY_GEOFENCE_TASK, enterReadyGeofenceMode, exitReadyGeofenceMode } from '@/src/tasks/readyGeofenceTask';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -10,7 +9,6 @@ const mockPosition = jest.fn();
 const mockRequest = jest.fn();
 const mockStartGeofencing = jest.fn<Promise<void>, [string, unknown]>();
 const mockSyncStagedAlarms = jest.fn<Promise<void>, unknown[]>();
-const mockCancelArrivalCheck = jest.fn(async (_key: string) => {});
 
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('expo-task-manager', () => {
@@ -33,9 +31,6 @@ jest.mock('@/src/api/client', () => ({ callWithAuth: (fn: (token: string) => unk
 jest.mock('@/src/utils/notifications', () => ({
   syncStagedAlarms: (...args: unknown[]) => mockSyncStagedAlarms(...args),
   cancelStagedAlarms: jest.fn(async () => {}),
-  sendArrivalCheckAlarm: jest.fn(async () => {}),
-  cancelArrivalCheckAlarm: (key: string) => mockCancelArrivalCheck(key),
-  cancelOrphanArrivalCheckAlarms: jest.fn(async () => {}),
   sendDebugNotification: jest.fn(async () => {}),
   sendErrorAlarm: jest.fn(async () => {}),
 }));
@@ -72,8 +67,8 @@ const response = (status: string) => ({ data: { journey_status: status, preparat
 
 const cases = [
   {
-    name: 'READY', task: READY_GEOFENCE_TASK, identifier: `${KEY}_anchor`, eventType: EXIT, status: 'DEPARTING',
-    register: () => enterReadyGeofenceMode(KEY, ANCHOR.latitude, ANCHOR.longitude, DEST.latitude, DEST.longitude, true, notStale),
+    name: 'READY', task: READY_GEOFENCE_TASK, identifier: KEY, eventType: EXIT, status: 'DEPARTING',
+    register: () => enterReadyGeofenceMode(KEY, ANCHOR.latitude, ANCHOR.longitude, notStale),
     exit: () => exitReadyGeofenceMode(KEY),
   },
   {
@@ -86,11 +81,6 @@ const cases = [
     // 방금 등록한 지오펜스의 재발화는 재등록하지 않으므로 폴링 전환이 일어난다
     register: () => enterMovingGeofenceMode(KEY, DEST.latitude, DEST.longitude, notStale),
     exit: () => exitMovingGeofenceMode(KEY),
-  },
-  {
-    name: 'NEARDEST', task: NEARDEST_GEOFENCE_TASK, identifier: KEY, eventType: EXIT, status: 'READY',
-    register: () => enterNearDestGeofenceMode(KEY, DEST.latitude, DEST.longitude, '회사', notStale),
-    exit: () => exitNearDestGeofenceMode(KEY),
   },
 ];
 
@@ -105,7 +95,6 @@ beforeEach(async () => {
   mockRequest.mockReset();
   mockStartGeofencing.mockReset().mockResolvedValue(undefined);
   mockSyncStagedAlarms.mockReset().mockResolvedValue(undefined);
-  mockCancelArrivalCheck.mockClear();
 });
 
 describe.each(cases)('$name 지오펜스 처리 중 알람 중지', (c) => {
@@ -202,37 +191,17 @@ describe('등록 도중의 알람 중지', () => {
   });
 });
 
-describe('도착 확인 알림 정리', () => {
-  const nearDest = cases[3];
+describe('목적지를 모르는 DEPARTING 진입', () => {
+  it('지오펜스 대신 폴링이 이어받는다', async () => {
+    await enterDepartingGeofenceMode(KEY, ANCHOR.latitude, ANCHOR.longitude, undefined, undefined, notStale);
 
-  async function exitWith(status: string) {
-    await nearDest.register();
-    mockRequest.mockResolvedValue(response(status));
-    await fire(nearDest);
-  }
-
-  it('벗어나도 서버가 NEARDEST면 답할 수 있게 남기고, 이후 정리에서 지운다', async () => {
-    await exitWith('NEARDEST');
-
-    expect(mockCancelArrivalCheck).not.toHaveBeenCalled();
-
-    await nearDest.exit();
-
-    expect(mockCancelArrivalCheck).toHaveBeenCalledWith(KEY);
+    expect(mockStartGeofencing).not.toHaveBeenCalled();
+    expect(await stored(ACTIVE_JOURNEYS_KEY, '[]')).toEqual([7]);
   });
 
-  it.each(['READY', 'ARRIVED'])('서버가 %s면 지운다', async (status) => {
-    await exitWith(status);
+  it('그 사이 중지된 알람은 되살리지 않는다', async () => {
+    await enterDepartingGeofenceMode(KEY, ANCHOR.latitude, ANCHOR.longitude, undefined, undefined, () => true);
 
-    expect(mockCancelArrivalCheck).toHaveBeenCalledWith(KEY);
-  });
-
-  it('통신에 실패하면 남긴다', async () => {
-    await nearDest.register();
-    mockRequest.mockRejectedValue(new Error('offline'));
-    // 폴백 폴링도 실패해 상태를 알 수 없는 경우
-    await fire(nearDest);
-
-    expect(mockCancelArrivalCheck).not.toHaveBeenCalled();
+    expect(await stored(ACTIVE_JOURNEYS_KEY, '[]')).toEqual([]);
   });
 });

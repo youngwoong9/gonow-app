@@ -188,6 +188,14 @@ test('등록 중에 이전 알림을 확인(닫기)해도 새 2차 알람은 등
   expect(await storedIds('j_1')).toHaveLength(1);
 });
 
+test('예약 기록이 남은 알람 키만 돌려준다', async () => {
+  await Promise.all([sync(1, futureTime()), sync(12, futureTime())]);
+  await storage.setItem('gonow_trigger_ids:a_7', '["x"]');
+  await storage.setItem('gonow_trigger_ids:preview', '["y"]');
+
+  expect((await notifications.getStagedAlarmKeys()).sort()).toEqual(['a_7', 'j_1', 'j_12']);
+});
+
 test('로그아웃 전체 정리는 모든 알람의 예약·등록 기록을 지운다', async () => {
   const time = futureTime();
   await Promise.all([sync(1, time), sync(2, futureTime())]);
@@ -202,25 +210,4 @@ test('로그아웃 전체 정리는 모든 알람의 예약·등록 기록을 �
   // 메모리 캐시도 비워져서, 재로그인 후 같은 값이 와도 "이미 등록됨"으로 건너뛰지 않는다
   await sync(1, time);
   expect(await storedIds('j_1')).toHaveLength(2);
-});
-
-describe('도착 확인 알림', () => {
-  it('알람별 고정 ID로 띄우고 미리듣기에는 ID를 주지 않는다', async () => {
-    await notifications.sendArrivalCheckAlarm('회사', 7);
-    await notifications.sendArrivalCheckAlarm('회사', undefined, 3);
-    await notifications.sendArrivalCheckAlarm('미리듣기');
-
-    const ids = notifee.displayNotification.mock.calls.map((call: [{ id?: string }]) => call[0].id);
-    expect(ids).toEqual(['arrival_check:j_7', 'arrival_check:a_3', undefined]);
-  });
-
-  it('추적 대상이 아닌 알람의 확인 알림만 지운다', async () => {
-    notifee.getDisplayedNotifications.mockResolvedValueOnce([
-      { id: 'arrival_check:j_7' }, { id: 'arrival_check:a_3' }, { id: 'n9' },
-    ]);
-
-    await notifications.cancelOrphanArrivalCheckAlarms(['a_3']);
-
-    expect(notifee.cancelNotification.mock.calls).toEqual([['arrival_check:j_7']]);
-  });
 });

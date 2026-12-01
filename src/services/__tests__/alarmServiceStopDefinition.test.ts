@@ -28,7 +28,6 @@ jest.mock('@/src/utils/deviceLogger', () => ({ dlog: jest.fn() }));
 jest.mock('@/src/utils/kakaoMapDeeplink', () => ({}));
 jest.mock('@/src/utils/gpsFix', () => ({}));
 jest.mock('@/modules/foreground-service', () => ({ __esModule: true, default: { start: jest.fn(), stop: jest.fn(), isRunning: () => false } }));
-jest.mock('@/src/tasks/nearDestGeofenceTask', () => ({ exitNearDestGeofenceMode: jest.fn(async () => {}) }));
 jest.mock('@/src/tasks/departingGeofenceTask', () => ({ exitDepartingGeofenceMode: jest.fn(async () => {}) }));
 jest.mock('@/src/tasks/movingGeofenceTask', () => ({ exitMovingGeofenceMode: jest.fn(async () => {}) }));
 jest.mock('@/src/tasks/readyGeofenceTask', () => ({ exitReadyGeofenceMode: jest.fn(async () => {}) }));

@@ -7,27 +7,22 @@ import { Feather, Ionicons } from '@expo/vector-icons';
 import { createMembersApi, AlarmSoundMode as ApiAlarmSoundMode } from '@/src/api/members';
 import {
   AlarmStage,
-  ArrivalCheckSoundMode,
-  DepartureSoundMode,
-  getArrivalCheckSoundMode,
   getDepartureSoundMode,
   requestNotificationPermission,
   sendAlarm,
   sendArrivalAlarm,
-  sendArrivalCheckAlarm,
   sendArrivalConfirmAlarm,
-  setArrivalCheckSoundMode,
   setDepartureSoundMode,
+  SoundMode,
 } from '@/src/utils/notifications';
 
 // 프론트 로컬 모드('sound'|'vibrate'|'silent')와 스프링 AlarmSoundMode('SOUND'|'VIBRATE'|'SILENT') 간 변환
-const toApiMode = (m: ArrivalCheckSoundMode): ApiAlarmSoundMode => m.toUpperCase() as ApiAlarmSoundMode;
-const fromApiMode = (m: ApiAlarmSoundMode): ArrivalCheckSoundMode => m.toLowerCase() as ArrivalCheckSoundMode;
+const toApiMode = (m: SoundMode): ApiAlarmSoundMode => m.toUpperCase() as ApiAlarmSoundMode;
+const fromApiMode = (m: ApiAlarmSoundMode): SoundMode => m.toLowerCase() as SoundMode;
 
-type ToggleMode = 'sound' | 'vibrate' | 'silent';
 const PREVIEW_DESTINATION = '목적지';
 const PREVIEW_NICKNAME = 'XX';
-const MODE_LABELS: Record<ToggleMode, string> = { sound: '소리', vibrate: '진동', silent: '무음' };
+const MODE_LABELS: Record<SoundMode, string> = { sound: '소리', vibrate: '진동', silent: '무음' };
 
 // 소리가 휴대폰의 어느 음량을 따르는지 — 휴대폰 음량 설정 화면의 아이콘과 같은 모양으로 보여준다.
 // 2차만 알람 음량(DepartureAlarmSoundService가 USAGE_ALARM으로 재생), 나머지는 알림 채널이라 알림 음량.
@@ -52,9 +47,9 @@ function ToggleAlarmCard({
   title: string;
   desc: string;
   volume: VolumeStream;
-  mode: ToggleMode;
+  mode: SoundMode;
   loaded: boolean;
-  onSelect: (mode: ToggleMode) => void;
+  onSelect: (mode: SoundMode) => void;
 }) {
   return (
     <View className="bg-input rounded-2xl p-4">
@@ -65,7 +60,7 @@ function ToggleAlarmCard({
       <Text className="text-[13px] text-mutedForeground leading-[19px] mt-1.5">{desc}</Text>
       {Number(Platform.Version) >= 26 && (
         <View className="flex-row mt-2.5 gap-1 bg-input rounded-[14px] p-1">
-          {(Object.keys(MODE_LABELS) as ToggleMode[]).map((m) => (
+          {(Object.keys(MODE_LABELS) as SoundMode[]).map((m) => (
             <TouchableOpacity
               key={m}
               disabled={!loaded}
@@ -86,43 +81,6 @@ function ToggleAlarmCard({
   );
 }
 
-function ArrivalCheckCard() {
-  const [mode, setMode] = useState<ArrivalCheckSoundMode>('sound');
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    getArrivalCheckSoundMode().then((m) => {
-      if (!cancelled) {
-        setMode(m);
-        setLoaded(true);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const handleSelect = async (next: ArrivalCheckSoundMode) => {
-    setMode(next); // 낙관적 업데이트 — 실패해도 다음 발송 때 저장된 값 기준으로 다시 시도되므로 롤백 불필요
-    await setArrivalCheckSoundMode(next).catch(() => {});
-    const { granted } = await requestNotificationPermission();
-    if (!granted) return; // 피드백용이라 별도 안내 없이 조용히 무시
-    await sendArrivalCheckAlarm(PREVIEW_DESTINATION).catch(() => {});
-  };
-
-  return (
-    <ToggleAlarmCard
-      title="도착 확인 알림"
-      volume="notification"
-      desc="목적지 근처에 오면 도착했는지 확인합니다."
-      mode={mode}
-      loaded={loaded}
-      onSelect={handleSelect}
-    />
-  );
-}
-
 const STAGE_TITLES: Record<AlarmStage, string> = {
   1: '경로 갱신 알림(1차)',
   4: '출발 준비 알림(2차)',
@@ -133,7 +91,7 @@ const STAGE_DESCS: Record<AlarmStage, string> = {
 };
 
 function DepartureStageCard({ stage }: { stage: AlarmStage }) {
-  const [mode, setMode] = useState<DepartureSoundMode>('sound');
+  const [mode, setMode] = useState<SoundMode>('sound');
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -149,8 +107,8 @@ function DepartureStageCard({ stage }: { stage: AlarmStage }) {
     };
   }, [stage]);
 
-  const handleSelect = async (next: DepartureSoundMode) => {
-    setMode(next);
+  const handleSelect = async (next: SoundMode) => {
+    setMode(next); // 낙관적 업데이트 — 실패해도 다음 발송 때 저장된 값 기준으로 다시 시도되므로 롤백 불필요
     await setDepartureSoundMode(stage, next).catch(() => {});
     const { granted } = await requestNotificationPermission();
     if (!granted) return;
@@ -180,8 +138,8 @@ function DepartureStageCard({ stage }: { stage: AlarmStage }) {
 // 바뀐 필드만 보내면 나머지는 서버에서 유지) 토글 하나 누를 때마다 그 필드만 딱 보내면 됨 —
 // 다른 쪽 값을 매번 같이 챙겨 보낼 필요가 없어서 두 토글이 서로 완전히 독립적으로 동작함.
 function ArrivalGroupCards() {
-  const [expectedMode, setExpectedMode] = useState<ArrivalCheckSoundMode>('sound');
-  const [completeMode, setCompleteMode] = useState<ArrivalCheckSoundMode>('sound');
+  const [expectedMode, setExpectedMode] = useState<SoundMode>('sound');
+  const [completeMode, setCompleteMode] = useState<SoundMode>('sound');
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -202,7 +160,7 @@ function ArrivalGroupCards() {
     };
   }, []);
 
-  const handleSelect = async (field: 'expected' | 'complete', next: ArrivalCheckSoundMode) => {
+  const handleSelect = async (field: 'expected' | 'complete', next: SoundMode) => {
     if (field === 'expected') setExpectedMode(next);
     else setCompleteMode(next);
 
@@ -265,7 +223,6 @@ export default function AlarmSoundSettingsScreen() {
         <DepartureStageCard stage={4} />
 
         <Text className="text-[13px] font-bold text-mutedForeground mt-2 mb-0.5">도착</Text>
-        <ArrivalCheckCard />
         <ArrivalGroupCards />
       </ScrollView>
     </SafeAreaView>

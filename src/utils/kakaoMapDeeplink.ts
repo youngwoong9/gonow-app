@@ -57,13 +57,8 @@ export async function openKakaoMapRoute(
 
   let origin: LatLng;
   try {
-    // 이 버튼은 어쩌다 한 번 누르는 수동 액션이라(READY/DEPARTING/NEARDEST는 애초에
-    // 폴링을 안 하고, MOVING도 폴링 주기가 3초~5분으로 가변적이라 캐시 신선도를 보장 못함
-    // — journey-state-machine.md 참고) 캐시를 아예 안 쓰고 매번 새로 GPS를 잡는다.
-    // 몇 초 지연은 이 사용 빈도에서 감수할 만한 트레이드오프 — 기왕 매번 새로 잡는 김에
-    // 기본값(Balanced, ~100m)이 아니라 High로 정확도를 올린다. NEARDEST 100m/카카오
-    // result_code 104(5m 이내 거부) 같은 좁은 임계값들과 비교하면 Balanced의 오차가
-    // 결코 작지 않다(버그48 참고).
+    // 지오펜스 구간에는 최신 위치 캐시가 없어 매번 새로 측정한다. Balanced(~100m 오차)는
+    // 카카오의 5m 이내 거부(result_code 104) 같은 좁은 임계값에 비해 커서 High를 쓴다.
     const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
     origin = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
   } catch {

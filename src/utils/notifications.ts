@@ -25,17 +25,19 @@ import { emitSecondAlarmDelivered } from '@/src/services/alarmEvents';
 export type AlarmStage = 1 | 4;
 export type AlarmType = 'personal' | 'group' | 'lastTransit';
 
+export type SoundMode = 'sound' | 'vibrate' | 'silent';
+
 // 도착 예정/완료는 FCM이라 앱이 완전히 꺼진 상태에서도 OS가 직접 채널ID로 표시함 — 그래서
 // 로컬 AsyncStorage 토글이 아니라 스프링(MemberSetting.arrivalExpectedSoundMode/
 // arrivalCompleteSoundMode, PATCH /api/members/me/arrival-sound)이 선호도를 들고 있다가
 // 발송 시점에 알맞은 채널ID를 골라 보낸다. 채널ID 문자열은 스프링 ArrivalChannel.getChannelId()
 // 조합 결과와 반드시 일치해야 함 — 절대 임의로 바꾸지 말 것.
-export const ARRIVAL_EXPECTED_CHANNEL_IDS: Record<ArrivalCheckSoundMode, string> = {
+export const ARRIVAL_EXPECTED_CHANNEL_IDS: Record<SoundMode, string> = {
   sound: 'gonow-arrival-expected-sound',
   vibrate: 'gonow-arrival-expected-vibrate',
   silent: 'gonow-arrival-expected-silent',
 };
-export const ARRIVAL_COMPLETE_CHANNEL_IDS: Record<ArrivalCheckSoundMode, string> = {
+export const ARRIVAL_COMPLETE_CHANNEL_IDS: Record<SoundMode, string> = {
   sound: 'gonow-arrival-complete-sound',
   vibrate: 'gonow-arrival-complete-vibrate',
   silent: 'gonow-arrival-complete-silent',
@@ -91,14 +93,14 @@ async function saveTriggerIds(key: string, ids: string[]): Promise<void> {
   try {
     const prev = await loadTriggerIds(key);
     await AsyncStorage.setItem(TRIGGER_IDS_PREFIX + key, JSON.stringify([...prev, ...ids]));
-    dlog('NEARDEST', `[trigger] 저장 완료 — key:${key} ids:${ids}`);
+    dlog('ALARM', `[trigger] 저장 완료 — key:${key} ids:${ids}`);
   } catch (e) {
-    dlog('NEARDEST', `[trigger] 저장 실패 — key:${key} ${e}`);
+    dlog('ALARM', `[trigger] 저장 실패 — key:${key} ${e}`);
   }
 }
 
 // keepFingerprint: true — 사용자가 2차를 명시적으로 확인(경로 보기/닫기/스와이프)한
-// 경우에 쓴다. 지문을 지우면 안 되는 이유: DEPARTING/NEARDEST 구간엔 GPS 폴링이 계속
+// 경우에 쓴다. 지문을 지우면 안 되는 이유: DEPARTING 구간엔 GPS 폴링이 계속
 // 돌고 있어서, 지문이 사라진 채로 다음 폴링이 (변화 없는) 동일한 departureAlarmTime을
 // 다시 받으면 "새로운 값"으로 오판해 2차를 곧바로 재등록해버린다 — "닫기를 눌렀는데
 // 몇 초 뒤 알림이 다시 뜨는" 버그의 원인이었다(2026-09-21 실기기 확인). 지문을 그대로
@@ -124,7 +126,7 @@ async function cancelAndRemoveTriggerIds(key: string, keepFingerprint = false): 
     // 비어 있으면(NO_ROUTE가 이어지는 동안 폴링마다 호출되는 경우 등) 쓰기를 건너뛴다.
     // return이 아니라 if인 이유 — 아래 fingerprint 정리는 그대로 실행돼야 한다.
     if (ids.length > 0) {
-      dlog('NEARDEST', `[trigger] 취소 시도 — key:${key} ids:${ids}`);
+      dlog('ALARM', `[trigger] 취소 시도 — key:${key} ids:${ids}`);
       // cancelTriggerNotification()은 "아직 안 울린 예약"만 취소한다 — 이미 발송돼 상단바에
       // 떠 있는 알림(예: 2차가 이미 울린 뒤 "닫기"를 누른 경우)은 지워지지 않고 그대로 남아서,
       // 사용자가 그 알림을 다시 탭하면 선택 화면이 또 뜨는 버그가 있었다(2026-09-21 실기기
@@ -143,16 +145,16 @@ async function cancelAndRemoveTriggerIds(key: string, keepFingerprint = false): 
       results.forEach((r, i) => {
         if (r.status === 'rejected') {
           const id = ids[Math.floor(i / cancelCalls.length)];
-          dlog('NEARDEST', `[trigger] ${cancelCalls[i % cancelCalls.length]} 실패 — id:${id} ${r.reason}`);
+          dlog('ALARM', `[trigger] ${cancelCalls[i % cancelCalls.length]} 실패 — id:${id} ${r.reason}`);
         }
       });
       await AsyncStorage.removeItem(TRIGGER_IDS_PREFIX + key);
-      dlog('NEARDEST', `[trigger] 취소 완료 — key:${key}`);
+      dlog('ALARM', `[trigger] 취소 완료 — key:${key}`);
     } else {
-      dlog('NEARDEST', `[trigger] 취소 시도 — key:${key} 저장된 예약 없음`);
+      dlog('ALARM', `[trigger] 취소 시도 — key:${key} 저장된 예약 없음`);
     }
   } catch (e) {
-    dlog('NEARDEST', `[trigger] 취소 처리 실패 — key:${key} ${e}`);
+    dlog('ALARM', `[trigger] 취소 처리 실패 — key:${key} ${e}`);
   }
   // keepFingerprint가 아니면 지문(fingerprint)도 무효화 — syncStagedAlarms()가 재등록
   // 직전에 호출하는 경우엔 바로 뒤에서 새 지문을 다시 씀, 완전히 정리하는
@@ -180,7 +182,7 @@ type StagingFingerprint = {
   acknowledged?: boolean;
 };
 
-// DEPARTING/NEARDEST 구간엔 폴링(짧으면 10~30초)마다 읽는데 대부분 "변경 없음"으로 끝나므로
+// DEPARTING 구간엔 폴링(짧으면 10~30초)마다 읽는데 대부분 "변경 없음"으로 끝나므로
 // 메모리에 캐싱한다. null은 "저장된 지문 없음"을 확인했다는 뜻(다시 읽지 않음).
 const stagingFingerprintCache = new Map<string, StagingFingerprint | null>();
 
@@ -191,7 +193,7 @@ async function loadStagingFingerprint(key: string): Promise<StagingFingerprint |
     const raw = await AsyncStorage.getItem(STAGING_FINGERPRINT_PREFIX + key);
     fingerprint = raw ? JSON.parse(raw) : null;
   } catch (e) {
-    dlog('NEARDEST', `[fingerprint] 읽기 실패 — key:${key} ${e}`);
+    dlog('ALARM', `[fingerprint] 읽기 실패 — key:${key} ${e}`);
   }
   stagingFingerprintCache.set(key, fingerprint);
   return fingerprint;
@@ -202,7 +204,7 @@ async function saveStagingFingerprint(key: string, fingerprint: StagingFingerpri
   try {
     await AsyncStorage.setItem(STAGING_FINGERPRINT_PREFIX + key, JSON.stringify(fingerprint));
   } catch (e) {
-    dlog('NEARDEST', `[fingerprint] 저장 실패 — key:${key} ${e}`);
+    dlog('ALARM', `[fingerprint] 저장 실패 — key:${key} ${e}`);
   }
 }
 
@@ -212,7 +214,7 @@ async function clearStagingFingerprint(key: string): Promise<void> {
   try {
     await AsyncStorage.removeItem(STAGING_FINGERPRINT_PREFIX + key);
   } catch (e) {
-    dlog('NEARDEST', `[fingerprint] 삭제 실패 — key:${key} ${e}`);
+    dlog('ALARM', `[fingerprint] 삭제 실패 — key:${key} ${e}`);
   }
 }
 
@@ -262,7 +264,7 @@ export async function handleSecondAlarmLifecycle(type: EventType, detail: EventD
   // 스와이프·전체 지우기로 사라져도 [닫기]처럼 소리를 멈춘다. dismiss 이벤트에서 data가 유실될 수 있어 채널ID도 본다
   const channelId = detail.notification?.android?.channelId;
   if (type === EventType.DISMISSED && (data?.stage === '4' || channelId === SECOND_ALARM_CHANNEL_ID)) {
-    dlog('NEARDEST', `[알람] 2차 알림 DISMISSED — channelId:${channelId} data:${JSON.stringify(data)}`);
+    dlog('ALARM', `[알람] 2차 알림 DISMISSED — channelId:${channelId} data:${JSON.stringify(data)}`);
     stopSecondAlarmSound(secondAlarmKeyFromNotificationData(data), false);
     const key = alarmKeyFromNotificationData(data);
     if (key) await cancelStagedAlarms(key, true);
@@ -280,7 +282,7 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
   // 진단용(2026-09-21) — 필터링 전에 원본 이벤트를 전부 남긴다. 앱이 완전히 종료된 상태에서
   // 2차 풀스크린이 잠금화면 자동실행될 때 이 헤드리스 핸들러가 타는지, EventType이 뭔지
   // 확인하기 위함. 원인 파악 후 정리할 것.
-  dlog('NEARDEST', `[알람] onBackgroundEvent 수신 — type:${type} pressActionId:${detail.pressAction?.id} notifId:${detail.notification?.id} data:${JSON.stringify(detail.notification?.data)}`);
+  dlog('ALARM', `[알람] onBackgroundEvent 수신 — type:${type} pressActionId:${detail.pressAction?.id} notifId:${detail.notification?.id} data:${JSON.stringify(detail.notification?.data)}`);
 
   await handleSecondAlarmLifecycle(type, detail);
   if (type !== EventType.ACTION_PRESS) return;
@@ -288,14 +290,6 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
   const actionId = detail.pressAction?.id;
   const notifId = detail.notification?.id;
   const data = detail.notification?.data;
-
-  if (actionId === 'arrival-yes' || actionId === 'arrival-no') {
-    if (!notifId) return;
-    // 정적으로 가져오면 backgroundLocationTask와 순환 참조가 된다
-    const { handleArrivalAnswer } = await import('@/src/services/arrivalAnswer');
-    await handleArrivalAnswer(actionId, notifId, data);
-    return;
-  }
 
   // 2차 알림은 tag(=알람 키)를 달고 표시돼 tag까지 맞춰야 지워진다
   if (notifId) await notifee.cancelNotification(notifId, data?.stage === '4' ? secondAlarmKeyFromNotificationData(data) ?? undefined : undefined);
@@ -305,7 +299,7 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
   if (actionId === 'view-route') {
     // 앱이 백그라운드/종료 상태였으면 이 경로로 온다. notifee가 MainActivity를 올리므로
     // MainCalendarScreen이 읽을 pending target을 여기서 써둬야 카드 화면까지 이어진다.
-    dlog('NEARDEST', `2차 알람 경로보기(백그라운드) — key:${storageKey}`);
+    dlog('ALARM', `2차 알람 경로보기(백그라운드) — key:${storageKey}`);
     await acknowledgeSecondAlarm(storageKey);
     const kind = data?.alarmType as AlarmType | undefined;
     const id = Number(data?.journeyId ?? data?.appointmentId);
@@ -316,7 +310,7 @@ notifee.onBackgroundEvent(async ({ type, detail }) => {
   }
 
   if (actionId === 'close') {
-    dlog('NEARDEST', `2차 알람 닫기(백그라운드) — key:${storageKey}`);
+    dlog('ALARM', `2차 알람 닫기(백그라운드) — key:${storageKey}`);
     await acknowledgeSecondAlarm(storageKey);
     // notifee는 액션 처리만으로 MainActivity를 띄운다 — 헤드리스 경로면 앱을 보고 있던 게 아니므로
     // 원래 화면으로 돌려보낸다. exitApp()과 달리 프로세스를 죽이지 않아 위치 추적에 영향이 없다.
@@ -347,50 +341,16 @@ function bigTextStyle(text: string) {
 }
 
 const ARRIVAL_SOUND_RAW_NAME = 'arrived';
-const ARRIVAL_CHECK_MESSAGE = '목적지에 진입했습니다. 도착하셨나요?';
 
-// 도착 여부 확인은 100% 로컬 트리거(지오펜싱 태스크가 직접 호출)라 OS 채널 설정 화면 대신
-// 앱 자체 소리/진동/무음 3-way 토글로 대체함 — MediaStore 등록(버그27) 없이 번들 raw
-// 사운드만으로 충분함(어차피 OS "직접 설정" 화면으로 안 보낼 거라 시스템 사운드 목록에
-// 노출시킬 필요가 없고, 그만큼 사용자가 실수로 지울 위험도 없음). 채널 3개를 미리 다 만들어
-// 두고 실제 발송 시점에 저장된 모드에 맞는 채널ID만 골라 쓰는 방식 — 안드로이드 채널은
-// 한 번 만들면 sound/vibration을 다시 못 바꾸므로, "바뀔 필요 없는" 채널 3개를 준비해두는 것.
-export type ArrivalCheckSoundMode = 'sound' | 'vibrate' | 'silent';
-const ARRIVAL_CHECK_CHANNEL_IDS: Record<ArrivalCheckSoundMode, string> = {
-  sound: 'gonow-arrival-check-sound',
-  vibrate: 'gonow-arrival-check-vibrate',
-  silent: 'gonow-arrival-check-silent',
-};
-const ARRIVAL_CHECK_MODE_KEY = 'gonow_arrival_check_sound_mode';
-const DEFAULT_ARRIVAL_CHECK_MODE: ArrivalCheckSoundMode = 'sound';
-
-export async function getArrivalCheckSoundMode(): Promise<ArrivalCheckSoundMode> {
-  try {
-    const raw = await AsyncStorage.getItem(ARRIVAL_CHECK_MODE_KEY);
-    if (raw === 'sound' || raw === 'vibrate' || raw === 'silent') return raw;
-    dlog('NEARDEST', `[도착여부확인 소리] getArrivalCheckSoundMode — 저장된 값 없음/비정상값(raw:${raw}) → 기본값(${DEFAULT_ARRIVAL_CHECK_MODE}) 사용`);
-  } catch (e) {
-    dlog('NEARDEST', `[도착여부확인 소리] getArrivalCheckSoundMode 읽기 실패 ${e} → 기본값(${DEFAULT_ARRIVAL_CHECK_MODE}) 사용`);
-  }
-  return DEFAULT_ARRIVAL_CHECK_MODE;
-}
-
-export async function setArrivalCheckSoundMode(mode: ArrivalCheckSoundMode): Promise<void> {
-  dlog('NEARDEST', `[도착여부확인 소리] setArrivalCheckSoundMode — mode:${mode}`);
-  await AsyncStorage.setItem(ARRIVAL_CHECK_MODE_KEY, mode);
-}
-
-// 출발 알람(1차/2차)도 도착 여부 확인과 동일한 이유(100% 로컬 트리거)로 OS 채널 설정 화면
-// 대신 앱 자체 소리/진동/무음 토글로 대체 — 1차/2차 독립된 값을 저장해서 예를 들어
-// 2차만 소리 켜두고 1차는 무음으로 두는 것도 가능함.
-export type DepartureSoundMode = 'sound' | 'vibrate' | 'silent';
+// 출발 알람(1차/2차)은 100% 로컬 트리거라 OS 채널 설정 화면 대신 앱 자체 소리/진동/무음 토글을
+// 쓰고, 단계별로 값을 따로 저장한다.
 const DEPARTURE_MODE_KEY_PREFIX = 'gonow_departure_sound_mode_';
-const DEFAULT_DEPARTURE_MODE: DepartureSoundMode = 'sound';
+const DEFAULT_DEPARTURE_MODE: SoundMode = 'sound';
 
 // 번들 사운드 파일을 alarm_first로 개명하면서 채널ID도 같이 바꿨다 — 안드로이드 채널은 한 번
 // 만들면 sound를 못 바꾸므로, 기존 채널ID를 그대로 쓰면 새 사운드 파일이 이미 설치된 기기에는
 // 반영되지 않는다. 옛 채널ID는 ensureChannels()의 레거시 정리 목록으로 넘긴다.
-const FIRST_ALARM_CHANNEL_IDS: Record<DepartureSoundMode, string> = {
+const FIRST_ALARM_CHANNEL_IDS: Record<SoundMode, string> = {
   sound: 'gonow-alarm-first-sound',
   vibrate: 'gonow-alarm-first-vibrate',
   silent: 'gonow-alarm-first-silent',
@@ -402,7 +362,7 @@ const FIRST_ALARM_VIBRATE_PATTERN = [100, 250, 250, 250];
 // 직접 내므로, 채널이 소리를 내면 두 소리가 겹친다. DepartureAlarmState.kt의 SECOND_ALARM_CHANNEL_ID와 같은 값.
 export const SECOND_ALARM_CHANNEL_ID = 'gonow-alarm-second-silent';
 
-export async function getDepartureSoundMode(stage: AlarmStage): Promise<DepartureSoundMode> {
+export async function getDepartureSoundMode(stage: AlarmStage): Promise<SoundMode> {
   try {
     const raw = await AsyncStorage.getItem(`${DEPARTURE_MODE_KEY_PREFIX}${stage}`);
     if (raw === 'sound' || raw === 'vibrate' || raw === 'silent') return raw;
@@ -410,7 +370,7 @@ export async function getDepartureSoundMode(stage: AlarmStage): Promise<Departur
   return DEFAULT_DEPARTURE_MODE;
 }
 
-export async function setDepartureSoundMode(stage: AlarmStage, mode: DepartureSoundMode): Promise<void> {
+export async function setDepartureSoundMode(stage: AlarmStage, mode: SoundMode): Promise<void> {
   await AsyncStorage.setItem(`${DEPARTURE_MODE_KEY_PREFIX}${stage}`, mode);
 }
 
@@ -451,26 +411,6 @@ async function ensureChannels(): Promise<void> {
 
   await Promise.all([
     ...departureChannelPromises,
-
-    notifee.createChannel({
-      id: ARRIVAL_CHECK_CHANNEL_IDS.sound,
-      name: 'GoNow 도착 여부 확인 (소리)',
-      importance: AndroidImportance.HIGH,
-      sound: ARRIVAL_SOUND_RAW_NAME,
-      vibration: true,
-    }),
-    notifee.createChannel({
-      id: ARRIVAL_CHECK_CHANNEL_IDS.vibrate,
-      name: 'GoNow 도착 여부 확인 (진동)',
-      importance: AndroidImportance.HIGH,
-      vibration: true,
-    }),
-    notifee.createChannel({
-      id: ARRIVAL_CHECK_CHANNEL_IDS.silent,
-      name: 'GoNow 도착 여부 확인 (무음)',
-      importance: AndroidImportance.HIGH,
-      vibration: false,
-    }),
 
     notifee.createChannel({
       id: ARRIVAL_EXPECTED_CHANNEL_IDS.sound,
@@ -677,75 +617,13 @@ export async function sendAlarm(
   return scheduleFutureAlarm(type, stage, destination, Date.now() - 1000, journeyId, appointmentId, deadlineTime, undefined, undefined, undefined, undefined, prepStartTime);
 }
 
-const ARRIVAL_CHECK_ID_PREFIX = 'arrival_check:';
-
-export async function cancelArrivalCheckAlarm(key: string): Promise<void> {
-  await notifee.cancelNotification(ARRIVAL_CHECK_ID_PREFIX + key)
-    .catch((e) => dlog('NEARDEST', `[도착여부확인] 알림 취소 실패 — key:${key} ${e}`));
-}
-
-// 추적 대상이 아닌 알람의 확인 알림 — 도착 푸시를 못 받았거나 지오펜스가 먼저 풀린 경우까지 지운다
-export async function cancelOrphanArrivalCheckAlarms(activeKeys: string[]): Promise<void> {
-  const active = new Set(activeKeys);
-  try {
-    const displayed = await notifee.getDisplayedNotifications();
-    for (const { id } of displayed) {
-      if (!id?.startsWith(ARRIVAL_CHECK_ID_PREFIX)) continue;
-      const key = id.slice(ARRIVAL_CHECK_ID_PREFIX.length);
-      if (active.has(key)) continue;
-      dlog('NEARDEST', `[도착여부확인] 추적 대상이 아닌 알림 취소 — key:${key}`);
-      await cancelArrivalCheckAlarm(key);
-    }
-  } catch (e) {
-    dlog('NEARDEST', `[도착여부확인] 표시 중 알림 조회 실패 — ${e}`);
-  }
-}
-
-export async function sendArrivalCheckAlarm(
-  destination: string,
-  journeyId?: number,
-  appointmentId?: number,
-): Promise<string> {
-  await ensureChannels();
-  const mode = await getArrivalCheckSoundMode();
-  dlog('NEARDEST', `[도착여부확인 소리] sendArrivalCheckAlarm — mode:${mode} channelId:${ARRIVAL_CHECK_CHANNEL_IDS[mode]} journeyId:${journeyId} appointmentId:${appointmentId}`);
-  const data = {
-    ...(journeyId != null && { journeyId: String(journeyId) }),
-    ...(appointmentId != null && { appointmentId: String(appointmentId) }),
-  };
-  const key = alarmKeyFromNotificationData(data);
-  return notifee.displayNotification({
-    // 알람별 고정 ID라야 응답 없이 끝난 알람의 알림을 나중에 지울 수 있다(미리듣기는 알람이 없다)
-    ...(key && { id: ARRIVAL_CHECK_ID_PREFIX + key }),
-    title: withDestination('도착 확인 알림', destination),
-    body: ARRIVAL_CHECK_MESSAGE,
-    data,
-    android: {
-      channelId: ARRIVAL_CHECK_CHANNEL_IDS[mode],
-      importance: AndroidImportance.HIGH,
-      style: bigTextStyle(ARRIVAL_CHECK_MESSAGE),
-      pressAction: { id: 'default', launchActivity: 'default' },
-      actions: [
-        {
-          title: '예',
-          pressAction: { id: 'arrival-yes', launchActivity: 'default' },
-        },
-        {
-          title: '아니오',
-          pressAction: { id: 'arrival-no' },
-        },
-      ],
-    },
-  });
-}
-
 // 실제 FCM 표시는 스프링이 보낸 채널ID(_layout.tsx의 포그라운드 핸들러)를 그대로 쓰고, 이
 // 함수는 설정 화면/디버그 화면의 로컬 미리듣기 전용이라 mode를 인자로 받음(서버 동기화 X).
 // 본문은 ParticipantService.java가 보내는 실제 문구와 똑같이 맞춘다.
 export async function sendArrivalConfirmAlarm(
   nickname: string,
   arrivalTime: string,
-  mode: ArrivalCheckSoundMode = 'sound',
+  mode: SoundMode = 'sound',
 ): Promise<string> {
   await ensureChannels();
   return notifee.displayNotification({
@@ -762,7 +640,7 @@ export async function sendArrivalConfirmAlarm(
 export async function sendArrivalAlarm(
   memberName: string,
   arrivalTime: string,
-  mode: ArrivalCheckSoundMode = 'sound',
+  mode: SoundMode = 'sound',
 ): Promise<void> {
   await ensureChannels();
   await notifee.displayNotification({
@@ -900,6 +778,15 @@ export async function scheduleFutureAlarm(
 // 취소·재등록을 반복하지 않음(이게 예전 중복 발송/메시지 고착 버그의 근본 원인이었음).
 const stagingLocks = new Map<string, Promise<void>>();
 
+function stagedKeysIn(storageKeys: readonly string[]): string[] {
+  return storageKeys.filter(k => k.startsWith(TRIGGER_IDS_PREFIX)).map(k => k.slice(TRIGGER_IDS_PREFIX.length));
+}
+
+// 예약 기록이 남은 알람 키('j_N' | 'a_N')
+export async function getStagedAlarmKeys(): Promise<string[]> {
+  return stagedKeysIn(await AsyncStorage.getAllKeys()).filter(k => /^[ja]_\d+$/.test(k));
+}
+
 // 로그아웃 전용 — 알람 관리 객체(runner)가 없는 헤드리스 컨텍스트에서도 남은 예약을 키와 무관하게 전부 지운다
 export async function cancelAllStagedAlarms(): Promise<void> {
   let storageKeys: readonly string[] = [];
@@ -908,7 +795,7 @@ export async function cancelAllStagedAlarms(): Promise<void> {
   } catch (e) {
     dlog('AUTH', `[cancelAllStagedAlarms] 저장 키 목록 조회 실패 — ${e}`);
   }
-  const keys = storageKeys.filter(k => k.startsWith(TRIGGER_IDS_PREFIX)).map(k => k.slice(TRIGGER_IDS_PREFIX.length));
+  const keys = stagedKeysIn(storageKeys);
   dlog('AUTH', `[cancelAllStagedAlarms] 예약 알람 전체 취소 — keys:${keys.join(',') || '-'}`);
   for (const key of keys) {
     await cancelStagedAlarms(key).catch(() => {});
@@ -960,7 +847,7 @@ export async function syncStagedAlarms(
   const cancelRequestsAtCall = cancelRequests.get(key);
   return withStagingLock(key, async () => {
     if (isStale()) {
-      dlog('NEARDEST', `[알람] syncStagedAlarms — key:${key} 그 사이 알람 중지/재시작, 등록 안 함`);
+      dlog('ALARM', `[알람] syncStagedAlarms — key:${key} 그 사이 알람 중지/재시작, 등록 안 함`);
       return;
     }
     const prev = await loadStagingFingerprint(key);
@@ -973,7 +860,7 @@ export async function syncStagedAlarms(
     // 실제로 살아있으면 스킵하고, 둘 다 아닐 때만(진짜 유실) 재등록한다.
     const sameFingerprint = !!prev && prev.departureAlarmTime === departureAlarmTime;
     if (sameFingerprint && (prev!.acknowledged || (await isAnyTriggerIdAlive(key)))) {
-      dlog('NEARDEST', `[알람] syncStagedAlarms — key:${key} 지문 동일, 재등록 스킵`);
+      dlog('ALARM', `[알람] syncStagedAlarms — key:${key} 지문 동일, 재등록 스킵`);
       return;
     }
 
@@ -987,7 +874,7 @@ export async function syncStagedAlarms(
     await cancelAndRemoveTriggerIds(key);
     await saveStagingFingerprint(key, { departureAlarmTime });
 
-    dlog('NEARDEST', `[알람] key:${key} 경로 재계산 감지 — 1차 즉시 발송, 2차 예약:${new Date(alarmTime).toLocaleTimeString('ko-KR', { hour12: false })} 마감:${new Date(deadlineTime).toLocaleTimeString('ko-KR', { hour12: false })}`);
+    dlog('ALARM', `[알람] key:${key} 경로 재계산 감지 — 1차 즉시 발송, 2차 예약:${new Date(alarmTime).toLocaleTimeString('ko-KR', { hour12: false })} 마감:${new Date(deadlineTime).toLocaleTimeString('ko-KR', { hour12: false })}`);
 
     try {
       // 1차: 이 함수가 (지문이 바뀐 채) 호출됐다는 것 자체가 "경로 재계산" 이벤트라, 스케줄
@@ -1006,7 +893,7 @@ export async function syncStagedAlarms(
 
       // 뒤에 줄 선 취소가 어차피 지우므로, 풀스크린이 잠깐 뜨지 않게 등록 자체를 건너뛴다
       if (cancelRequests.get(key) !== cancelRequestsAtCall) {
-        dlog('NEARDEST', `[알람] syncStagedAlarms — key:${key} 등록 중 취소 요청, 2차 등록 안 함`);
+        dlog('ALARM', `[알람] syncStagedAlarms — key:${key} 등록 중 취소 요청, 2차 등록 안 함`);
         return;
       }
 
@@ -1014,9 +901,9 @@ export async function syncStagedAlarms(
       // scheduleFutureAlarm이 알아서 즉시 발송으로 처리한다. deadlineTime(절대 시각)을 그대로
       // 넘겨서 알림 문구("출발 마감 시각: 오후 N시 M분")와 풀스크린 카운트다운 둘 다에 쓴다.
       const ids = await scheduleFutureAlarm(type, 4, destination, alarmTime, journeyId, appointmentId, deadlineTime, destLat, destLng, transportMode, isLastMode);
-      dlog('NEARDEST', `[알람] syncStagedAlarms 등록 완료 — key:${key} 2차ids:${ids}`);
+      dlog('ALARM', `[알람] syncStagedAlarms 등록 완료 — key:${key} 2차ids:${ids}`);
     } catch (e) {
-      dlog('NEARDEST', `[알람] syncStagedAlarms 등록 실패 ${e}`);
+      dlog('ALARM', `[알람] syncStagedAlarms 등록 실패 ${e}`);
     }
   });
 }

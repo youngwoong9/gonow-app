@@ -1,4 +1,4 @@
-import { emitAlarmLocationUpdate, forgetAlarmState } from '@/src/services/alarmEvents';
+import { emitAlarmLocationUpdate, forgetAlarmState, syncAlarmListWithServer } from '@/src/services/alarmEvents';
 import { useCalendarStore } from '@/src/store/calendarStore';
 
 const version = () => useCalendarStore.getState().alarmVersion;
@@ -52,5 +52,33 @@ describe('알람 상태 신호의 목록 갱신', () => {
     emitAlarmLocationUpdate(ready);
 
     expect(version()).toBe(before + 1);
+  });
+});
+
+// 지난 조회 결과를 모듈이 기억하므로 순서대로 이어지는 한 흐름으로 검증한다
+describe('서버 목록 비교에 따른 화면 갱신', () => {
+  const list = [{ appointment_id: 1 }, { appointment_id: 2 }];
+
+  it('처음과 변화가 없을 때는 갱신하지 않고, 목록이 달라지면 갱신한다', () => {
+    const before = version();
+
+    expect(syncAlarmListWithServer(list)).toBe(false);
+    expect(syncAlarmListWithServer(list)).toBe(false);
+    expect(version()).toBe(before);
+
+    expect(syncAlarmListWithServer([list[0]])).toBe(true);
+    expect(version()).toBe(before + 1);
+    expect(syncAlarmListWithServer([list[0]])).toBe(false);
+  });
+
+  it('그사이 화면이 다시 읽었으면 서버 목록이 같아 보여도 한 번 갱신한다', () => {
+    syncAlarmListWithServer(list);
+    // 앱에서 약속에 참여한 뒤, 삭제 푸시를 놓쳐 서버 목록이 원래대로 돌아온 경우
+    useCalendarStore.getState().bumpAlarmVersion();
+    const before = version();
+
+    expect(syncAlarmListWithServer(list)).toBe(true);
+    expect(version()).toBe(before + 1);
+    expect(syncAlarmListWithServer(list)).toBe(false);
   });
 });

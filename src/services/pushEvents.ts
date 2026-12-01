@@ -2,17 +2,14 @@ import {
   abandonTracking,
   addActiveId,
   captureTrackingSession,
-  completeArrivalsFromPush,
-  getAlarmNavInfo,
   pollOnceNow,
   releaseTracking,
   resetPollingState,
+  resumeKeyPolling,
   saveAlarmNavInfo,
   startGpsPolling,
   type AlarmNavInfo,
 } from '@/src/tasks/backgroundLocationTask';
-import { getReadyAnchor, exitReadyGeofenceMode } from '@/src/tasks/readyGeofenceTask';
-import { enterDepartingGeofenceMode } from '@/src/tasks/departingGeofenceTask';
 import { alarmService } from '@/src/services/alarmService';
 import { emitAppointmentGone, type AppointmentGoneReason } from '@/src/services/alarmEvents';
 import { callWithAuth, verifySessionOnRevokeSignal, xhrJson } from '@/src/api/client';
@@ -159,21 +156,13 @@ async function startTodaysAlarms(journeyIds: number[], appointmentIds: number[],
   useCalendarStore.getState().bumpAlarmVersion();
 }
 
-// 백그라운드는 FCM 시점에 위치를 새로 재지 않고, READY 지오펜스에 들어갈 때 찍어 둔 앵커로 바로 DEPARTING 지오펜스를 건다.
-async function handOffToDeparting(key: string, journeyId?: number, appointmentId?: number): Promise<void> {
+// 서버 스케줄러는 좌표 없이 DEPARTING으로 바꾼다 — 지금 위치를 보내야 출발지가 정해지고 그 자리에 지오펜스가 걸린다.
+async function sendDepartingPosition(journeyId?: number, appointmentId?: number): Promise<void> {
+  const key = journeyId != null ? `j_${journeyId}` : `a_${appointmentId}`;
   const isStale = captureTrackingSession(key);
-  const anchor = await getReadyAnchor(key);
-  if (!anchor) {
-    // READY 지오펜스가 없던 경우(등록 실패 등)는 폴링이 이어받는다
-    dlog('READY', `key:${key} 캐시된 앵커 없음 — 폴링으로 폴백`);
-    await addActiveId(journeyId, appointmentId, isStale);
-    await startGpsPolling().catch(() => {});
-    return;
-  }
-  const nav = await getAlarmNavInfo(key);
-  dlog('READY', `key:${key} departing_transition — 캐시된 앵커(${anchor.latitude.toFixed(6)}, ${anchor.longitude.toFixed(6)})로 DEPARTING 지오펜스 전환`);
-  await exitReadyGeofenceMode(key).catch(() => {});
-  await enterDepartingGeofenceMode(key, anchor.latitude, anchor.longitude, nav?.destLat, nav?.destLng, isStale);
+  // 먼저 추적 목록에 넣는다 — 호출이 폴링 유지로 끝나거나 태스크가 도중에 끊겨도 구독이 이어받는다.
+  await resumeKeyPolling(journeyId, appointmentId, false, isStale);
+  await pollOnceNow(key, 'departing_transition', isStale);
 }
 
 async function applyDepartingTransition(journeyIds: number[], appointmentIds: number[], inForeground: boolean): Promise<void> {
@@ -184,8 +173,8 @@ async function applyDepartingTransition(journeyIds: number[], appointmentIds: nu
     return;
   }
   await Promise.all([
-    ...journeyIds.map((id) => handOffToDeparting(`j_${id}`, id, undefined)),
-    ...appointmentIds.map((id) => handOffToDeparting(`a_${id}`, undefined, id)),
+    ...journeyIds.map((id) => sendDepartingPosition(id, undefined)),
+    ...appointmentIds.map((id) => sendDepartingPosition(undefined, id)),
   ]);
 }
 
@@ -221,8 +210,6 @@ function resolveHandler(data: Record<string, unknown>, inForeground: boolean): (
       return () => leaveAppointment(appointmentId, event === 'appointment_deleted' ? 'deleted' : 'removed');
     }
   }
-
-  if (event === 'auto_arrived') return () => completeArrivalsFromPush(data);
 
   const journeyIds = parseIdList(data.journey_ids);
   const appointmentIds = parseIdList(data.appointment_ids);

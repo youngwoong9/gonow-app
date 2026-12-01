@@ -3,12 +3,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { dlog } from '@/src/utils/deviceLogger';
 
-// AT/RT는 SecureStore(Keystore 암호화), memberId·닉네임은 민감값이 아니라 AsyncStorage.
+// AT/RT는 SecureStore(Keystore 암호화), memberId는 민감값이 아니라 AsyncStorage.
 // SecureStore 기본 옵션(requireAuthentication=false)은 잠금화면·헤드리스 태스크에서도 읽힌다.
 const ACCESS_TOKEN_KEY = 'auth_access_token';
 const REFRESH_TOKEN_KEY = 'auth_refresh_token';
 const MEMBER_ID_KEY = 'auth_member_id';
-const NICKNAME_KEY = 'auth_nickname';
 
 const STORAGE_RETRY_DELAY_MS = 300;
 
@@ -44,15 +43,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   refreshToken: null,
   memberId: null,
   nickname: null,
-  setNickname: (nickname) => {
-    set({ nickname });
-    // nearDestGeofenceTask.ts가 헤드리스에서 도착 확인 알림 문구에 쓰므로 영속화
-    if (nickname) {
-      AsyncStorage.setItem(NICKNAME_KEY, nickname).catch(() => {});
-    } else {
-      AsyncStorage.removeItem(NICKNAME_KEY).catch(() => {});
-    }
-  },
+  setNickname: (nickname) => set({ nickname }),
 }));
 
 async function withStorageRetry<T>(label: string, op: () => Promise<T>): Promise<T> {
@@ -118,5 +109,3 @@ export async function clearSession(): Promise<void> {
     ]),
   );
 }
-
-export { NICKNAME_KEY };

@@ -7,7 +7,6 @@ describe('isServiceDayRolloverEvent', () => {
   });
 
   it('다른 이벤트는 받지 않는다', () => {
-    expect(isServiceDayRolloverEvent('auto_arrived')).toBe(false);
     expect(isServiceDayRolloverEvent('departing_transition')).toBe(false);
   });
 });

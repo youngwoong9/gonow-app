@@ -29,9 +29,6 @@ jest.mock('@/src/api/client', () => ({ callWithAuth: (fn: (token: string) => unk
 jest.mock('@/src/utils/notifications', () => ({
   syncStagedAlarms: jest.fn(async () => {}),
   cancelStagedAlarms: jest.fn(async () => {}),
-  sendArrivalCheckAlarm: jest.fn(async () => {}),
-  cancelArrivalCheckAlarm: jest.fn(async () => {}),
-  cancelOrphanArrivalCheckAlarms: jest.fn(async () => {}),
   sendDebugNotification: jest.fn(async () => {}),
   sendErrorAlarm: jest.fn(async () => {}),
 }));

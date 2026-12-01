@@ -6,10 +6,12 @@ import { createAppointmentsApi } from '@/src/api/appointments';
 import { createAlarmsApi, AlarmItem } from '@/src/api/alarms';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { useCalendarStore } from '@/src/store/calendarStore';
+import { syncAlarmListWithServer } from '@/src/services/alarmEvents';
 import {
   syncStagedAlarms,
   cancelStagedAlarms,
   cancelAllStagedAlarms,
+  getStagedAlarmKeys,
   AlarmType,
 } from '@/src/utils/notifications';
 import {
@@ -21,6 +23,8 @@ import {
   removeParkedDefinition,
   parkAlarmDefinition,
   pruneOrphanNavEntries,
+  getAllAlarmNavInfo,
+  abandonTracking,
   clearAlarmNavInfo,
   clearLastCallTimes,
   hasAnyTrackedAlarm,
@@ -38,19 +42,19 @@ import {
   resetPollingState,
   setAlarmRunnerBridge,
 } from '@/src/tasks/backgroundLocationTask';
-import { exitNearDestGeofenceMode, reconcileNearDestGeofences, reregisterNearDestGeofences } from '@/src/tasks/nearDestGeofenceTask';
 import { exitDepartingGeofenceMode, reconcileDepartingGeofences, reregisterDepartingGeofences } from '@/src/tasks/departingGeofenceTask';
 import { exitMovingGeofenceMode, reconcileMovingGeofences, reregisterMovingGeofences } from '@/src/tasks/movingGeofenceTask';
 import { exitReadyGeofenceMode, reconcileReadyGeofences, reregisterReadyGeofences } from '@/src/tasks/readyGeofenceTask';
 import { dlog } from '@/src/utils/deviceLogger';
+import { findGoneAlarmKeys } from '@/src/utils/navInfoParking';
 import type { KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 
 // stop() 직후 이 시간 안에는 startReadyAlarms()의 재조정 로직이 재시작을 시도해도 건너뛴다 —
-// 서버가 /arrive 등을 반영하는 데 걸리는 시간보다 넉넉하게 잡음(AlarmManager.wasRecentlyStopped() 참고).
+// 서버가 상태 변경을 반영하는 데 걸리는 시간보다 넉넉하게 잡음(AlarmManager.wasRecentlyStopped() 참고).
 const RECENTLY_STOPPED_WINDOW_MS = 15000;
 
-const TRACKABLE_STATUSES: JourneyStatus[] = ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'];
+const TRACKABLE_STATUSES: JourneyStatus[] = ['READY', 'DEPARTING', 'MOVING'];
 
 interface AlarmTarget {
   alarmType: AlarmType;
@@ -107,7 +111,6 @@ class AlarmRunner {
       definitionId: target.definitionId,
     });
     // 같은 key로 여정이 재시작될 때 이전 세션의 미처리 지오펜스가 남아있을 수 있어 방어적으로 정리
-    await exitNearDestGeofenceMode(navKey).catch(() => {});
     await exitDepartingGeofenceMode(navKey).catch(() => {});
     await exitMovingGeofenceMode(navKey).catch(() => {});
     await exitReadyGeofenceMode(navKey).catch(() => {});
@@ -141,7 +144,6 @@ class AlarmRunner {
       } else {
         removeAlarmNavInfo(navKey).catch(() => {});
       }
-      exitNearDestGeofenceMode(navKey).catch(() => {});
       exitDepartingGeofenceMode(navKey).catch(() => {});
       exitMovingGeofenceMode(navKey).catch(() => {});
       exitReadyGeofenceMode(navKey).catch(() => {});
@@ -185,7 +187,7 @@ class AlarmRunner {
   // 다시 등록할 때 이 값을 쓴다.
   applyLocationResponse(res: { status: JourneyStatus; preparationTime: number; departureAlarmTime?: string | null }): void {
     this.status = res.status;
-    if (res.status === 'READY' || res.status === 'DEPARTING' || res.status === 'NEARDEST') {
+    if (res.status === 'READY' || res.status === 'DEPARTING') {
       this.lastPreparationTime = res.preparationTime;
       if (res.departureAlarmTime) this.lastDepartureAlarmTime = res.departureAlarmTime;
     }
@@ -199,9 +201,8 @@ class AlarmManager {
   // key별 진행 중인 시작. 중지하면 지워 곧바로 다시 켤 수 있고, 옛 시작은 자기 항목만 정리한다.
   private starting = new Map<string, symbol>();
   // stop() 직후 짧은 시간 안에 _layout.tsx의 startReadyAlarms()(포그라운드 복귀 시 서버 재조회 →
-  // "안 돌고 있는데 아직 활성 상태면 재시작") 재조정 로직과 경쟁하는 문제 방지용 — 도착확인 시
-  // /arrive가 서버에 반영되기 전에 getAlarms()가 옛 상태(NEARDEST)를 그대로 읽어와서 방금 끝낸
-  // 알람을 도로 살려버릴 수 있다. key별 마지막 stop() 시각만 기록.
+  // "안 돌고 있는데 아직 활성 상태면 재시작") 재조정 로직과 경쟁하는 문제 방지용 — 먼저 나간 목록 조회가
+  // 옛 상태를 읽어와서 방금 끝낸 알람을 도로 살려버릴 수 있다. key별 마지막 stop() 시각만 기록.
   private recentlyStoppedAt = new Map<string, number>();
   // 규칙 ID별 가장 최근 켜기 요청. 응답을 기다리는 동안 끄거나 삭제하면 지워져 뒤늦게 시작하지 않는다.
   private pendingResumes = new Map<number, symbol>();
@@ -233,9 +234,8 @@ class AlarmManager {
         this.runners.delete(k);
         dlog('FOREGROUND', `[AlarmManager] runner 제거 — key:${k} 남은 runners:${this.runners.size}`);
         // removeActiveId()가 AsyncStorage에 반영된 뒤에 폴링 필요 여부를 재판단해야 하므로
-        // await로 순서를 보장한다 — fire-and-forget이면, 남은 runner가 있어도 그게 전부
-        // NEARDEST(지오펜스 감시)뿐이면 GPS 폴링은 필요 없는 경우를 놓쳐서 알람 삭제 후에도
-        // GPS 폴링이 계속 도는 버그가 생긴다.
+        // await로 순서를 보장한다 — fire-and-forget이면, 남은 runner가 전부 지오펜스 감시 중일 때
+        // 알람 삭제 후에도 GPS 폴링이 계속 돈다.
         (async () => {
           await removeActiveId(target.journeyId, target.appointmentId);
           await this.reconcileGpsAfterRunnerGone(`key:${k} onFinish`);
@@ -279,14 +279,13 @@ class AlarmManager {
       // 안 하면 nav info가 영구히 안 지워져 FGS가 계속 켜진 채 남는다.
       (async () => {
         // 애초에 이 key가 한 번도 시작된 적 없으면(예: SCHEDULED 상태에서 토글 OFF) 지울 것도
-        // 없다 — 지오펜스 해제 4종/cancelStagedAlarms/FGS·GPS 재확인을 매번 도는 낭비를 막는다.
+        // 없다 — 지오펜스 해제/cancelStagedAlarms/FGS·GPS 재확인을 매번 도는 낭비를 막는다.
         if (!(await hasAlarmNavInfo(k))) {
           dlog('FOREGROUND', `[AlarmManager.stop] 러너 없음, 추적된 적도 없는 key — key:${k} 정리 생략`);
           return;
         }
         dlog('FOREGROUND', `[AlarmManager.stop] 러너 없음(파킹 상태로 추정) — key:${k} nav info/지오펜스 방어적 정리`);
         removeAlarmNavInfo(k).catch(() => {});
-        exitNearDestGeofenceMode(k).catch(() => {});
         exitDepartingGeofenceMode(k).catch(() => {});
         exitMovingGeofenceMode(k).catch(() => {});
         exitReadyGeofenceMode(k).catch(() => {});
@@ -417,7 +416,7 @@ class AlarmManager {
   // 모았다.
   private async reconcileGpsAfterRunnerGone(logPrefix: string): Promise<void> {
     if (this.hasActivePolling()) {
-      // 남은 runner가 있어도 전부 NEARDEST뿐이면 GPS 폴링은 이제 필요 없을 수 있음 —
+      // 남은 runner가 전부 지오펜스 감시 중이면 GPS 폴링은 이제 필요 없을 수 있음 —
       // ACTIVE_JOURNEYS_KEY/ACTIVE_APPOINTMENTS_KEY 기준으로 다시 확인(FGS는 안 건드림)
       dlog('FOREGROUND', `${logPrefix} — runners:${this.runners.size}(남은 알람 있음) → FGS 유지, GPS 폴링만 재확인`);
       await maybeSyncGpsPolling();
@@ -434,7 +433,7 @@ class AlarmManager {
   }
 
   // _layout.tsx의 startReadyAlarms()가 재시작 여부를 판단하기 직전에 호출 — 방금(수 초 이내)
-  // stop()된 key라면, 서버가 아직 옛 상태(NEARDEST 등)를 돌려주고 있을 뿐이라고 보고 재시작을
+  // stop()된 key라면, 서버가 아직 옛 상태를 돌려주고 있을 뿐이라고 보고 재시작을
   // 건너뛰게 한다.
   wasRecentlyStopped(journeyId?: number, appointmentId?: number): boolean {
     const k = this.key(journeyId, appointmentId);
@@ -535,7 +534,6 @@ class AlarmManager {
       reconcileReadyGeofences([]),
       reconcileDepartingGeofences([]),
       reconcileMovingGeofences([]),
-      reconcileNearDestGeofences([]),
     ]).catch((e) => dlog('FOREGROUND', `[AlarmManager.stopAll] 지오펜스 전체 해제 실패: ${String(e)}`));
     await cancelAllStagedAlarms().catch(() => {});
     await stopBackgroundLocationUpdates();
@@ -573,7 +571,6 @@ class AlarmManager {
       // 재확인 응답이 같은 상태면 각 enter*가 "이미 등록"으로 건너뛰므로, 저장된 영역을 먼저 네이티브에 다시 등록한다.
       await Promise.all([
         reregisterReadyGeofences(),
-        reregisterNearDestGeofences(),
         reregisterDepartingGeofences(),
         reregisterMovingGeofences(),
       ].map((p) => p.catch((e) => dlog('FOREGROUND', `[AlarmManager] 위치 권한 복구 — 지오펜스 재등록 실패: ${e?.message ?? e}`))));
@@ -593,21 +590,18 @@ class AlarmManager {
     return this.runners.has(this.key(journeyId, appointmentId));
   }
 
-  // FGS는 "알람이 하나라도 있으면 상시 유지"로 단순화함(NEARDEST라고
-  // 꺼지지 않음) — 백그라운드에서 FGS를 새로 켜는 게 안드로이드 정책상 원천 불가능하다는 게
-  // 실기기로 확정됐기 때문에(docs/planning/geofencing-migration-plan.md "FGS 생명주기 정책"
-  // 참고), NEARDEST 진입 시 잠깐 끄는 배터리 이득보다 "다음 상태 전환 때 다시 못 켤 위험"이
-  // 훨씬 크다고 판단. 그래서 runner 상태와 무관하게 하나라도 있으면 true.
+  // FGS는 "알람이 하나라도 있으면 상시 유지" — 백그라운드에서 FGS를 새로 켜는 게 안드로이드 정책상
+  // 불가능해서, 지오펜스 감시 중이라고 잠깐 껐다가 다시 못 켜는 위험이 배터리 이득보다 크다.
+  // 그래서 runner 상태와 무관하게 하나라도 있으면 true.
   hasActivePolling(): boolean {
     return this.runners.size > 0;
   }
 
-  // FGS 필요 여부가 바뀔 수 있는 모든 지점(포그라운드 재진입, 알람 복원 완료, NEARDEST 진입,
-  // 지오펜스 EXIT로 READY 복귀)에서 공통으로 호출 — start/stopAlarmForegroundService 둘 다
+  // FGS 필요 여부가 바뀔 수 있는 모든 지점(포그라운드 재진입, 알람 복원 완료 등)에서 공통으로 호출 — start/stopAlarmForegroundService 둘 다
   // 내부적으로 "이미 그 상태면 skip"하므로, 실제로 상태가 바뀔 때만 FGS가 토글된다.
   // GPS 폴링은 FGS와 별개로 maybeSyncGpsPolling()이 ACTIVE_JOURNEYS_KEY/ACTIVE_APPOINTMENTS_KEY
   // 기준으로 판단한다 — 예전엔 여기서 무조건 startBackgroundLocationUpdates()(FGS+GPS 묶음)를
-  // 불러서, 추적 중인 알람이 전부 NEARDEST(지오펜스 전용)뿐이어도 포그라운드 복귀할 때마다
+  // 불러서, 추적 중인 알람이 전부 지오펜스 전용이어도 포그라운드 복귀할 때마다
   // GPS 폴링이 불필요하게 다시 켜지는 버그가 있었음.
   async syncForegroundService(): Promise<void> {
     if (this.hasActivePolling()) {
@@ -684,6 +678,9 @@ async function hydrateCandidatesForAlarm(a: AlarmItem): Promise<void> {
 // 재사용하도록 전체 알람 목록을 그대로 돌려준다.
 export async function restoreReadyAlarms(): Promise<AlarmItem[]> {
   const alarmsApi = createAlarmsApi();
+  // 서버 조회보다 먼저 읽는다 — 조회하는 사이 새로 시작한 알람은 목록에 없어도 지우면 안 된다
+  const stagedKeys = await getStagedAlarmKeys().catch(() => []);
+  const trackedBefore = await getAllAlarmNavInfo().catch(() => ({}));
 
   let allAlarms: AlarmItem[];
   try {
@@ -697,23 +694,33 @@ export async function restoreReadyAlarms(): Promise<AlarmItem[]> {
     dlog('FOREGROUND', `[restoreReadyAlarms] getAlarmsByType 실패: ${e?.message ?? e}`);
     return [];
   }
+  if (syncAlarmListWithServer(allAlarms)) dlog('FOREGROUND', '[restoreReadyAlarms] 목록 화면 갱신');
 
   const validDefinitionIds = new Set(allAlarms.flatMap((a) => (a.definition_id != null ? [a.definition_id] : [])));
+  const validAppointmentIds = new Set(allAlarms.flatMap((a) => (a.appointment_id != null ? [a.appointment_id] : [])));
+  for (const key of findGoneAlarmKeys(trackedBefore, validDefinitionIds, validAppointmentIds)) {
+    dlog('FOREGROUND', `[restoreReadyAlarms] 서버에서 사라진 알람 정리 — key:${key}`);
+    await abandonTracking(key).catch(() => {});
+  }
   if (await pruneOrphanNavEntries(validDefinitionIds) > 0) await alarmService.syncForegroundService();
 
   // 그룹 스위치는 다른 참가자 도착 알림만 끄므로 OFF여도 추적 대상이다 — 개인/막차 OFF는 추적 자체가 멈춘 상태.
   const readyItems = allAlarms.filter((a) =>
-    ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'].includes(a.my_status) && (a.alarm_type === 'GROUP' || a.is_active));
+    TRACKABLE_STATUSES.includes(a.my_status) && (a.alarm_type === 'GROUP' || a.is_active));
   dlog('FOREGROUND', `[restoreReadyAlarms] 전체:${allAlarms.length} 추적대상:${readyItems.length}`);
 
   // 서버 기준 최신 활성 목록과 등록된 지오펜스를 대조해 orphan 정리(저비용 안전망)
   const activeKeys = readyItems.map((a) =>
     a.alarm_type === 'GROUP' ? `a_${a.appointment_id}` : `j_${a.journey_id}`
   );
-  reconcileNearDestGeofences(activeKeys).catch(() => {});
   reconcileDepartingGeofences(activeKeys).catch(() => {});
   reconcileMovingGeofences(activeKeys).catch(() => {});
   reconcileReadyGeofences(activeKeys).catch(() => {});
+  // 앱 밖에서 사라진 알람의 출발 알림은 예약이 남아 있으면 그대로 울린다
+  for (const key of stagedKeys.filter((k) => !activeKeys.includes(k))) {
+    dlog('FOREGROUND', `[restoreReadyAlarms] 추적 대상이 아닌 예약 알림 취소 — key:${key}`);
+    cancelStagedAlarms(key).catch(() => {});
+  }
 
   for (const a of readyItems) {
     if (a.alarm_type === 'GROUP' && a.appointment_id != null) {
@@ -761,7 +768,7 @@ export async function restoreReadyAlarms(): Promise<AlarmItem[]> {
 
   // 추적이 꺼진(스위치 OFF) 알람도 서버에 후보 캐시가 남아 있으므로 경로 화면에서 볼 수 있게 채운다.
   const untrackedWithCandidates = allAlarms.filter((a) =>
-    ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'].includes(a.my_status) && !readyItems.includes(a));
+    TRACKABLE_STATUSES.includes(a.my_status) && !readyItems.includes(a));
   await Promise.all(untrackedWithCandidates.map((a) => hydrateCandidatesForAlarm(a)));
 
   return allAlarms;

@@ -29,6 +29,20 @@ export function forgetAlarmState(key: string): void {
   lastSignatures.delete(key);
 }
 
+let lastServerList: { signature: string; version: number } | null = null;
+
+// 앱이 서버에서 읽은 전체 알람 목록을 지난번과 비교해, 삭제 푸시를 놓쳐도 목록 화면이 따라오게 한다.
+// 그사이 alarmVersion이 올랐으면 화면이 지난번보다 새 목록을 들고 있을 수 있어, 서버 값이 같아도 갱신한다.
+export function syncAlarmListWithServer(alarms: readonly unknown[]): boolean {
+  const signature = JSON.stringify(alarms);
+  const { alarmVersion, bumpAlarmVersion } = useCalendarStore.getState();
+  const outdated = lastServerList != null
+    && (lastServerList.signature !== signature || lastServerList.version !== alarmVersion);
+  if (outdated) bumpAlarmVersion();
+  lastServerList = { signature, version: useCalendarStore.getState().alarmVersion };
+  return outdated;
+}
+
 export function subscribeAlarmLocationUpdate(listener: Listener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);

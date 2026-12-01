@@ -20,7 +20,6 @@ describe('getNoCandidatesKind', () => {
     expect(getNoCandidatesKind({ displayDate: '2030-01-16', myStatus: 'READY', now: NOW })).toBe('waiting');
     expect(getNoCandidatesKind({ displayDate: '2030-01-15', myStatus: 'DEPARTING', now: NOW })).toBe('waiting');
     expect(getNoCandidatesKind({ displayDate: '2030-01-15', myStatus: 'MOVING', now: NOW })).toBe('waiting');
-    expect(getNoCandidatesKind({ displayDate: '2030-01-15', myStatus: 'NEARDEST', now: NOW })).toBe('waiting');
   });
 
   it('SCHEDULED이거나 미래 날짜면 아직 계산 전이다', () => {

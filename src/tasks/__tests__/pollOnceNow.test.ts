@@ -27,7 +27,6 @@ jest.mock('@/src/utils/notifications', () => ({
 }));
 jest.mock('@/src/services/alarmEvents', () => ({ emitAlarmLocationUpdate: jest.fn(), forgetAlarmState: jest.fn() }));
 jest.mock('@/src/store/routeCandidatesStore', () => ({ useRouteCandidatesStore: { getState: () => ({ setCandidates: jest.fn() }) } }));
-jest.mock('@/src/tasks/nearDestGeofenceTask', () => ({ exitNearDestGeofenceMode: jest.fn(async () => {}) }));
 jest.mock('@/src/tasks/departingGeofenceTask', () => ({ exitDepartingGeofenceMode: jest.fn(async () => {}) }));
 jest.mock('@/src/tasks/movingGeofenceTask', () => ({ exitMovingGeofenceMode: jest.fn(async () => {}) }));
 jest.mock('@/src/tasks/readyGeofenceTask', () => ({

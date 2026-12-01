@@ -27,7 +27,6 @@ jest.mock('@/src/tasks/backgroundLocationTask', () => ({
   stopGpsPolling: jest.fn(async () => {}),
   stopBackgroundLocationUpdates: jest.fn(async () => {}),
 }));
-jest.mock('@/src/tasks/nearDestGeofenceTask', () => ({}));
 jest.mock('@/src/tasks/departingGeofenceTask', () => ({}));
 jest.mock('@/src/tasks/movingGeofenceTask', () => ({}));
 jest.mock('@/src/tasks/readyGeofenceTask', () => ({}));

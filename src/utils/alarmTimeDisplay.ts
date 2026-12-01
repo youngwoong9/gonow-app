@@ -2,7 +2,7 @@ import { DAY_BOUNDARY_HOUR, serviceDayOf } from './serviceDay';
 
 export type AlarmTimeState =
   | 'confirmed' | 'pending_boundary' | 'pending_gps' | 'future'
-  | 'departing' | 'moving' | 'neardest' | 'arrived';
+  | 'departing' | 'moving' | 'arrived';
 
 export interface AlarmTimeDisplay {
   state: AlarmTimeState;
@@ -47,7 +47,7 @@ export function isLastModeCrossingMidnight(isLastMode: boolean | undefined, targ
 
 export type NoCandidatesKind = 'finished' | 'scheduled' | 'waiting';
 
-const ACTIVE_STATUSES = ['READY', 'DEPARTING', 'MOVING', 'NEARDEST'];
+const ACTIVE_STATUSES = ['READY', 'DEPARTING', 'MOVING'];
 
 // 후보가 비어 있는 이유별 안내 분기. 후보 캐시는 도착 처리 즉시 지워지므로 완료된 알람은 다시 안 채워진다.
 // displayDate는 없을 수 있다(전체 관리 시트에서 연 경우) — 그땐 상태만으로 판정한다.
@@ -74,11 +74,6 @@ function activeStatusDisplay(
     return { state: 'departing', heroText, subText: targetLabel };
   }
   if (myStatus === 'MOVING') return { state: 'moving', heroText: '이동 중', subText: targetLabel };
-  if (myStatus === 'NEARDEST') {
-    return departureAlarmTime
-      ? { state: 'neardest', heroText: `준비 시작 ${to24hFromIso(departureAlarmTime)}`, subText: targetLabel }
-      : { state: 'neardest', heroText: '곧 도착', subText: targetLabel };
-  }
   if (myStatus === 'ARRIVED') return { state: 'arrived', heroText: '도착 완료', subText: targetLabel };
   if (departureAlarmTime) return { state: 'confirmed', heroText: `준비 시작 ${to24hFromIso(departureAlarmTime)}`, subText: targetLabel };
   return null;

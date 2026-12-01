@@ -56,6 +56,20 @@ export function pruneOrphanDefinitionEntries<T extends NavEntry>(map: Record<str
   ) as Record<string, T>;
 }
 
+// 서버 목록에서 알람 자체가 사라진 추적 키. 규칙이 남아 있는 지난 회차와, 위 함수가 지우는 파킹 마커(d_)는 제외한다.
+export function findGoneAlarmKeys(
+  map: Record<string, NavEntry>,
+  validDefinitionIds: ReadonlySet<number>,
+  validAppointmentIds: ReadonlySet<number>,
+): string[] {
+  return Object.entries(map)
+    .filter(([key, entry]) => {
+      if (key.startsWith('j_')) return entry?.definitionId != null && !validDefinitionIds.has(entry.definitionId);
+      return key.startsWith('a_') && !validAppointmentIds.has(Number(key.slice(2)));
+    })
+    .map(([key]) => key);
+}
+
 // 파킹 마커뿐 아니라 같은 규칙의 회차 엔트리(j_)도 지운다 — 규칙이 사라졌는데 회차 엔트리만 남으면 추적 대상으로 오인된다.
 export function removeParkedDefinitionEntry<T extends NavEntry>(map: Record<string, T>, definitionId: number): Record<string, T> {
   const markerKey = parkedDefinitionKey(definitionId);

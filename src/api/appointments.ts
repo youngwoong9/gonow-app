@@ -164,11 +164,6 @@ export function createAppointmentsApi() {
         `/api/appointments/${appointmentId}/participants/location`,
         { method: 'PATCH', body: JSON.stringify({ lat, lng }) },
       ),
-    arriveParticipant: (appointmentId: number) =>
-      request<{ message: string; data: null }>(
-        `/api/appointments/${appointmentId}/participants/arrive`,
-        { method: 'PATCH' },
-      ),
     // 후보 알림 카드 탭 → 이번 대표만 교체한다(플라스크 재호출 없음, 다음 재계산은 회원 전역 설정 기준).
     // 카드 전체를 보내는 이유: 서버가 MOVING 진행률용 동선(ProgressTrack)도 이 후보로 바꾼다.
     selectParticipantPriority: (appointmentId: number, candidate: RouteCandidate) =>

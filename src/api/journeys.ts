@@ -34,7 +34,7 @@ export type LastTransitJourneyPayload = {
   repeat_days: number;
 };
 
-export type JourneyStatus = 'SCHEDULED' | 'READY' | 'DEPARTING' | 'MOVING' | 'ARRIVED' | 'NEARDEST';
+export type JourneyStatus = 'SCHEDULED' | 'READY' | 'DEPARTING' | 'MOVING' | 'ARRIVED';
 
 export type TodayJourney = {
   journey_id: number;
@@ -476,11 +476,6 @@ export function createJourneysApi() {
       request<LocationResponse>(`/api/journeys/${journeyId}/location`, {
         method: 'PATCH',
         body: JSON.stringify({ lat, lng }),
-      }),
-
-    arrive: (journeyId: number) =>
-      request<{ status: boolean; message: string; data: null }>(`/api/journeys/${journeyId}/arrive`, {
-        method: 'PATCH',
       }),
   };
 }

@@ -10,7 +10,6 @@ import * as Notifications from 'expo-notifications';
 import { BACKGROUND_ALARM_TASK } from '@/src/tasks/backgroundAlarmTask';
 import { SESSION_READY_KEY } from '@/src/tasks/backgroundLocationTask';
 import { handlePushEvent } from '@/src/services/pushEvents';
-import { handleArrivalAnswer } from '@/src/services/arrivalAnswer';
 import { dlog } from '@/src/utils/deviceLogger';
 import { loadSession, useAuthStore } from '@/src/store/authStore';
 import { useCalendarStore } from '@/src/store/calendarStore';
@@ -259,11 +258,6 @@ export default function RootLayout() {
       const journeyId = data?.journeyId ? Number(data.journeyId) : undefined;
       const appointmentId = data?.appointmentId ? Number(data.appointmentId) : undefined;
 
-      if (actionId === 'arrival-yes' || actionId === 'arrival-no') {
-        if (notifId) await handleArrivalAnswer(actionId, notifId, data);
-        return;
-      }
-
       // 출발 알람(1차/2차) — data.stage가 있어야 도착 알림 등 다른 알림과 안 섞인다.
       const stage = data?.stage as string | undefined;
       const alarmType = data?.alarmType as AlarmType | undefined;
@@ -311,12 +305,9 @@ export default function RootLayout() {
       }
     });
 
-    // 앱이 완전 종료된 상태에서 알림 액션(예: 도착확인 YES)을 눌러 콜드부팅된 경우, onForegroundEvent/
-    // onBackgroundEvent는 "이 리스너가 등록된 이후에 발생하는 새 이벤트"만 잡으므로, 콜드부팅을
-    // 유발한 바로 그 액션 자체는 두 핸들러 어디에도 안 걸린다 — getInitialNotification()으로
-    // 별도 확인해야 한다. 안 하면 앱이 완전 종료된 상태에서 알림 버튼을 눌러도(재실행은 되는데)
-    // 실제 처리(/arrive 호출, FGS 정리 등)가 통째로 누락되는 버그가 생긴다
-    // (2026-08-17 실기기로 확인 — dlog에 "도착확인 YES버튼" 로그 자체가 안 남는 것으로 발견).
+    // 앱이 완전 종료된 상태에서 알림 액션(예: 2차 알람 "경로 보기")을 눌러 콜드부팅된 경우,
+    // onForegroundEvent/onBackgroundEvent는 "이 리스너가 등록된 이후에 발생하는 새 이벤트"만 잡으므로
+    // 콜드부팅을 유발한 바로 그 액션은 getInitialNotification()으로 따로 확인해야 한다.
     const initial = await notifee.getInitialNotification();
     // 진단용(2026-09-21) — initial이 null인 경우도 남겨서, 잠금화면 자동실행이 애초에
     // getInitialNotification()에 안 잡히는 케이스인지 확인. 원인 파악 후 정리할 것.

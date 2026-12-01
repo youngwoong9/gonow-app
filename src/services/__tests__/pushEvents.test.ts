@@ -7,10 +7,9 @@ const mockTask = {
   abandonTracking: record('abandon'),
   releaseTracking: record('release'),
   addActiveId: jest.fn(async (_journeyId?: number, _appointmentId?: number) => {}),
-  completeArrivalsFromPush: jest.fn(async (_data: unknown) => {}),
-  getAlarmNavInfo: jest.fn(async (_key: string) => ({ destLat: 37.5, destLng: 127 })),
   pollOnceNow: record('poll'),
   resetPollingState: record('reset'),
+  resumeKeyPolling: record('resume'),
   saveAlarmNavInfo: jest.fn(async (_key: string, _nav: unknown) => {}),
   startGpsPolling: jest.fn(async () => {}),
 };
@@ -24,25 +23,18 @@ const mockXhr = jest.fn(async (_method: string, path: string): Promise<any> => (
 const mockStatus = { bumpParticipants: jest.fn() };
 const mockGone = jest.fn();
 const mockBumpList = jest.fn();
-const mockAnchor = jest.fn(async (_key: string): Promise<{ latitude: number; longitude: number } | null> => null);
-const mockEnterDeparting = jest.fn(async (..._args: unknown[]) => {});
 let mockDetails: Record<string, unknown> = {};
 
 // factory는 위 const들이 초기화되기 전에 실행되므로 호출 시점에 mockTask를 읽는다
 jest.mock('@/src/tasks/backgroundLocationTask', () => {
   const forward = (name: string) => (...args: unknown[]) => (mockTask as any)[name](...args);
-  const names = ['abandonTracking', 'releaseTracking', 'addActiveId', 'completeArrivalsFromPush', 'getAlarmNavInfo',
-    'pollOnceNow', 'resetPollingState', 'saveAlarmNavInfo', 'startGpsPolling'];
+  const names = ['abandonTracking', 'releaseTracking', 'addActiveId',
+    'pollOnceNow', 'resetPollingState', 'resumeKeyPolling', 'saveAlarmNavInfo', 'startGpsPolling'];
   return {
     ...Object.fromEntries(names.map((name) => [name, forward(name)])),
     captureTrackingSession: () => () => mockStale,
   };
 });
-jest.mock('@/src/tasks/readyGeofenceTask', () => ({
-  getReadyAnchor: (key: string) => mockAnchor(key),
-  exitReadyGeofenceMode: jest.fn(async () => {}),
-}));
-jest.mock('@/src/tasks/departingGeofenceTask', () => ({ enterDepartingGeofenceMode: (...args: unknown[]) => mockEnterDeparting(...args) }));
 jest.mock('@/src/services/alarmService', () => ({
   alarmService: {
     start: (target: unknown) => mockRunner.start(target),
@@ -193,26 +185,26 @@ describe('서비스데이 경계', () => {
 describe('출발 시각 도달', () => {
   const departing = { sync_event: 'departing_transition', journey_ids: '1' };
 
-  it('포그라운드는 지금 위치로 다시 확인한다', async () => {
+  it('포그라운드는 러너로 지금 위치를 보낸다', async () => {
     await handlePushEvent(departing, true);
 
     expect(mockRunner.pollNow).toHaveBeenCalledWith(1, undefined, 'departing_transition');
-    expect(mockEnterDeparting).not.toHaveBeenCalled();
+    expect(mockTask.pollOnceNow).not.toHaveBeenCalled();
   });
 
-  it('백그라운드는 READY 앵커로 DEPARTING 지오펜스를 건다', async () => {
-    mockAnchor.mockResolvedValueOnce({ latitude: 37.1, longitude: 127.1 });
-
+  it('백그라운드는 추적 목록에 넣은 뒤 지금 위치를 보낸다', async () => {
     await handlePushEvent(departing, false);
 
-    expect(mockEnterDeparting).toHaveBeenCalledWith('j_1', 37.1, 127.1, 37.5, 127, expect.any(Function));
+    expect(mockRunner.pollNow).not.toHaveBeenCalled();
+    expect(mockCalls).toEqual(['resume 1', 'poll j_1']);
+    expect(mockTask.resumeKeyPolling).toHaveBeenCalledWith(1, undefined, false, expect.any(Function));
+    expect(mockTask.pollOnceNow).toHaveBeenCalledWith('j_1', 'departing_transition', expect.any(Function));
   });
 
-  it('백그라운드에 앵커가 없으면 폴링이 이어받는다', async () => {
-    await handlePushEvent(departing, false);
+  it('백그라운드는 그룹 약속도 지금 위치를 보낸다', async () => {
+    await handlePushEvent({ sync_event: 'departing_transition', appointment_ids: '7' }, false);
 
-    expect(mockEnterDeparting).not.toHaveBeenCalled();
-    expect(mockTask.addActiveId).toHaveBeenCalledWith(1, undefined, expect.any(Function));
-    expect(mockTask.startGpsPolling).toHaveBeenCalled();
+    expect(mockTask.resumeKeyPolling).toHaveBeenCalledWith(undefined, 7, false, expect.any(Function));
+    expect(mockTask.pollOnceNow).toHaveBeenCalledWith('a_7', 'departing_transition', expect.any(Function));
   });
 });

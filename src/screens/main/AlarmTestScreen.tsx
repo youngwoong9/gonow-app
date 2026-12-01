@@ -1,4 +1,4 @@
-import { AlarmStage, AlarmType, PREVIEW_ALARM_KEY, requestNotificationPermission, sendAlarm, sendArrivalAlarm, sendArrivalCheckAlarm, sendArrivalConfirmAlarm } from '@/src/utils/notifications';
+import { AlarmStage, AlarmType, PREVIEW_ALARM_KEY, requestNotificationPermission, sendAlarm, sendArrivalAlarm, sendArrivalConfirmAlarm } from '@/src/utils/notifications';
 import ForegroundService from '@/modules/foreground-service';
 import DepartureAlarmNative from '@/modules/departure-alarm-native';
 import { startGpsPolling, stopGpsPolling } from '@/src/tasks/backgroundLocationTask';
@@ -170,7 +170,7 @@ export default function AlarmTestScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* 도착 관련 알람 — 실제 상태 흐름(MOVING→NEARDEST→ARRIVED) 순서로 배치 */}
+        {/* 도착 관련 알람 — 실제 상태 흐름(MOVING→ARRIVED) 순서로 배치 */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>도착 관련 알람</Text>
 
@@ -190,24 +190,6 @@ export default function AlarmTestScreen() {
               <Text style={styles.stageBtnDesc}>나나나 · 오후 7시 3분 도착예정</Text>
             </View>
             <Feather name="bell" size={18} color="#92DEFE" />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.stageBtn, { borderLeftColor: '#F39C12' }]}
-            onPress={async () => {
-              await sendArrivalCheckAlarm('홍대역 2번 출구');
-              setLastSent('도착 확인 알림 전송됨');
-            }}
-            activeOpacity={0.7}
-          >
-            <View style={[styles.stageBadge, { backgroundColor: '#F39C12' }]}>
-              <Feather name="help-circle" size={16} color="#FFFFFF" />
-            </View>
-            <View style={styles.stageInfo}>
-              <Text style={styles.stageBtnLabel}>도착 여부 확인 (NEARDEST)</Text>
-              <Text style={styles.stageBtnDesc}>나나나님 목적지에 도착하신건가요?</Text>
-            </View>
-            <Feather name="bell" size={18} color="#F39C12" />
           </TouchableOpacity>
 
           <TouchableOpacity

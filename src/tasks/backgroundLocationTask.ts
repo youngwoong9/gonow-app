@@ -6,11 +6,9 @@ import { SessionExpiredError } from '@/src/store/authStore';
 import { callWithAuth, xhrJson } from '@/src/api/client';
 import { syncStagedAlarms, cancelStagedAlarms, AlarmType, sendDebugNotification, sendErrorAlarm } from '@/src/utils/notifications';
 import { emitAlarmLocationUpdate, forgetAlarmState } from '@/src/services/alarmEvents';
-import { parseIdList } from '@/src/utils/pushIds';
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import type { KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import type { JourneyStatus } from '@/src/api/journeys';
-import { enterNearDestGeofenceMode, exitNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { enterDepartingGeofenceMode, exitDepartingGeofenceMode } from '@/src/tasks/departingGeofenceTask';
 import { enterMovingGeofenceMode, exitMovingGeofenceMode } from '@/src/tasks/movingGeofenceTask';
 import { enterReadyGeofenceMode, exitReadyGeofenceMode } from '@/src/tasks/readyGeofenceTask';
@@ -56,7 +54,7 @@ export const ALARM_NAV_INFO_KEY = 'gonow_alarm_nav_info'; // Record<key, AlarmNa
 export type AlarmNavInfo = {
   destLat?: number;
   destLng?: number;
-  destination?: string; // NEARDEST 지오펜스 진입 시 도착 확인 알림 문구용(nearDestGeofenceTask.ts)
+  destination?: string; // 출발 알람 문구용
   transportMode?: KakaoMapTransportMode;
   isLastMode?: boolean;
   // 개인/막차(Journey) 전용 — 반복 요일 비트마스크(0/undefined면 반복 없음). 그룹(Appointment)은
@@ -165,6 +163,16 @@ export async function getAlarmNavInfo(key: string): Promise<AlarmNavInfo | undef
   }
 }
 
+export function getAllAlarmNavInfo(): Promise<Record<string, AlarmNavInfo>> {
+  return withNavInfoLock(async () => {
+    try {
+      return JSON.parse((await AsyncStorage.getItem(ALARM_NAV_INFO_KEY)) ?? '{}');
+    } catch {
+      return {};
+    }
+  });
+}
+
 export function removeAlarmNavInfo(key: string): Promise<void> {
   return withNavInfoLock(async () => {
     try {
@@ -211,7 +219,7 @@ export function removeOrParkAlarmNavInfo(key: string): Promise<boolean> {
 
 // 특정 key가 지금 nav info에 등록돼 있는지만 가볍게 확인 — AlarmManager.stop()이 "애초에
 // 추적된 적 없는 key"(예: SCHEDULED 상태에서 한 번도 시작 안 한 알람을 토글 OFF)까지 지오펜스
-// 해제 4종 + cancelStagedAlarms + FGS/GPS 재확인을 매번 도는 걸 막기 위한 조회용(버그45 리뷰
+// 해제 + cancelStagedAlarms + FGS/GPS 재확인을 매번 도는 걸 막기 위한 조회용(버그45 리뷰
 // 중 발견된 효율 이슈).
 export async function hasAlarmNavInfo(key: string): Promise<boolean> {
   const raw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY).catch(() => null);
@@ -223,12 +231,8 @@ export async function hasAlarmNavInfo(key: string): Promise<boolean> {
   }
 }
 
-// ALARM_NAV_INFO_KEY는 NEARDEST로 폴링이 멈춘 알람도 계속 남아있다(ARRIVED/삭제 때만 지움) —
-// 그래서 "폴링이 필요한 알람"(ACTIVE_JOURNEYS_KEY)이 아니라 "존재하는 알람 자체가 있는지"를
-// 판단하는 용도로는 이 키가 맞다. 2026-08-12 정책 변경(FGS는 알람이 하나라도 있으면 상시
-// 유지, NEARDEST라고 안 끔)으로 배경 틱이 FGS를 끌지 말지 판단할 때 이걸 써야 한다 —
-// ACTIVE_JOURNEYS_KEY만 보면 NEARDEST로 넘어간 알람은 목록에서 빠지므로, 그것만 보고
-// "추적 대상 없음"이라 판단해 FGS를 잘못 꺼버리는 문제가 있었다.
+// FGS는 알람이 하나라도 있으면 유지한다. 지오펜스로 넘어간 알람은 폴링 목록(ACTIVE_JOURNEYS_KEY)에서
+// 빠지므로, 알람 존재 여부는 도착·삭제 때까지 남는 nav info로 판단한다.
 export function hasAnyTrackedAlarm(): Promise<boolean> {
   // 앞서 요청된 삭제·파킹이 반영된 뒤에 읽어야, 방금 끈 알람을 보고 FGS를 다시 켜지 않는다
   return withNavInfoLock(async () => {
@@ -244,7 +248,7 @@ export function hasAnyTrackedAlarm(): Promise<boolean> {
 
 // ACTIVE_JOURNEYS_KEY/ACTIVE_APPOINTMENTS_KEY도 읽고→고치고→쓰는 구조라 위와 같은 이유로
 // 직렬화 필요 — 이 값은 배경 위치추적 태스크가 "추적할 게 남았는지" 판단하는 유일한 근거라서,
-// alarmService(시작/종료), 이 파일의 백그라운드 틱, nearDestGeofenceTask(지오펜스 폴백)가
+// alarmService(시작/종료), 이 파일의 백그라운드 틱, 지오펜스 태스크(폴링 폴백)가
 // 잠금 없이 각자 통째로 덮어쓰면 유실된 갱신 때문에 실제로는 추적 중인데 빈 목록으로 잘못
 // 읽혀 FGS가 잘못 꺼지는 문제가 있었음 — 이 두 함수로 모든 갱신 지점을 통일한다.
 let activeIdsQueue: Promise<void> = Promise.resolve();
@@ -438,8 +442,7 @@ export function resolveRetryIntervalSec(baselineSec: number, failureStartedAt: n
 // Location.startGeofencingAsync()는 배경 위치 권한이 없으면(예: "앱 사용 중에만 허용") 그
 // 자리에서 예외를 던진다 — 서버 응답 실패나 GPS 신호 불량과 성격이 완전히 다른데, 구분 없이
 // 같은 catch로 흘러가면 fast-retry(10초)로 영원히 재시도하게 된다(배터리 소모만 하고 절대
-// 안 풀림 — 권한이 없는 한 등록은 계속 실패하므로). readyGeofenceTask.ts/departingGeofenceTask.ts/
-// nearDestGeofenceTask.ts의 saveRegionsAndSync()가 이 태그를 붙여 던지면, pollKey()의 catch가
+// 안 풀림 — 권한이 없는 한 등록은 계속 실패하므로). 지오펜스 태스크의 saveRegionsAndSync()가 이 태그를 붙여 던지면, pollKey()의 catch가
 // fast-retry 대신 정상 간격 유지로 분기한다.
 export function markAsGeofenceRegistrationError(e: unknown): Error {
   const err: any = e instanceof Error ? e : new Error(String(e));
@@ -732,7 +735,7 @@ let _startingLocationUpdates = false; // startGpsPolling 동시 호출 race cond
 // start/stopAlarmForegroundService 둘 다 "AsyncStorage에서 현재 상태 읽기 → 판단 → 쓰기"
 // 구조라, 서로 다른 두 호출부(예: alarmService.stop()의 onFinish와 startReadyAlarms()의
 // syncForegroundService())가 수 ms 안에 겹치면 둘 다 "아직 안 바뀐" 값을 읽어버려 방어 코드
-// (이미 꺼져있으면 skip)를 무력화한다 — 실기기로 "FGS 꺼짐" 알림이 한 번의 도착 확인에
+// (이미 꺼져있으면 skip)를 무력화한다 — 실기기로 "FGS 꺼짐" 알림이 한 번의 도착에
 // 두 번 뜨는 것으로 확인됨(2026-08-17). withNavInfoLock/withIntervalsLock과 동일한 패턴으로
 // 직렬화해서 두 함수 중 하나만 항상 동시에 실행되게 한다.
 let fgsLockQueue: Promise<void> = Promise.resolve();
@@ -958,7 +961,6 @@ async function finishTracking(key: string, journeyId: number | undefined, appoin
     exitReadyGeofenceMode(key).catch(() => {}),
     exitDepartingGeofenceMode(key).catch(() => {}),
     exitMovingGeofenceMode(key).catch(() => {}),
-    exitNearDestGeofenceMode(key).catch(() => {}),
   ]);
 }
 
@@ -975,22 +977,13 @@ export async function releaseTracking(key: string): Promise<void> {
   await finishTracking(key, journeyId, appointmentId, 'restarting');
 }
 
-// 도착이 확정된 알람의 정리 — 지오펜스 도착, 도착 확인 버튼, auto_arrived FCM 공용.
+// 지오펜스 태스크가 도착을 확인한 알람의 정리.
 export async function completeArrival(key: string): Promise<void> {
   const { journeyId, appointmentId } = parseTrackingKey(key);
   await finishTracking(key, journeyId, appointmentId, 'arrived');
   emitAlarmLocationUpdate({ journeyId, appointmentId, status: 'ARRIVED', departureAlarmTime: null });
   // 마지막 알람이었으면 GPS 구독과 FGS도 끈다
   await syncTrackingResources().catch(() => {});
-}
-
-export async function completeArrivalsFromPush(data: Record<string, unknown>): Promise<void> {
-  const keys = [
-    ...parseIdList(data.journey_ids).map((id) => `j_${id}`),
-    ...parseIdList(data.appointment_ids).map((id) => `a_${id}`),
-  ];
-  await Promise.all(keys.map((key) => completeArrival(key)
-    .catch((e) => dlog('POLLING', `key:${key} 도착 정리 실패: ${e?.message ?? e}`))));
 }
 
 // keep: 폴링 유지 / handedOff: 지오펜스로 이관 / finished: 추적 종료 / paused: 권한 부족으로 재시도 안 함
@@ -1083,7 +1076,7 @@ async function applyLocationResponse(
   sendDebugNotification(`GPS 호출 완료(${appStateLabel()})`, `${label} status:${status} interval: ${interval != null ? interval : '유지'}`).catch(() => {});
 
   // departure_alarm_time이 null이어도(NO_ROUTE 확정) 호출해야 이전에 예약된 로컬 알람이 취소된다.
-  if (status === 'READY' || status === 'DEPARTING' || status === 'NEARDEST') {
+  if (status === 'READY' || status === 'DEPARTING') {
     await syncStagedAlarms(key, alarmType, d.dest_name ?? nav?.destination, journeyId, appointmentId, d.preparation_time ?? 0, d.departure_alarm_time, nav?.destLat, nav?.destLng, nav?.transportMode, nav?.isLastMode, isStale);
   }
   if (isStale()) return 'busy';
@@ -1104,13 +1097,6 @@ async function applyLocationResponse(
       dlog('POLLING', `[폴링] SCHEDULED — ${label} 추적 종료`);
       await finishTracking(key, journeyId, appointmentId, 'stopped');
       return 'finished';
-    case 'NEARDEST':
-      // READY 지오펜스가 남아 있을 수 있다(departing_transition 재확인 중 목적지 근처까지 온 경우 등).
-      await exitReadyGeofenceMode(key).catch(() => {});
-      await enterNearDestGeofenceMode(key, nav?.destLat, nav?.destLng, nav?.destination, isStale);
-      await removeActiveId(journeyId, appointmentId);
-      dlog('NEARDEST', `[폴링] ${label} 지오펜스로 전환`);
-      return 'handedOff';
     case 'DEPARTING':
       await exitReadyGeofenceMode(key).catch(() => {});
       if (!farEnough) {
@@ -1123,9 +1109,7 @@ async function applyLocationResponse(
       dlog('DEPARTING', `[폴링] ${label} 지오펜스로 전환 — 앵커(${lat.toFixed(6)}, ${lng.toFixed(6)})`);
       return 'handedOff';
     case 'READY':
-      // 목적지를 지나쳐 NEARDEST에서 돌아온 경우의 도착 확인 알림 정리
-      await exitNearDestGeofenceMode(key).catch(() => {});
-      await enterReadyGeofenceMode(key, lat, lng, nav?.destLat, nav?.destLng, d.departure_alarm_time != null, isStale);
+      await enterReadyGeofenceMode(key, lat, lng, isStale);
       await removeActiveId(journeyId, appointmentId);
       dlog('READY', `[폴링] ${label} 지오펜스로 전환 — 앵커(${lat.toFixed(6)}, ${lng.toFixed(6)})`);
       return 'handedOff';
@@ -1170,7 +1154,7 @@ async function handlePollFailure(key: string, journeyId: number | undefined, app
     dlog('POLLING', `[폴링] ${label} 위치 권한이 "항상 허용"이 아님 — 일시정지`);
     return 'paused';
   }
-  // 권한은 정상인데 지오펜스 등록만 실패한 드문 경우 — 권한 문제가 아니라 빠른 재시도 없이 정상 간격 유지.
+  // 권한은 정상인데 지오펜스 등록만 실패한 드문 경우 — 빠른 재시도 없이 정상 간격 유지.
   if (e?.isGeofenceRegistrationError) {
     dlog('POLLING', `[폴링] ${label} 지오펜스 등록 실패(권한은 정상) — 정상 간격으로 폴링 유지 error:${e?.message}`);
     return 'keep';
@@ -1217,9 +1201,10 @@ export async function pollOnceNow(key: string, reason: string, isCancelled: () =
   await syncTrackingResources().catch(() => {});
 }
 
-// 지오펜스가 실패했거나(markFailure) 목적지 경계처럼 지오펜스를 다시 걸 수 없을 때 이 key를 폴링으로 넘긴다.
-// 바로 호출하지 않고 구독에 맡긴다 — 실패 직후 즉시 재시도는 같은 결과일 가능성이 높고, 실패면 처음 3분은
-// 빠른 주기로 구독이 재시도한다.
+// 지오펜스로 감시할 수 없을 때(처리 실패, 등록 실패, 목적지 경계 등) 이 key를 폴링으로 넘긴다.
+// 바로 호출하지 않고 구독에 맡긴다 — 실패 직후 즉시 재시도는 같은 결과일 가능성이 높고, markFailure면 처음 3분은
+// 빠른 주기로 구독이 재시도한다. 등록 실패는 markFailure를 끈다 — 빨리 불러도 풀리지 않고, OS가 실패를
+// 늦게 알리면 성공할 때마다 빠른 재시도가 되풀이된다.
 export async function resumeKeyPolling(journeyId?: number, appointmentId?: number, markFailure = true, isStale: () => boolean = () => false): Promise<void> {
   const key = journeyId != null ? `j_${journeyId}` : `a_${appointmentId}`;
   await addActiveId(journeyId, appointmentId, isStale);

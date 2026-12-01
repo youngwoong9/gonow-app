@@ -1,12 +1,11 @@
-// 도착 정리는 메모리 러너가 없는 상황(콜드부팅 알림 탭, 헤드리스 FCM)에서도 흔적을 모두 지워야 한다.
-import { ACTIVE_APPOINTMENTS_KEY, ACTIVE_JOURNEYS_KEY, abandonTracking, completeArrival, completeArrivalsFromPush, releaseTracking } from '@/src/tasks/backgroundLocationTask';
+// 도착 정리는 메모리 러너가 없는 상황(헤드리스 지오펜스 태스크)에서도 흔적을 모두 지워야 한다.
+import { ACTIVE_APPOINTMENTS_KEY, ACTIVE_JOURNEYS_KEY, abandonTracking, completeArrival, releaseTracking } from '@/src/tasks/backgroundLocationTask';
 import { enterMovingGeofenceMode } from '@/src/tasks/movingGeofenceTask';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const mockEmit = jest.fn();
 const mockCancelStagedAlarms = jest.fn(async (_key: string) => {});
 const mockStopService = jest.fn();
-const mockCancelArrivalCheck = jest.fn(async (_key: string) => {});
 
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('expo-task-manager', () => ({ defineTask: jest.fn() }));
@@ -24,7 +23,6 @@ jest.mock('@/src/store/authStore', () => ({ SessionExpiredError: class extends E
 jest.mock('@/src/api/client', () => ({}));
 jest.mock('@/src/utils/notifications', () => ({
   cancelStagedAlarms: (key: string) => mockCancelStagedAlarms(key),
-  cancelArrivalCheckAlarm: (key: string) => mockCancelArrivalCheck(key),
   sendDebugNotification: jest.fn(async () => {}),
 }));
 jest.mock('@/src/services/alarmEvents', () => ({ emitAlarmLocationUpdate: (update: unknown) => mockEmit(update), forgetAlarmState: jest.fn() }));
@@ -55,7 +53,6 @@ beforeEach(async () => {
   mockEmit.mockClear();
   mockCancelStagedAlarms.mockClear();
   mockStopService.mockClear();
-  mockCancelArrivalCheck.mockClear();
 });
 
 describe('도착 정리', () => {
@@ -65,8 +62,6 @@ describe('도착 정리', () => {
     await completeArrival('j_7');
 
     expect(mockCancelStagedAlarms).toHaveBeenCalledWith('j_7');
-    // 지오펜스가 이미 풀렸어도 도착 확인 알림은 지운다
-    expect(mockCancelArrivalCheck).toHaveBeenCalledWith('j_7');
     expect(await stored(NAV_KEY, '{}')).toEqual({});
     expect(await stored(ACTIVE_JOURNEYS_KEY, '[]')).toEqual([]);
     expect(await stored(MOVING_REGIONS_KEY, '{}')).toEqual({});
@@ -95,16 +90,13 @@ describe('도착 정리', () => {
     expect(mockStopService).not.toHaveBeenCalled();
   });
 
-  it('FCM의 콤마 목록을 개인·그룹 모두 정리한다', async () => {
-    await track(7);
-    await track(8);
+  it('그룹 알람도 추적 목록에서 지우고 도착 이벤트를 낸다', async () => {
     await AsyncStorage.setItem(ACTIVE_APPOINTMENTS_KEY, JSON.stringify([3]));
 
-    await completeArrivalsFromPush({ journey_ids: '7,8', appointment_ids: '3' });
+    await completeArrival('a_3');
 
-    expect(await stored(ACTIVE_JOURNEYS_KEY, '[]')).toEqual([]);
     expect(await stored(ACTIVE_APPOINTMENTS_KEY, '[]')).toEqual([]);
-    expect(mockEmit).toHaveBeenCalledTimes(3);
+    expect(mockEmit).toHaveBeenCalledWith({ journeyId: undefined, appointmentId: 3, status: 'ARRIVED', departureAlarmTime: null });
   });
 });
 

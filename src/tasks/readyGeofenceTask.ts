@@ -23,22 +23,14 @@ import {
   stopTrackingOnPermanentFailure,
   captureTrackingSession,
 } from '@/src/tasks/backgroundLocationTask';
-import { enterNearDestGeofenceMode } from '@/src/tasks/nearDestGeofenceTask';
 import { enterDepartingGeofenceMode } from '@/src/tasks/departingGeofenceTask';
 
 export const READY_GEOFENCE_TASK = 'READY-GEOFENCE-TASK';
 
-// key(j_<id>|a_<id>) → 앵커(500m EXIT) + 목적지(100m ENTER) 좌표.
+// key(j_<id>|a_<id>) → 앵커(500m EXIT) 좌표. 지오펜스 identifier도 key를 그대로 쓴다.
 const READY_GEOFENCE_REGIONS_KEY = 'gonow_ready_geofence_regions';
 
-type ReadyRegions = Record<string, {
-  anchor: { latitude: number; longitude: number };
-  // 막차 모드 700m 미만(target_time 미확정) 동안은 dest 자체를 등록하지 않는다 — 확정 전엔
-  // isLastTransitTimeConfirmed() 가드 때문에 NEARDEST로 전이할 수 없어 dest ENTER가 무의미하고,
-  // 이미 반경 안인 채로 등록하면 즉시 재발화하는 라이브록 위험만 있다(enterReadyGeofenceMode
-  // armDest 참고). target_time이 확정되는 순간부터 정상적으로 채워진다.
-  dest?: { latitude: number; longitude: number };
-}>;
+type ReadyRegions = Record<string, { latitude: number; longitude: number }>;
 
 let regionLockQueue: Promise<void> = Promise.resolve();
 function withRegionLock(fn: () => Promise<void>): Promise<void> {
@@ -81,25 +73,14 @@ async function saveRegionsAndSync(regions: ReadyRegions): Promise<void> {
     if (isRunning) await Location.stopGeofencingAsync(READY_GEOFENCE_TASK).catch(() => {});
     return;
   }
-  const geofenceRegions: Location.LocationRegion[] = entries.flatMap(([key, r]) => [
-    {
-      identifier: `${key}_anchor`,
-      latitude: r.anchor.latitude,
-      longitude: r.anchor.longitude,
-      radius: 500,
-      notifyOnEnter: false,
-      notifyOnExit: true, // 앵커 500m 이탈 → 재계산(재센터링) 또는 DEPARTING/NEARDEST
-    },
-    // r.dest가 없으면(target_time 미확정) 목적지 지오펜스 자체를 등록하지 않는다.
-    ...(r.dest ? [{
-      identifier: `${key}_dest`,
-      latitude: r.dest.latitude,
-      longitude: r.dest.longitude,
-      radius: 100,
-      notifyOnEnter: true, // 목적지 100m 진입 → NEARDEST
-      notifyOnExit: false,
-    }] : []),
-  ]);
+  const geofenceRegions: Location.LocationRegion[] = entries.map(([key, anchor]) => ({
+    identifier: key,
+    latitude: anchor.latitude,
+    longitude: anchor.longitude,
+    radius: 500,
+    notifyOnEnter: false,
+    notifyOnExit: true, // 앵커 500m 이탈 → 재계산(재센터링) 또는 DEPARTING
+  }));
   try {
     await Location.startGeofencingAsync(READY_GEOFENCE_TASK, geofenceRegions);
   } catch (e) {
@@ -108,47 +89,18 @@ async function saveRegionsAndSync(regions: ReadyRegions): Promise<void> {
   }
 }
 
-function parseIdentifier(identifier: string): { key: string; kind: 'anchor' | 'dest' } | null {
-  if (identifier.endsWith('_anchor')) return { key: identifier.slice(0, -'_anchor'.length), kind: 'anchor' };
-  if (identifier.endsWith('_dest')) return { key: identifier.slice(0, -'_dest'.length), kind: 'dest' };
-  return null;
-}
-
 function parseKey(key: string): { journeyId?: number; appointmentId?: number } {
   if (key.startsWith('j_')) return { journeyId: Number(key.slice(2)) };
   if (key.startsWith('a_')) return { appointmentId: Number(key.slice(2)) };
   return {};
 }
 
-// DepartingTransitionScheduler(서버, 시간 트리거)의 FCM sync_event:departing_transition 처리 시
-// backgroundAlarmTask.ts가 이 함수로 "READY 진입 때 이 클라이언트가 직접 찍었던 마지막 앵커"를
-// 읽어간다 — 서버가 좌표를 새로 안 보내도 되는 이유(geofencing-migration-plan.md "READY→DEPARTING
-// 시간 트리거" 참고). ALARM_NAV_INFO_KEY에 중복 저장하지 않고 이 파일의 region 저장소를 단일
-// 진실 공급원으로 재사용.
-export async function getReadyAnchor(key: string): Promise<{ latitude: number; longitude: number } | null> {
-  const regions = await loadRegions();
-  return regions[key]?.anchor ?? null;
-}
-
-// READY 진입/재센터링 시 공통 호출. 다른 상태의 enterXGeofenceMode()들과 달리 "이미 등록돼 있으면
-// skip"이 아니라 **항상 덮어쓴다** — READY만 유일하게 앵커가 유동적이라(500m마다 재계산),
-// 매번 최신 좌표로 재등록해야 의미가 있다. 이 좌표는 항상 방금 실제로 GPS를 찍은 결과라(폴링
-// 응답이든 이 태스크 자신의 재확인이든) 근사치 오차 문제가 없다 — DEPARTING 진입 시점의 앵커
-// 근사치(departingGeofenceTask.ts 주석 참고)와 다른 점.
-// armDest: 막차 모드 700m 미만이라 target_time이 아직 미확정이면 false로 넘겨서 목적지 100m
-// 지오펜스를 등록하지 않는다(호출부에서 departureAlarmTime != null로 판단 — 미확정 동안엔 Flask가
-// departureAlarmTime도 함께 null로 반환하므로 이 값이 곧 확정 여부의 신뢰할 수 있는 대리 신호).
-// 나머지 모든 경우(개인/target_time 확정된 막차)는 이 값이 항상 non-null이라
-// 실질적으로 항상 true. 기본값을 두지 않고 호출부마다 명시하게 강제한다 — 기본값(true)이 있으면
-// 나중에 새 호출부가 실수로 이 인자를 빠뜨렸을 때 조용히 구버전 동작(라이브록 재발 가능)으로
-// 폴백해버리는데, 필수 인자로 두면 그 실수를 컴파일 타임에 막을 수 있다.
+// READY 진입/재센터링 시 공통 호출. 다른 상태의 enterXGeofenceMode()와 달리 앵커가 유동적이라
+// "이미 등록돼 있으면 skip"이 아니라 항상 덮어쓴다.
 export function enterReadyGeofenceMode(
   key: string,
   anchorLat: number,
   anchorLng: number,
-  destLat: number | undefined,
-  destLng: number | undefined,
-  armDest: boolean,
   isStale: () => boolean,
 ): Promise<void> {
   return withRegionLock(async () => {
@@ -156,28 +108,27 @@ export function enterReadyGeofenceMode(
       dlog('READY', `key:${key} 그 사이 알람 중지/재시작 — 등록 안 함`);
       return;
     }
-    if (destLat == null || destLng == null) {
-      dlog('READY', `key:${key} 목적지 좌표 없음 — 등록 스킵`);
-      return;
-    }
     const regions = await loadRegions();
-    regions[key] = {
-      anchor: { latitude: anchorLat, longitude: anchorLng },
-      ...(armDest ? { dest: { latitude: destLat, longitude: destLng } } : {}),
-    };
+    regions[key] = { latitude: anchorLat, longitude: anchorLng };
     await saveRegionsAndSync(regions);
-    dlog('READY', `key:${key} 등록/재센터링 완료 — 앵커(${anchorLat.toFixed(6)}, ${anchorLng.toFixed(6)}) 목적지(${armDest ? `${destLat.toFixed(6)}, ${destLng.toFixed(6)}` : '미등록(target_time 미확정)'})`);
+    dlog('READY', `key:${key} 등록/재센터링 완료 — 앵커(${anchorLat.toFixed(6)}, ${anchorLng.toFixed(6)})`);
   });
 }
 
-export function exitReadyGeofenceMode(key: string): Promise<void> {
-  return withRegionLock(async () => {
-    const regions = await loadRegions();
-    if (!(key in regions)) return;
-    delete regions[key];
-    await saveRegionsAndSync(regions);
-    dlog('READY', `key:${key} 해제 완료`);
-  });
+// 해제해도 남은 key는 다시 등록해야 한다. 그 등록이 실패해도 호출부의 후속 처리는 끊기지 않게 예외를 삼킨다.
+export async function exitReadyGeofenceMode(key: string): Promise<void> {
+  try {
+    await withRegionLock(async () => {
+      const regions = await loadRegions();
+      if (!(key in regions)) return;
+      delete regions[key];
+      await saveRegionsAndSync(regions);
+      dlog('READY', `key:${key} 해제 완료`);
+    });
+  } catch (e) {
+    dlog('READY', `key:${key} 해제 중 남은 지오펜스 재등록 실패 — 폴링으로 전환: ${String(e)}`);
+    await fallbackAllToPolling();
+  }
 }
 
 // 재부팅 복구(bootRecoveryTask.ts) 전용 — reconcile과 달리 orphan이 없어도(= 바뀐 게 없어도)
@@ -185,8 +136,12 @@ export function exitReadyGeofenceMode(key: string): Promise<void> {
 // 전부 지워버리는데(reconcile은 "바뀐 게 없으면 재호출 안 함"이라 이 상황을 못 고친다),
 // 저장된 좌표는 그대로 남아있으니 그걸로 다시 등록만 해주면 된다.
 export async function reregisterReadyGeofences(): Promise<void> {
-  const regions = await loadRegions();
-  await saveRegionsAndSync(regions);
+  try {
+    await withRegionLock(async () => saveRegionsAndSync(await loadRegions()));
+  } catch (e) {
+    dlog('READY', `재등록 실패 — 폴링으로 전환: ${String(e)}`);
+    await fallbackAllToPolling();
+  }
 }
 
 export async function reconcileReadyGeofences(activeKeys: string[]): Promise<void> {
@@ -203,8 +158,23 @@ export async function reconcileReadyGeofences(activeKeys: string[]): Promise<voi
 }
 
 // 지오펜스 등록/GPS 실패 시 폴백 — 폴링이 다음 응답(READY)에서 지오펜스를 다시 건다.
-async function fallbackToPolling(journeyId: number | undefined, appointmentId: number | undefined, isStale: () => boolean): Promise<void> {
-  await resumeKeyPolling(journeyId, appointmentId, true, isStale);
+async function fallbackToPolling(journeyId: number | undefined, appointmentId: number | undefined, markFailure: boolean, isStale: () => boolean): Promise<void> {
+  await resumeKeyPolling(journeyId, appointmentId, markFailure, isStale);
+}
+
+// OS 등록에 실패하면 저장 기록을 비우고 전부 폴링으로 넘긴다 — 기록이 남으면 등록된 것으로 보인다.
+async function fallbackAllToPolling(): Promise<void> {
+  const captured = new Map(Object.keys(await loadRegions()).map((k) => [k, captureTrackingSession(k)]));
+  let affected: { key: string; isStale: () => boolean }[] = [];
+  await withRegionLock(async () => {
+    // 앞서 줄 선 해제가 지운 key는 되살리지 않고, 대기하는 사이 등록된 key는 함께 넘긴다.
+    affected = Object.keys(await loadRegions()).map((key) => ({ key, isStale: captured.get(key) ?? captureTrackingSession(key) }));
+    await saveRegionsAndSync({});
+  });
+  for (const { key, isStale } of affected) {
+    const parsed = parseKey(key);
+    await fallbackToPolling(parsed.journeyId, parsed.appointmentId, false, isStale);
+  }
 }
 
 TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
@@ -228,31 +198,17 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
     const errorMsg = region?.error ?? 'unknown';
     dlog('READY', `지오펜스 등록 실패 감지 — ${errorMsg}`);
     await sendDebugNotification('READY 지오펜스 등록 실패 감지', String(errorMsg));
-    const affected = Object.keys(await loadRegions()).map((k) => ({ key: k, isStale: captureTrackingSession(k) }));
-    await withRegionLock(async () => {
-      await saveRegionsAndSync({});
-    });
-    for (const { key, isStale } of affected) {
-      const parsed = parseKey(key);
-      await fallbackToPolling(parsed.journeyId, parsed.appointmentId, isStale);
-    }
+    await fallbackAllToPolling();
     return;
   }
 
-  if (!region?.identifier) {
+  const key = region?.identifier;
+  if (!key) {
     dlog('READY', 'identifier 없음 — skip');
     return;
   }
-  const parsedId = parseIdentifier(region.identifier);
-  if (!parsedId) {
-    dlog('READY', `identifier 파싱 실패 — ${region.identifier}`);
-    return;
-  }
-  const { key, kind } = parsedId;
-  const isAnchorExit = kind === 'anchor' && eventType === Location.LocationGeofencingEventType.Exit;
-  const isDestEnter = kind === 'dest' && eventType === Location.LocationGeofencingEventType.Enter;
-  if (!isAnchorExit && !isDestEnter) {
-    dlog('READY', `무시 대상 이벤트 — kind:${kind} eventType:${eventType}`);
+  if (eventType !== Location.LocationGeofencingEventType.Exit) {
+    dlog('READY', `무시 대상 이벤트 — eventType:${eventType}`);
     return;
   }
 
@@ -266,7 +222,7 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
     const isStale = captureTrackingSession(key);
     const stillRegistered = key in (await loadRegions());
     if (!stillRegistered) {
-      dlog('READY', `key:${key} kind:${kind} 이미 처리됨(동시 발화) — skip`);
+      dlog('READY', `key:${key} 이미 처리됨(동시 발화) — skip`);
       return;
     }
 
@@ -279,20 +235,18 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
       dlog('READY', `key:${key} +${Date.now() - t0}ms 신규 GPS 획득 실패 — 폴백`);
       await sendDebugNotification('신규 GPS 획득 실패 → 폴백', `key:${key}`);
       await exitReadyGeofenceMode(key);
-      await fallbackToPolling(journeyId, appointmentId, isStale);
+      await fallbackToPolling(journeyId, appointmentId, true, isStale);
       return;
     }
 
     // 재센터링은 key를 해제하지 않아 위의 "이미 처리됨" 검사가 통하지 않는다. 같은 앵커 EXIT가 중복
     // 도착하면 방금 재센터링한 앵커 위에서 /location이 또 나가므로, 앵커와 거의 같은 위치면 건너뛴다.
-    if (kind === 'anchor') {
-      const anchor = (await loadRegions())[key]?.anchor;
-      if (anchor) {
-        const { stale, distanceM } = isStaleAnchorExit(anchor, coords);
-        if (stale) {
-          dlog('READY', `key:${key} 앵커 EXIT인데 현재 위치가 앵커에서 ${Math.round(distanceM)}m — 낡은 이벤트로 보고 스킵`);
-          return;
-        }
+    const anchor = (await loadRegions())[key];
+    if (anchor) {
+      const { stale, distanceM } = isStaleAnchorExit(anchor, coords);
+      if (stale) {
+        dlog('READY', `key:${key} 앵커 EXIT인데 현재 위치가 앵커에서 ${Math.round(distanceM)}m — 낡은 이벤트로 보고 스킵`);
+        return;
       }
     }
 
@@ -332,21 +286,15 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
       const destName = response?.data?.dest_name;
       const elapsed = Date.now() - t0;
       const appStateLabel = AppState.currentState === 'active' ? '포그라운드' : '백그라운드';
-      dlog('READY', `key:${key} kind:${kind} +${elapsed}ms /location 응답 status:${status} (${appStateLabel})`);
-      await sendDebugNotification(`${kind === 'anchor' ? '앵커 EXIT[->재센터링]' : '목적지 ENTER[->NEARDEST]'} (${appStateLabel})`, `+${elapsed}ms key:${key} status:${status}`);
+      dlog('READY', `key:${key} +${elapsed}ms /location 응답 status:${status} (${appStateLabel})`);
+      await sendDebugNotification(`앵커 EXIT[->재센터링] (${appStateLabel})`, `+${elapsed}ms key:${key} status:${status}`);
 
       const navRaw = await AsyncStorage.getItem(ALARM_NAV_INFO_KEY);
       const nav = navRaw ? JSON.parse(navRaw)[key] : undefined;
       const alarmType: AlarmType = journeyId == null ? 'group' : nav?.isLastMode ? 'lastTransit' : 'personal';
 
-      // backgroundLocationTask.ts의 순수 GPS 폴링 루프와 달리, 이 지오펜스 태스크는 READY의
-      // 실제 상시 재계산 경로(500m 앵커 EXIT)인데도 지금까지 syncStagedAlarms()를 호출하지
-      // 않았다 — /location만 호출하고 상태 전이만 반영할 뿐, 로컬 1차/2차 알람은 최초 진입
-      // 시점의 값에 고정된 채 갱신되지 않는 버그였다(2026-09-21 발견). READY/DEPARTING/NEARDEST
-      // 조건은 backgroundLocationTask.ts와 동일하게 맞춤. departureAlarmTime이 null이어도
-      // (NO_ROUTE 확정) 호출해야 이전에 예약된 로컬 알람이 취소된다(2026-09-22 발견 —
-      // backgroundLocationTask.ts와 동일한 죽은 코드 문제).
-      if (status === 'READY' || status === 'DEPARTING' || status === 'NEARDEST') {
+      // departureAlarmTime이 null이어도(NO_ROUTE 확정) 호출해야 이전에 예약된 로컬 알람이 취소된다.
+      if (status === 'READY' || status === 'DEPARTING') {
         dlog('READY', `key:${key} ${status} — 단계별 알람 동기화`);
         await syncStagedAlarms(
           key, alarmType, destName ?? nav?.destination,
@@ -357,34 +305,18 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
       }
       if (isStale()) return;
 
-      if (status === 'NEARDEST') {
-        dlog('READY', `key:${key} → NEARDEST 확정, 기존 NEARDEST 지오펜스로 전환`);
-        await exitReadyGeofenceMode(key);
-        await enterNearDestGeofenceMode(key, nav?.destLat, nav?.destLng, nav?.destination, isStale);
-      } else if (status === 'DEPARTING') {
+      if (status === 'DEPARTING') {
         dlog('READY', `key:${key} → DEPARTING 확정, DEPARTING 지오펜스로 전환`);
         await exitReadyGeofenceMode(key);
         // 방금 확보한 좌표를 앵커로 그대로 전달 — 이 좌표는 실제 GPS 판독값이라 Phase 1
         // 당시의 "폴링 응답 근사치" 문제가 없음(departingGeofenceTask.ts 주석 참고).
         await enterDepartingGeofenceMode(key, coords.latitude, coords.longitude, nav?.destLat, nav?.destLng, isStale);
       } else if (status === 'READY') {
-        // 재계산 결과 여전히 READY — 방금 좌표로 재센터링. enterReadyGeofenceMode()가 항상
-        // 덮어쓰는 구조라(다른 상태로의 핸드오프와 달리 같은 READY 지오펜스 태스크 안에서의
-        // 갱신이므로) exitReadyGeofenceMode()를 먼저 호출할 필요가 없다 — 그러면 네이티브
-        // 재등록이 불필요하게 2번(해제+등록) 일어나고, 위 "지오펜스 콜백 신뢰성" 섹션의 짧은
-        // 시간 재등록 경쟁 위험도 괜히 키운다. 한 번만 호출.
-        // armDest(departureAlarmTime != null)로 목적지 지오펜스 등록 여부를 매번 최신 응답
-        // 기준으로 다시 판단한다 — 막차 모드 target_time 미확정 동안엔 애초에 dest가 등록된 적이
-        // 없으므로 kind==='dest' 이벤트 자체가 발생하지 않고(라이브록 원천 차단), 확정되는 순간의
-        // anchor EXIT 재계산에서 자연스럽게 dest가 새로 등록된다.
+        // 해제 없이 덮어써야 네이티브 재등록이 한 번만 일어난다.
         dlog('READY', `key:${key} 여전히 READY — 재센터링`);
-        await enterReadyGeofenceMode(key, coords.latitude, coords.longitude, nav?.destLat, nav?.destLng, departureAlarmTime != null, isStale);
+        await enterReadyGeofenceMode(key, coords.latitude, coords.longitude, isStale);
       } else if (status === 'ARRIVED') {
-        // READY의 정상 전이 경로엔 없지만(NEARDEST/DEPARTING만 가능), 이 /location 호출 사이에
-        // 서버의 지각 정리 스케줄러(targetTime+1시간 초과)가 먼저 ARRIVED로 강제 전환했을 수
-        // 있다 — 이 경우도 다른 상태의 ARRIVED 처리와 동일하게 완전히 정리해야 한다(단계별 알람
-        // 취소, nav info 제거 등). 지오펜스만 내리고 끝내면 좀비 알람(추적은 안 되지만 로컬
-        // 캐시/예약 알림은 안 지워진 상태)이 남는다.
+        // 이 호출 사이에 서버의 지각 정리가 먼저 ARRIVED로 바꾼 경우 — 로컬 알람·캐시까지 정리한다.
         dlog('READY', `key:${key} → ARRIVED 확정(지각 정리 등으로 이미 종료됨), 정리`);
         await exitReadyGeofenceMode(key);
         await completeArrival(key);
@@ -393,7 +325,7 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
         dlog('READY', `key:${key} 예상 밖 status:${status} — READY 지오펜스만 정리`);
         await exitReadyGeofenceMode(key);
       }
-    } catch (e) {
+    } catch (e: any) {
       if (isStale()) return;
       if (e instanceof SessionExpiredError) {
         dlog('READY', `key:${key} 세션 만료 — 폴백 없이 지오펜스만 해제`);
@@ -408,7 +340,7 @@ TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
       dlog('READY', `key:${key} /location 호출 실패 — 폴백. 에러:${String(e)}`);
       await sendDebugNotification('/location 호출 실패 → 폴백', `key:${key} 에러:${String(e)}`);
       await exitReadyGeofenceMode(key);
-      await fallbackToPolling(journeyId, appointmentId, isStale);
+      await fallbackToPolling(journeyId, appointmentId, !e?.isGeofenceRegistrationError, isStale);
     } finally {
       await setInFlight(key, false);
     }

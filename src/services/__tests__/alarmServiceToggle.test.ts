@@ -27,7 +27,6 @@ jest.mock('@/src/tasks/backgroundLocationTask', () => ({
   startAlarmForegroundService: jest.fn(async () => {}),
   stopBackgroundLocationUpdates: jest.fn(async () => {}),
 }));
-jest.mock('@/src/tasks/nearDestGeofenceTask', () => ({ exitNearDestGeofenceMode: jest.fn(async () => {}) }));
 jest.mock('@/src/tasks/departingGeofenceTask', () => ({ exitDepartingGeofenceMode: jest.fn(async () => {}) }));
 jest.mock('@/src/tasks/movingGeofenceTask', () => ({ exitMovingGeofenceMode: jest.fn(async () => {}) }));
 jest.mock('@/src/tasks/readyGeofenceTask', () => ({ exitReadyGeofenceMode: jest.fn(async () => {}) }));

@@ -19,8 +19,7 @@ const MOVING_GEOFENCE_REGIONS_KEY = 'gonow_moving_geofence_regions';
 
 type MovingRegion = { latitude: number; longitude: number; registeredAt: number };
 
-// nearDestGeofenceTask.ts/departingGeofenceTask.ts와 동일한 패턴 — 포그라운드/백그라운드가 이
-// 목록을 동시에 고칠 수 있어 직렬화.
+// 포그라운드/백그라운드가 이 목록을 동시에 고칠 수 있어 직렬화.
 let regionLockQueue: Promise<void> = Promise.resolve();
 function withRegionLock(fn: () => Promise<void>): Promise<void> {
   const run = regionLockQueue.then(fn, fn);
@@ -79,7 +78,7 @@ async function saveRegionsAndSync(regions: Record<string, MovingRegion>): Promis
 // 그룹은 폴링이 계속 감시 중이라 해제만으로 충분하고, 개인/막차만 폴링으로 넘긴다.
 async function fallbackIfJourney(key: string, journeyId: number | undefined, markFailure: boolean, isStale: () => boolean): Promise<void> {
   if (journeyId == null) return;
-  dlog('MOVING', `key:${key} 개인/막차 — 폴링으로 전환(${markFailure ? '실패 폴백' : '목적지 경계 대기'})`);
+  dlog('MOVING', `key:${key} 개인/막차 — 폴링으로 전환(${markFailure ? '빠른 재시도' : '평소 간격'})`);
   await resumeKeyPolling(journeyId, undefined, markFailure, isStale);
 }
 
@@ -123,24 +122,48 @@ export function enterMovingGeofenceMode(
 }
 
 // key의 MOVING 보조 지오펜스 해제 — ENTER 처리 후(결과 무관, 아래 참고) 또는 여정 종료 시 호출.
-export function exitMovingGeofenceMode(key: string): Promise<void> {
-  return withRegionLock(async () => {
-    const regions = await loadRegions();
-    if (!(key in regions)) return;
-    delete regions[key];
-    await saveRegionsAndSync(regions);
-    dlog('MOVING', `key:${key} 해제 완료`);
-  });
+// 해제해도 남은 key는 다시 등록해야 한다. 그 등록이 실패해도 호출부의 후속 처리는 끊기지 않게 예외를 삼킨다.
+export async function exitMovingGeofenceMode(key: string): Promise<void> {
+  try {
+    await withRegionLock(async () => {
+      const regions = await loadRegions();
+      if (!(key in regions)) return;
+      delete regions[key];
+      await saveRegionsAndSync(regions);
+      dlog('MOVING', `key:${key} 해제 완료`);
+    });
+  } catch (e) {
+    dlog('MOVING', `key:${key} 해제 중 남은 지오펜스 재등록 실패 — 폴링으로 전환: ${String(e)}`);
+    await fallbackAllToPolling();
+  }
 }
 
 // 재부팅 복구(bootRecoveryTask.ts) 전용 — readyGeofenceTask.ts의 reregisterReadyGeofences()와
 // 동일한 이유/패턴.
 export async function reregisterMovingGeofences(): Promise<void> {
-  const regions = await loadRegions();
-  await saveRegionsAndSync(regions);
+  try {
+    await withRegionLock(async () => saveRegionsAndSync(await loadRegions()));
+  } catch (e) {
+    dlog('MOVING', `재등록 실패 — 폴링으로 전환: ${String(e)}`);
+    await fallbackAllToPolling();
+  }
 }
 
-// 앱 부팅/로그인 시점 orphan 정리 — nearDestGeofenceTask.ts/departingGeofenceTask.ts의 동명 함수와 동일한 이유.
+// OS 등록에 실패하면 저장 기록을 비우고 폴링으로 넘긴다 — 기록이 남으면 "이미 등록"으로 건너뛴다.
+async function fallbackAllToPolling(): Promise<void> {
+  const captured = new Map(Object.keys(await loadRegions()).map((k) => [k, captureTrackingSession(k)]));
+  let affected: { key: string; isStale: () => boolean }[] = [];
+  await withRegionLock(async () => {
+    // 앞서 줄 선 해제가 지운 key는 되살리지 않고, 대기하는 사이 등록된 key는 함께 넘긴다.
+    affected = Object.keys(await loadRegions()).map((key) => ({ key, isStale: captured.get(key) ?? captureTrackingSession(key) }));
+    await saveRegionsAndSync({});
+  });
+  for (const { key, isStale } of affected) {
+    await fallbackIfJourney(key, parseKey(key).journeyId, false, isStale);
+  }
+}
+
+// 앱 부팅/로그인 시점 orphan 정리.
 export async function reconcileMovingGeofences(activeKeys: string[]): Promise<void> {
   const regions = await loadRegions();
   const activeSet = new Set(activeKeys);
@@ -175,13 +198,7 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
     const errorMsg = region?.error ?? 'unknown';
     dlog('MOVING', `지오펜스 등록 실패 감지 — ${errorMsg}`);
     await sendDebugNotification('MOVING 지오펜스 등록 실패 감지', String(errorMsg));
-    const affected = Object.keys(await loadRegions()).map((k) => ({ key: k, isStale: captureTrackingSession(k) }));
-    await withRegionLock(async () => {
-      await saveRegionsAndSync({});
-    });
-    for (const { key, isStale } of affected) {
-      await fallbackIfJourney(key, parseKey(key).journeyId, true, isStale);
-    }
+    await fallbackAllToPolling();
     return;
   }
 
@@ -267,7 +284,7 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
         // 폴링이 경계 밖에서 MOVING을 받으면 지오펜스를 다시 건다(그룹은 폴링이 이미 돌고 있음).
         await fallbackIfJourney(key, journeyId, false, isStale);
       }
-    } catch (e) {
+    } catch (e: any) {
       if (isStale()) return;
       dlog('MOVING', `key:${key} /location 호출 실패. 에러:${String(e)}`);
       await exitMovingGeofenceMode(key);
@@ -276,7 +293,7 @@ TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
         await stopTrackingOnPermanentFailure(key, journeyId, appointmentId, e);
         return;
       }
-      await fallbackIfJourney(key, journeyId, true, isStale);
+      await fallbackIfJourney(key, journeyId, !e?.isGeofenceRegistrationError, isStale);
     } finally {
       await setInFlight(key, false);
     }
