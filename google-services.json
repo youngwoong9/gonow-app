@@ -7,9 +7,9 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:716367330728:android:2267080b6829facc21b19d",
+        "mobilesdk_app_id": "1:716367330728:android:335db3732f7d3d0521b19d",
         "android_client_info": {
-          "package_name": "com.hyeongwon.gonow"
+          "package_name": "com.gonow.app"
         }
       },
       "oauth_client": [],

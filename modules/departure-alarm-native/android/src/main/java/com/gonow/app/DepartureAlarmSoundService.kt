@@ -1,4 +1,4 @@
-package com.hyeongwon.gonow
+package com.gonow.app
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -18,7 +18,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
-// 이 파일은 앱(com.hyeongwon.gonow) 패키지 선언을 그대로 유지한 채 물리적으로만 이 Expo
+// 이 파일은 앱(com.gonow.app) 패키지 선언을 그대로 유지한 채 물리적으로만 이 Expo
 // 모듈(namespace: expo.modules.departurealarmnative) 소스셋에 위치한다(git이 앱 루트
 // android/ 전체를 "생성된 폴더"로 무시해서, 직접 작성한 이 커스텀 코드가 git에 전혀 남지
 // 않는 문제를 막기 위함, 2026-09-21). 그래서 R 클래스만은 같은 패키지 암묵 참조가 아니라

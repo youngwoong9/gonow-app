@@ -503,7 +503,7 @@ export async function getExactAlarmGranted(): Promise<boolean> {
 // 찾아 들어가야 하는 수고를 덜어줌. PermissionSetupScreen.tsx의 "설정으로 이동" 버튼
 // 액션으로 쓰이므로 export.
 export function openAppNotificationSettings(): void {
-  const packageName = Constants.expoConfig?.android?.package ?? 'com.hyeongwon.gonow';
+  const packageName = Constants.expoConfig?.android?.package ?? 'com.gonow.app';
   Linking.sendIntent('android.settings.APP_NOTIFICATION_SETTINGS', [
     { key: 'android.provider.extra.APP_PACKAGE', value: packageName },
   ]).catch(() => {
@@ -733,7 +733,7 @@ export async function scheduleFutureAlarm(
     // 풀스크린 인텐트는 2차 전용 — 1차는 조용한 상단바 알림으로 유지. 2차는 MainActivity가
     // 아니라 완전히 분리된 네이티브 DepartureAlarmActivity를 직접 겨냥한다.
     ...(stage === 4 && {
-      fullScreenAction: { id: 'default', launchActivity: 'com.hyeongwon.gonow.DepartureAlarmActivity' },
+      fullScreenAction: { id: 'default', launchActivity: 'com.gonow.app.DepartureAlarmActivity' },
     }),
     // 1차: 탭하면 앱을 열어 해당 알람 카드 화면으로 이동(app/_layout.tsx가 stage:'1' 데이터로 판별).
     // 2차: pressAction 필드 자체를 아예 안 준다 — { id: 'default' }처럼 launchActivity 없이
@@ -755,7 +755,7 @@ export async function scheduleFutureAlarm(
     ...(stage === 4 && {
       actions: [
         { title: '📍 경로 보기', pressAction: { id: 'view-route', launchActivity: 'default' } },
-        { title: '✕ 닫기', pressAction: { id: 'close', launchActivity: 'com.hyeongwon.gonow.DepartureAlarmActionRelayActivity' } },
+        { title: '✕ 닫기', pressAction: { id: 'close', launchActivity: 'com.gonow.app.DepartureAlarmActionRelayActivity' } },
       ],
     }),
   };

@@ -224,7 +224,7 @@ export function openFullScreenIntentSettings(): void {
 // 특정 알림 채널의 시스템 설정 화면(소리/진동 변경)으로 바로 이동 — 이 인텐트는 앱·채널을
 // Intent data가 아니라 extras로 받아서 RN Linking.sendIntent만으로도 지정할 수 있다.
 export function openChannelSettings(channelId: string): void {
-  const packageName = Constants.expoConfig?.android?.package ?? 'com.hyeongwon.gonow';
+  const packageName = Constants.expoConfig?.android?.package ?? 'com.gonow.app';
   Linking.sendIntent('android.settings.CHANNEL_NOTIFICATION_SETTINGS', [
     { key: 'android.provider.extra.APP_PACKAGE', value: packageName },
     { key: 'android.provider.extra.CHANNEL_ID', value: channelId },

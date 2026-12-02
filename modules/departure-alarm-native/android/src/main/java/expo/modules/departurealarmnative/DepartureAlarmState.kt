@@ -7,14 +7,14 @@ import android.os.Build
 import org.json.JSONObject
 
 // DepartureAlarmSoundService.kt/DepartureAlarmActivity.kt와 반드시 동일한 문자열을 유지할 것.
-const val ACTION_DISMISS_DEPARTURE_ALARM = "com.hyeongwon.gonow.ACTION_DISMISS_DEPARTURE_ALARM"
+const val ACTION_DISMISS_DEPARTURE_ALARM = "com.gonow.app.ACTION_DISMISS_DEPARTURE_ALARM"
 const val EXTRA_ALARM_KEY = "alarmKey"
 const val PREFS_NAME = "departure_alarm_native"
 // notifications.ts의 SECOND_ALARM_CHANNEL_ID와 같은 문자열 — 2차 알림은 tag에 알람 키('j_N'|'a_N'|'preview')를 싣는다
 const val SECOND_ALARM_CHANNEL_ID = "gonow-alarm-second-silent"
 
 // 이 모듈은 app 모듈에 컴파일 타임 의존성이 없어 서비스 클래스를 전체 경로 문자열로만 가리킨다.
-private const val SOUND_SERVICE = "com.hyeongwon.gonow.DepartureAlarmSoundService"
+private const val SOUND_SERVICE = "com.gonow.app.DepartureAlarmSoundService"
 private const val KEY_PENDING_ALARMS = "pending_alarms"
 // 2차 알림이 예약 시각보다 조금 일찍 발송되는 경우(실측 0.4초)도 "울릴 때가 된 알람"에 넣는다
 private const val DUE_TOLERANCE_MS = 60_000L

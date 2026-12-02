@@ -1,4 +1,4 @@
-package com.hyeongwon.gonow
+package com.gonow.app
 
 // 이 파일이 앱 패키지를 유지한 채 이 Expo 모듈 소스셋에 있는 이유는
 // DepartureAlarmActivity.kt 상단 주석 참고.

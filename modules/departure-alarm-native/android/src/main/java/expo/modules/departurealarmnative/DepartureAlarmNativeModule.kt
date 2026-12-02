@@ -5,7 +5,7 @@ import android.os.Build
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
-private const val SOUND_SERVICE = "com.hyeongwon.gonow.DepartureAlarmSoundService"
+private const val SOUND_SERVICE = "com.gonow.app.DepartureAlarmSoundService"
 
 // 2차 출발 알람 — 예약/화면 표시(잠금 시 풀스크린 자동실행, 화면 켜짐 시 헤드업 배너)는
 // 전부 notifee의 fullScreenAction이 담당한다(notifications.ts 참고). 이 모듈은 그 알림과

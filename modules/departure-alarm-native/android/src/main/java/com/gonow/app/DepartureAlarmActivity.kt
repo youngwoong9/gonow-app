@@ -1,6 +1,6 @@
-package com.hyeongwon.gonow
+package com.gonow.app
 
-// 이 파일은 앱(com.hyeongwon.gonow) 패키지를 그대로 유지한 채 물리적으로만 이 Expo 모듈
+// 이 파일은 앱(com.gonow.app) 패키지를 그대로 유지한 채 물리적으로만 이 Expo 모듈
 // (departure-alarm-native) 소스셋 안에 있다 — git이 앱 루트 android/ 전체를 "prebuild가
 // 재생성하는 폴더"로 gitignore하고 있어서, 여기 직접 작성한 커스텀 네이티브 코드가 git에
 // 전혀 남지 않고 clean prebuild 시 유실되는 문제가 있었다(2026-09-21). Expo 모듈 오토링킹은

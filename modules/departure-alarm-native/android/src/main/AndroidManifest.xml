@@ -15,7 +15,7 @@
          DepartureAlarmTheme(res/values/styles.xml)을 쓴다 — app 리소스를 참조하면(패키지를
          명시해도) release 빌드의 라이브러리 리소스 검증(verifyReleaseResources)이 깨진다. -->
     <activity
-      android:name="com.hyeongwon.gonow.DepartureAlarmActivity"
+      android:name="com.gonow.app.DepartureAlarmActivity"
       android:exported="false"
       android:launchMode="singleTask"
       android:taskAffinity=""
@@ -28,7 +28,7 @@
          직접 겨냥한다(notifications.ts, DepartureAlarmActionRelayActivity.kt 참고). 화면에
          아무것도 안 보이게(즉시 finish) 투명 테마를 쓴다. -->
     <activity
-      android:name="com.hyeongwon.gonow.DepartureAlarmActionRelayActivity"
+      android:name="com.gonow.app.DepartureAlarmActionRelayActivity"
       android:exported="false"
       android:taskAffinity=""
       android:excludeFromRecents="true"
@@ -39,7 +39,7 @@
          안 멈추는 소리"를 만들 수 없다. 알림 패널 조작과 완전히 무관하게 독립적으로 도는
          이 서비스가 소리/진동을 전담한다(notifications.ts 참고). -->
     <service
-      android:name="com.hyeongwon.gonow.DepartureAlarmSoundService"
+      android:name="com.gonow.app.DepartureAlarmSoundService"
       android:exported="false"
       android:foregroundServiceType="mediaPlayback"/>
   </application>

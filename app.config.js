@@ -29,7 +29,7 @@ module.exports = {
       }
     },
     android: {
-      package: "com.hyeongwon.gonow",
+      package: "com.gonow.app",
       googleServicesFile: "./google-services.json",
       adaptiveIcon: {
         backgroundColor: "#E6F4FE",
