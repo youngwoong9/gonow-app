@@ -20,7 +20,6 @@ import { toTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import { isServiceDayRolloverEvent } from '@/src/utils/serviceDay';
 import { parseIdList } from '@/src/utils/pushIds';
 import { dlog } from '@/src/utils/deviceLogger';
-import { InteractionManager } from 'react-native';
 
 // 서버 FCM Data 처리 — 포그라운드 리스너(app/_layout.tsx)와 백그라운드 태스크(backgroundAlarmTask.ts)가 함께 쓴다.
 // 포그라운드는 메모리 러너(alarmService)로 추적을 시작한다. 백그라운드는 러너 없이 nav info와 폴링 구독만
@@ -183,7 +182,7 @@ async function leaveAppointment(appointmentId: number, reason: AppointmentGoneRe
   await abandonTracking(`a_${appointmentId}`);
   emitAppointmentGone(appointmentId, reason);
   // 화면이 닫히는 전환 중에 목록이 다시 그려지면 Fabric이 죽을 수 있어 뒤로 미룬다
-  InteractionManager.runAfterInteractions(() => useCalendarStore.getState().bumpAlarmVersion());
+  requestIdleCallback(() => useCalendarStore.getState().bumpAlarmVersion());
 }
 
 function refreshAppointmentViews(appointmentId: number): void {

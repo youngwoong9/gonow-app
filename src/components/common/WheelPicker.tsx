@@ -1,6 +1,6 @@
 import { useThemeColors } from '@/src/hooks/useThemeColors';
 import QuidonePickerBase, { withVirtualized } from '@quidone/react-native-wheel-picker';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 // ScrollView.Context는 런타임엔 존재하지만(ScrollView.js의 static Context) RN 타입 선언에는
@@ -71,7 +71,7 @@ export function WheelPicker({ items, value, onChange, loop = true, itemHeight = 
   const displayedRef = useRef(value);
   const [remountKey, setRemountKey] = useState(0);
 
-  const wrapperRef = useRef<View>(null);
+  const wrapperRef = useRef<ComponentRef<typeof View>>(null);
   const touchStartRef = useRef<{ x: number; y: number; at: number } | null>(null);
   const handleTapRef = useRef<(pageY: number, centerY: number) => void>(() => {});
   handleTapRef.current = (pageY, centerY) => {

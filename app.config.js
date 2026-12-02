@@ -36,7 +36,6 @@ module.exports = {
         foregroundImage: "./assets/images/gonow_logo.png",
         monochromeImage: "./assets/images/android-icon-monochrome.png"
       },
-      edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       permissions: [
         "android.permission.RECEIVE_BOOT_COMPLETED",

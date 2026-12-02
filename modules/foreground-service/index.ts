@@ -1,4 +1,4 @@
-import { requireNativeModule } from 'expo-modules-core';
+import { requireNativeModule } from 'expo';
 
 interface ForegroundServiceModule {
   start(title: string, body: string): void;

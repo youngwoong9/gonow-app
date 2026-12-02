@@ -1,4 +1,4 @@
-const { withProjectBuildGradle } = require('@expo/config-plugins');
+const { withProjectBuildGradle } = require('expo/config-plugins');
 
 // @mj-studio/react-native-naver-map이 의존하는 com.naver.maps:map-sdk는 Google/Maven
 // Central 어디에도 없고 네이버 자체 Maven 저장소에서만 배포된다(공식 가이드

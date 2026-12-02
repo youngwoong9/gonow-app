@@ -1,4 +1,4 @@
-import { requireNativeModule } from 'expo-modules-core';
+import { requireNativeModule } from 'expo';
 
 interface SystemAppearanceNativeModule {
   // Application Context 기준으로 읽은 디바이스의 실제 시스템 다크모드 — 'light' | 'dark'.

@@ -1,4 +1,4 @@
-const { withProjectBuildGradle } = require('@expo/config-plugins');
+const { withProjectBuildGradle } = require('expo/config-plugins');
 
 // @react-native-seoul/kakao-login이 의존하는 com.kakao.sdk:v2-*는 Maven Central에 없고
 // 카카오 자체 Maven 저장소에서만 배포된다 — withNaverMapMavenRepo.js와 같은 이유로 루트

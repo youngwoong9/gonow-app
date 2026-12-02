@@ -1,4 +1,4 @@
-const { withAppBuildGradle } = require('@expo/config-plugins');
+const { withAppBuildGradle } = require('expo/config-plugins');
 
 // EXPO_PUBLIC_API_BASE_URL은 번들링 시점에 Expo CLI(export:embed)가 process.env에서 직접 읽어
 // JS 번들에 인라인하는데, 그 값이 바뀌어도 어떤 파일 내용도 안 바뀐 것처럼 보여 Gradle이 캐시를

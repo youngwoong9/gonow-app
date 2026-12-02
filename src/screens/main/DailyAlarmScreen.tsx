@@ -22,7 +22,7 @@ import { Feather, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icon
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, InteractionManager, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Text, TouchableOpacity, View } from 'react-native';
 
 const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
 const alarmsApi = createAlarmsApi();
@@ -83,7 +83,7 @@ function toAlarmCard(item: AlarmItem): AlarmCard {
 interface Props {
   onClose: () => void;
   // 이 시트가 보여줄 날짜. MainCalendarScreen이 탭 시점에 동기적으로 아는 값을 그대로 넘긴다 —
-  // useCalendarStore().selectedDate는 Fabric 크래시 회피를 위해 InteractionManager로 갱신이
+  // useCalendarStore().selectedDate는 Fabric 크래시 회피를 위해 requestIdleCallback으로 갱신이
   // 지연되어 있어서(2026-08-24), 그 값을 그대로 쓰면 시트가 뜨는 첫 프레임에 직전에 보고 있던
   // 날짜의 카드가 잠깐 보였다가 방금 탭한 날짜로 바뀌는 깜빡임이 있었다(2026-09-05 발견).
   initialDate: string;
@@ -108,7 +108,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
   const colors = useThemeColors();
   const ALARM_TYPE_META = useMemo(() => getAlarmTypeMeta(colors), [colors]);
   const { setSelectedDate, bumpAlarmVersion } = useCalendarStore();
-  // 최초 마운트 시점 값으로만 고정 — 이후 store의 selectedDate가 바뀌어도(InteractionManager로
+  // 최초 마운트 시점 값으로만 고정 — 이후 store의 selectedDate가 바뀌어도(requestIdleCallback으로
   // 지연 갱신) 이 시트가 보여주는 날짜는 안 바뀐다(위 Props의 initialDate 주석 참고).
   const [viewDate] = useState(initialDate);
   const today = new Date();
@@ -235,7 +235,7 @@ export default function DailyAlarmScreen({ onClose, initialDate, onPersonalAdd, 
           // 뒤로 미룬다 — 라우트였던 시절 같은 틱에 실행하면 Fabric 크래시가 있었던 지점이라
           // (2026-08-24, "View already has a parent") 오버레이 전환으로 바뀐 뒤에도 보수적으로 유지.
           onClose();
-          InteractionManager.runAfterInteractions(() => setSelectedDate(todayStr));
+          requestIdleCallback(() => setSelectedDate(todayStr));
         }}>
           <Feather name="chevron-left" size={22} className="text-foreground" />
         </TouchableOpacity>

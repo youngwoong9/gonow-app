@@ -1,4 +1,4 @@
-const { withProjectBuildGradle } = require('@expo/config-plugins');
+const { withProjectBuildGradle } = require('expo/config-plugins');
 
 // @notifee/react-native는 안드로이드 네이티브 아티팩트(app.notifee:core)를
 // node_modules/@notifee/react-native/android/libs 안에 로컬 flat-file maven 저장소

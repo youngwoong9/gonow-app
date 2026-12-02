@@ -1,4 +1,4 @@
-import { requireNativeModule } from 'expo-modules-core';
+import { requireNativeModule } from 'expo';
 
 interface AppSettingsModule {
   // 열었으면 true — 기기에 그 화면이 없으면 false

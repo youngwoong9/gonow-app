@@ -1,5 +1,5 @@
 diff --git a/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/GeofencingTaskConsumer.kt b/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/GeofencingTaskConsumer.kt
-index cafc11b..d82ebeb 100644
+index 9deb854..2436100 100644
 --- a/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/GeofencingTaskConsumer.kt
 +++ b/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/GeofencingTaskConsumer.kt
 @@ -64,9 +64,8 @@ class GeofencingTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtil
@@ -73,7 +73,7 @@ index cafc11b..d82ebeb 100644
    private fun prepareGeofencingRequest(geofences: List<Geofence>): GeofencingRequest {
      return GeofencingRequest.Builder()
        .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER or GeofencingRequest.INITIAL_TRIGGER_EXIT)
-@@ -232,6 +261,10 @@ class GeofencingTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtil
+@@ -242,6 +271,10 @@ class GeofencingTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtil
  
    companion object {
      private const val TAG = "GeofencingTaskConsumer"
@@ -85,10 +85,10 @@ index cafc11b..d82ebeb 100644
      private fun getErrorString(errorCode: Int): String {
        return when (errorCode) {
 diff --git a/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt b/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt
-index e659285..4bdf5d9 100644
+index 8c129fc..01ba243 100644
 --- a/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt
 +++ b/node_modules/expo-location/android/src/main/java/expo/modules/location/taskConsumers/LocationTaskConsumer.kt
-@@ -126,10 +126,7 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
+@@ -149,10 +149,7 @@ class LocationTaskConsumer(context: Context, taskManagerUtils: TaskManagerUtilsI
        return
      }
  

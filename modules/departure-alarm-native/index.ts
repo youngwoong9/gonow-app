@@ -1,4 +1,4 @@
-import { requireNativeModule } from 'expo-modules-core';
+import { requireNativeModule } from 'expo';
 
 // key는 알람 키('j_N' | 'a_N') — 여러 알람이 동시에 울려도 알람별로 따로 켜고 끈다
 interface DepartureAlarmNativeModule {
