@@ -515,7 +515,7 @@ export function NoCandidatesView({ data, isDriving, destLat, destLng, myStatus, 
       {/* WALK_ONLY/ALL_ROUTES_LATE/NO_ROUTE_EXISTS/null을 구분해서 안내 */}
       <Text className={`text-sm text-mutedForeground text-center leading-5 ${(data?.noCandidatesReason === 'ALL_ROUTES_LATE' || data?.noCandidatesReason === 'NO_ROUTE_EXISTS') ? 'text-destructive font-semibold' : ''}`}>
         {data?.noCandidatesReason === 'WALK_ONLY'
-          ? '가까운 거리라 지하철 대신 도보로 안내하고 있어요.\n출발 알람은 평소처럼 정상 작동해요.'
+          ? '가까운 거리라 대중교통 대신 도보로 안내하고 있어요.\n출발 알람은 평소처럼 정상 작동해요.'
           : data?.noCandidatesReason === 'NO_ROUTE_EXISTS'
           ? (isDriving
               ? '배나 비행기로만 갈 수 있는 곳이라 자가용 경로를 찾을 수 없어요.\n다른 이동 수단을 확인해 주세요.'
