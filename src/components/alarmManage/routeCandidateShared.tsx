@@ -1,6 +1,6 @@
 import { type RouteCandidate, type RouteSegment } from '@/src/api/journeys';
 import { type TransitPriorityType } from '@/src/api/members';
-import type { LegArrival } from '@/src/api/arrival';
+import { ARRIVAL_STATUS_LABEL, type LegArrival } from '@/src/api/arrival';
 import { type JourneyCandidates } from '@/src/store/routeCandidatesStore';
 import { getSubwayLineColor, getSubwayLineName, getBusTypeLabel, BUS_SEGMENT_COLOR } from '@/src/utils/transitLineInfo';
 import { useThemeColors, type ThemeColors } from '@/src/hooks/useThemeColors';
@@ -320,26 +320,23 @@ export function BusLineRows({ segment, showInterval }: { segment: RouteSegment; 
 // 아니라 그 행 고유 값을 쓴다. (지하철은 SubwayRealtimeDirectionRows가 따로 담당 —
 // 레이아웃이 달라서 분리함.)
 export function FirstLegRealtimeSummary({ arrival, lineName }: { arrival: LegArrival; lineName: string | null }) {
-  if (arrival.arrival_times.length === 0) {
-    // WAITING/ENDED만 문구로 보여준다 — leg 자체가 null(조회 실패)인 경우는 애초에
-    // 이 컴포넌트가 안 불리고 기존 정적 표시(BusLineRows)로 폴백된다.
-    const label = arrival.source === 'ENDED' ? '운행 종료' : arrival.source === 'WAITING' ? '출발대기' : null;
-    return label ? <Text className="text-[11px] text-mutedForeground font-medium">{label}</Text> : null;
-  }
+  // 칸마다 도착 시각이 있으면 N분, 없으면 그 칸의 상태(출발대기·회차대기·운행 종료)를 보여준다.
+  // leg 자체가 null(조회 실패)인 경우는 애초에 이 컴포넌트가 안 불리고 기존 정적 표시(BusLineRows)로 폴백된다.
   return (
     <>
-      {arrival.arrival_times.slice(0, 2).map((t, i) => {
-        const stops = arrival.stops_remaining[i];
-        const rowBusNo = arrival.arrival_line_names[i];
-        const rowBusType = arrival.arrival_bus_types[i];
-        const rowBusLaneColor = arrival.arrival_bus_lane_colors[i];
+      {arrival.arrivals.slice(0, 2).map((slot, i) => {
+        const rowBusNo = slot.line_name;
         return (
           <View key={i} className="flex-row items-center gap-1 ml-[66px] mt-[-1px]">
-            {rowBusNo && <BusTypeBadge busType={rowBusType} busLaneColor={rowBusLaneColor} />}
+            {rowBusNo && <BusTypeBadge busType={slot.bus_type} busLaneColor={slot.bus_lane_color} />}
             <Text className="text-[11px] text-foreground font-bold" numberOfLines={1}>
               {rowBusNo ?? lineName ?? ''}{' '}
-              <Text className="text-destructive font-bold">{formatMinutesUntil(t)}</Text>
-              {stops != null && <Text className="text-[11px] text-mutedForeground font-medium">{` ${stops}정류장`}</Text>}
+              {slot.arrival_time ? (
+                <Text className="text-destructive font-bold">{formatMinutesUntil(slot.arrival_time)}</Text>
+              ) : (
+                <Text className="text-[11px] text-mutedForeground font-medium">{ARRIVAL_STATUS_LABEL[slot.status] ?? ''}</Text>
+              )}
+              {slot.stops_remaining != null && <Text className="text-[11px] text-mutedForeground font-medium">{` ${slot.stops_remaining}정류장`}</Text>}
             </Text>
           </View>
         );
@@ -351,13 +348,20 @@ export function FirstLegRealtimeSummary({ arrival, lineName }: { arrival: LegArr
 // 목록 화면 첫 승차 노드(지하철)의 실시간 도착정보 — "N분 행선지행 | 방면" 형태로,
 // 기존 정적 directionLabel 줄을 실시간일 때 통째로 대체한다(요약/중복제거 없이
 // 행마다 정직하게 다 보여준다, 2026-11-10). 행선지는 그 열차의 실제 실시간
-// 값(arrival_destinations)을 우선 쓰고, 모르면(null) 정적 bound_for로 폴백 —
+// 값(destination)을 우선 쓰고, 모르면(null) 정적 bound_for로 폴백 —
 // "방면"(다음역)은 열차마다 안 바뀌는 플랫폼 고정 정보라 leg 대표값을 그대로 쓴다.
 export function SubwayRealtimeDirectionRows({ arrival, fallbackDest, nextStop }: { arrival: LegArrival; fallbackDest: string | null | undefined; nextStop: string | null | undefined }) {
   return (
     <>
-      {arrival.arrival_times.slice(0, 2).map((t, i) => {
-        const dest = arrival.arrival_destinations[i] ?? fallbackDest;
+      {arrival.arrivals.slice(0, 2).map((slot, i) => {
+        if (!slot.arrival_time) {
+          return (
+            <Text key={i} className="text-[11px] text-mutedForeground font-medium ml-[66px] mt-[-1px]">
+              {ARRIVAL_STATUS_LABEL[slot.status] ?? ''}
+            </Text>
+          );
+        }
+        const dest = slot.destination ?? fallbackDest;
         const label = [
           dest ? `${dest}행` : null,
           nextStop ? `${nextStop} 방면` : null,
@@ -365,7 +369,7 @@ export function SubwayRealtimeDirectionRows({ arrival, fallbackDest, nextStop }:
         if (!label) return null;
         return (
           <Text key={i} className="text-[11px] text-mutedForeground ml-[66px] mt-[-1px]" numberOfLines={1}>
-            <Text className="text-destructive font-bold">{formatMinutesUntil(t)} </Text>
+            <Text className="text-destructive font-bold">{formatMinutesUntil(slot.arrival_time)} </Text>
             {label}
           </Text>
         );
@@ -421,7 +425,7 @@ export function RouteSummary({
             <BusLineRows segment={first} showInterval />
           )}
         </>
-      ) : firstLegArrival && firstLegArrival.arrival_times.length > 0 ? (
+      ) : firstLegArrival && firstLegArrival.arrivals.length > 0 ? (
         // 실시간 도착정보가 있으면 정적 directionLabel 한 줄 대신, 열차마다 "N분
         // 행선지행 | 방면"을 요약 없이 그대로 보여준다(2026-11-10, 중복 제거 대신
         // 정직하게 전부 표시하는 쪽으로 변경).

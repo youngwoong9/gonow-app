@@ -98,16 +98,16 @@ export function useRealtimeArrival(legs: ArrivalLeg[], context: string) {
       const res = await arrivalApi.fetchRealtimeArrivals(currentLegs, backendMode);
       if (res.data) {
         setArrivals(res.data.legs);
-        const live = res.data.legs.filter((a) => a?.source === 'REALTIME').length;
-        const stale = res.data.legs.filter((a) => a?.source === 'STATIC').length;
+        const live = res.data.legs.filter((a) => a?.arrivals[0]?.status === 'REALTIME').length;
+        const stale = res.data.legs.filter((a) => a?.arrivals[0]?.status === 'STATIC').length;
         const failed = res.data.legs.filter((a) => !a).length;
         dlog('ARRIVAL', `[응답] ${ctx} mode=${mode}(서버전송=${backendMode}) 실시간=${live} 시간표=${stale} 없음=${failed}`);
         // 행 단위 bus_type/bus_lane_color 실기기 검증용(2026-11-08) — 대안 노선이
         // 병합된 행마다 실제로 다른 유형/색이 오는지(leg 대표값으로 통일되는 버그가
         // 재발했는지) logcat만으로 확인하기 위함.
         const busRows = res.data.legs
-          .map((a, i) => (a && a.arrival_line_names.length > 0
-            ? `leg${i}:[${a.arrival_line_names.map((n, j) => `${n ?? '?'}/${a.arrival_bus_types[j] ?? '-'}/${a.arrival_bus_lane_colors[j] ?? '-'}`).join(',')}]`
+          .map((a, i) => (a && a.arrivals.some((slot) => slot.line_name)
+            ? `leg${i}:[${a.arrivals.map((slot) => `${slot.line_name ?? '?'}/${slot.bus_type ?? '-'}/${slot.bus_lane_color ?? '-'}/${slot.status}`).join(',')}]`
             : null))
           .filter((s): s is string => s !== null);
         if (busRows.length > 0) dlog('ARRIVAL', `[버스유형/색] ${ctx} ${busRows.join(' ')}`);

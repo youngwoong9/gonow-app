@@ -1,6 +1,6 @@
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import { createJourneysApi, type RouteCandidate } from '@/src/api/journeys';
-import type { ArrivalLeg } from '@/src/api/arrival';
+import { ARRIVAL_STATUS_LABEL, timedArrivals, type ArrivalLeg } from '@/src/api/arrival';
 import { useRealtimeArrival } from '@/src/hooks/useRealtimeArrival';
 import { getSubwayLineColor, getSubwayLineName, BUS_SEGMENT_COLOR } from '@/src/utils/transitLineInfo';
 import {
@@ -453,27 +453,30 @@ function RouteMapDetailContent({ candidate, destination, originName, onBack }: {
       );
     }
     const arr = legArrivals[edge.legIndex];
+    const firstTimed = arr ? timedArrivals(arr)[0] : undefined;
     return (
       <>
-        {arr && arr.arrival_times.length > 0 && (
-          <View className={`rounded-lg px-1.5 py-0.5 ${arr.source === 'REALTIME' ? 'bg-realtimeTint' : 'bg-staticTint'}`}>
-            <Text className="text-[10px] font-bold text-foreground">{arr.source === 'REALTIME' ? '실시간' : '시간표'}</Text>
+        {firstTimed && (
+          <View className={`rounded-lg px-1.5 py-0.5 ${firstTimed.status === 'REALTIME' ? 'bg-realtimeTint' : 'bg-staticTint'}`}>
+            <Text className="text-[10px] font-bold text-foreground">{firstTimed.status === 'REALTIME' ? '실시간' : '시간표'}</Text>
           </View>
         )}
-        {arr && arr.arrival_times.length > 0 ? (
+        {arr && arr.arrivals.length > 0 ? (
           // 네이버지도 참고 — 가로 가운뎃점 나열 대신 역마다 한 줄(절대 시각 + 상대
           // 분)씩 세로로 쌓는다. 카드 배경으로 묶어 "다음 몇 대"가 한눈에 들어오게.
+          // 시각이 없는 칸(출발대기·회차대기·운행 종료)은 분 대신 그 상태를 같은 줄에 보여준다.
           <View className="bg-input rounded-xl px-3.5 py-1">
-            {arr.arrival_times.slice(0, 2).map((t, ti, arrSlice) => {
-              const dest = arr.arrival_destinations[ti];
-              const stops = arr.stops_remaining[ti];
+            {arr.arrivals.slice(0, 2).map((slot, ti, arrSlice) => {
+              const t = slot.arrival_time;
+              const dest = slot.destination;
+              const stops = slot.stops_remaining;
               // 행마다 노선이 다를 수 있다(742/752/040처럼 대체 가능한 노선을 도착시각순으로
               // 병합해서 보여주므로, leg 대표값(line_name/bus_type/bus_lane_color)이 아니라
               // 그 행 고유의 값을 써야 한다 — 대체 노선이 서로 다른 유형(간선/지선 등)이면
               // leg 대표값으로는 라벨/색이 틀어진다(2026-11-08, 실제 지적받은 버그).
-              const rowBusNo = arr.arrival_line_names[ti];
-              const rowBusType = arr.arrival_bus_types[ti];
-              const rowBusLaneColor = arr.arrival_bus_lane_colors[ti];
+              const rowBusNo = slot.line_name;
+              const rowBusType = slot.bus_type;
+              const rowBusLaneColor = slot.bus_lane_color;
               return (
                 <View key={ti} className={`flex-row items-center justify-between py-2 border-b border-border ${ti === arrSlice.length - 1 ? 'border-b-0' : ''}`}>
                   {/* 네이버지도 참고(2026-11-06) — "급한 정도"를 나타내는 정보(노선번호/N분/
@@ -486,13 +489,17 @@ function RouteMapDetailContent({ candidate, destination, originName, onBack }: {
                         <Text className="text-[13px] font-extrabold text-foreground">{rowBusNo}</Text>
                       </>
                     ) : null}
-                    <Text className="text-sm font-bold text-destructive">{formatMinutesUntil(t)}</Text>
+                    {t ? (
+                      <Text className="text-sm font-bold text-destructive">{formatMinutesUntil(t)}</Text>
+                    ) : (
+                      <Text className="text-sm font-bold text-muted">{ARRIVAL_STATUS_LABEL[slot.status] ?? ''}</Text>
+                    )}
                     {/* GBIS/TAGO/서울 도착정보 API에 이미 포함된 필드(locationNo/arrprevstationcnt/arrmsg)를
                         그대로 가져온 값 — 버스 전용, 지하철은 항상 null(bus_realtime_arrival.py 참고). */}
                     {stops != null && <Text className="text-[13px] font-medium text-foreground"> {stops}정류장</Text>}
                     {dest && <Text className="text-[13px] font-medium text-foreground"> {dest}행</Text>}
                   </View>
-                  <Text className="text-[15px] font-bold text-foreground">{formatBoardingClock24(t)}</Text>
+                  {t && <Text className="text-[15px] font-bold text-foreground">{formatBoardingClock24(t)}</Text>}
                 </View>
               );
             })}
@@ -501,18 +508,13 @@ function RouteMapDetailContent({ candidate, destination, originName, onBack }: {
           // 최초 응답이 오기 전엔 legArrivals가 빈 배열이라 arr가 전부 undefined다 —
           // 이 구분 없이는 응답 대기 중에도 아래 문구들이 잘못 한 번 깜빡인다.
           <ActivityIndicator size="small" color={colors.muted} />
-        ) : arr?.source === 'ENDED' ? (
-          // 소스가 명시적으로 확정한 "오늘 운행 종료"(서울 headerCd=8, GBIS flag=="STOP")만 이 문구를 쓴다(2026-10-28).
-          <Text className="text-xs text-muted">운행 종료</Text>
-        ) : arr?.source === 'WAITING' ? (
-          // 소스 호출은 성공했지만 도착 예정 시각이 아직 계산 안 됨(서울 "출발대기",
-          // GBIS RUN/PASS/WAIT+predictTimeSec 없음) — 운행 종료가 아니라 아직 추적이 안 됐을 뿐이다.
-          <Text className="text-xs text-muted">출발대기</Text>
         ) : (
           // leg 자체가 null — 조회 자체가 실패한 경우(노선/정류장 매칭 불가, 소스 API
           // 장애 등). "운행 종료"로 단정하지 않는다 — 실제로 운행 중인데 우리 쪽 조회
           // 문제로 null이 온 사례가 있었다(2026-10-28, 서울 버스 순환 노선 ord 캐시 버그).
-          <Text className="text-xs text-muted">실시간 정보 없음</Text>
+          <View className="bg-input rounded-xl px-3.5 py-3">
+            <Text className="text-sm font-bold text-muted">실시간 정보 없음</Text>
+          </View>
         )}
         {/* 네이버지도 참고 — "N개 정류장/역 이동 · M분". stops가 승차/하차 2개뿐이어도(바로
             다음 정류장/역으로 직행) 라벨 자체는 보여준다(예: "1개 역 이동") — stops가
