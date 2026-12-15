@@ -726,10 +726,9 @@ export async function scheduleFutureAlarm(
     importance: AndroidImportance.HIGH,
     category: AndroidCategory.ALARM,
     visibility: AndroidVisibility.PUBLIC,
-    // 2차는 [닫기] 버튼이나 스와이프로만 지워지게 한다(사용자 요청, 2026-09-21) — 몸통을
-    // 탭하기만 해도(pressAction이 없어도) notifee 기본값(autoCancel:true)이 살아있어서
-    // 알림이 사라졌던 문제를 명시적으로 끔.
-    ...(stage === 4 && { autoCancel: false, ongoing: true }),
+    // 몸통 탭으로는 안 사라지게 autoCancel을 끈다. ongoing은 두지 않는다 — 안드로이드 "모두 지우기"가
+    // ongoing 알림을 못 지워 DISMISSED가 안 오고 소리가 계속 난다.
+    ...(stage === 4 && { autoCancel: false }),
     // 풀스크린 인텐트는 2차 전용 — 1차는 조용한 상단바 알림으로 유지. 2차는 MainActivity가
     // 아니라 완전히 분리된 네이티브 DepartureAlarmActivity를 직접 겨냥한다.
     ...(stage === 4 && {
