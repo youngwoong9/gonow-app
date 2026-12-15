@@ -27,7 +27,7 @@ import notifee, { EventType } from '@notifee/react-native';
 import { useIsDarkMode } from '@/src/hooks/useThemeColors';
 import { AppointmentGoneNotice } from '@/src/components/common/AppointmentGoneNotice';
 export const unstable_settings = {
-  initialRouteName: 'index' as const,
+  anchor: 'index' as const,
 };
 
 // FGS(백그라운드 위치추적)가 "모두 닫기" 스와이프에도 살아남게 설계돼 있어서, 알람이
