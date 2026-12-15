@@ -75,7 +75,10 @@ export function useRouteCandidateSelection({
   const isReadOnly = (liveStatus != null && liveStatus !== 'READY')
     || (liveDepartureAlarmTime != null && new Date(liveDepartureAlarmTime).getTime() <= nowTick);
 
-  const data = useRouteCandidatesStore((s) => s.getCandidates(storeKey));
+  const cached = useRouteCandidatesStore((s) => s.getCandidates(storeKey));
+  // 도착하면 서버는 후보를 지우지만 앱 메모리에는 남는다. liveStatus가 아니라 연 시점 값으로 거른다 —
+  // 켜 둔 화면은 안내 문구를 myStatus로 고르므로, 도중에 비우면 "계산 전" 문구가 뜬다.
+  const data = myStatus === 'ARRIVED' ? undefined : cached;
   // liveDepartureAlarmTime은 이벤트(카드 탭/폴링)로만 채워지므로, 화면이 열린 시점에 이미
   // 대표 카드의 준비 시각이 지나 있었다면(=스케줄러가 아직 못 돈 채로 화면부터 열린 경우)
   // 최초 1회는 store에 이미 있는 대표 카드 값으로 시드해야 곧바로 잠금이 반영된다.
