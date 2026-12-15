@@ -457,8 +457,8 @@ function RouteMapDetailContent({ candidate, destination, originName, onBack }: {
     return (
       <>
         {firstTimed && (
-          <View className={`rounded-lg px-1.5 py-0.5 ${firstTimed.status === 'REALTIME' ? 'bg-realtimeTint' : 'bg-staticTint'}`}>
-            <Text className="text-[10px] font-bold text-foreground">{firstTimed.status === 'REALTIME' ? '실시간' : '시간표'}</Text>
+          <View className={`rounded-lg px-1.5 py-0.5 ${firstTimed.status === 'STATIC' ? 'bg-staticTint' : 'bg-realtimeTint'}`}>
+            <Text className="text-[10px] font-bold text-foreground">{firstTimed.status === 'STATIC' ? '시간표' : '실시간'}</Text>
           </View>
         )}
         {arr && arr.arrivals.length > 0 ? (
@@ -492,10 +492,11 @@ function RouteMapDetailContent({ candidate, destination, originName, onBack }: {
                     {t ? (
                       <Text className="text-sm font-bold text-destructive">{formatMinutesUntil(t)}</Text>
                     ) : (
-                      <Text className="text-sm font-bold text-muted">{ARRIVAL_STATUS_LABEL[slot.status] ?? ''}</Text>
+                      <Text className="text-sm font-bold text-foreground">{ARRIVAL_STATUS_LABEL[slot.status] ?? ''}</Text>
                     )}
                     {/* GBIS/TAGO/서울 도착정보 API에 이미 포함된 필드(locationNo/arrprevstationcnt/arrmsg)를
                         그대로 가져온 값 — 버스 전용, 지하철은 항상 null(bus_realtime_arrival.py 참고). */}
+                    {t && slot.status === 'LEFT_DEPOT' && <Text className="text-[13px] font-medium text-foreground"> {ARRIVAL_STATUS_LABEL.LEFT_DEPOT}</Text>}
                     {stops != null && <Text className="text-[13px] font-medium text-foreground"> {stops}정류장</Text>}
                     {dest && <Text className="text-[13px] font-medium text-foreground"> {dest}행</Text>}
                   </View>

@@ -98,7 +98,7 @@ export function useRealtimeArrival(legs: ArrivalLeg[], context: string) {
       const res = await arrivalApi.fetchRealtimeArrivals(currentLegs, backendMode);
       if (res.data) {
         setArrivals(res.data.legs);
-        const live = res.data.legs.filter((a) => a?.arrivals[0]?.status === 'REALTIME').length;
+        const live = res.data.legs.filter((a) => a?.arrivals[0]?.status === 'REALTIME' || a?.arrivals[0]?.status === 'LEFT_DEPOT').length;
         const stale = res.data.legs.filter((a) => a?.arrivals[0]?.status === 'STATIC').length;
         const failed = res.data.legs.filter((a) => !a).length;
         dlog('ARRIVAL', `[응답] ${ctx} mode=${mode}(서버전송=${backendMode}) 실시간=${live} 시간표=${stale} 없음=${failed}`);

@@ -4,11 +4,11 @@ import type { RouteCandidate } from './journeys';
 export type ArrivalLeg = NonNullable<RouteCandidate['ride_lane_legs']>[number];
 
 // 칸 하나 = 열차·버스 한 대, 또는 대기·종료 같은 상태 하나. REALTIME/STATIC은 도착 시각이 있고,
-// WAITING_DEPARTURE(출발대기)/WAITING_TURN(회차대기)/ENDED(운행종료)는 시각 없이 상태만 온다.
+// WAITING_DEPARTURE(출발대기)/WAITING_TURN(회차대기)/ENDED(운행종료)는 시각 없이 상태만 오고, LEFT_DEPOT(차고지출발)은 시각이 함께 온다.
 // 값이 없는 필드는 키가 빠질 수 있다. destination은 지하철 전용, 나머지 노선 정보와
 // stops_remaining은 버스 전용이다. 한 구간을 여러 대체 노선(742/752/040)이 함께 커버할 수 있어
 // line_name/bus_type/bus_lane_color는 leg 대표값이 아니라 칸마다 따로 온다.
-export type ArrivalStatus = 'REALTIME' | 'STATIC' | 'WAITING_DEPARTURE' | 'WAITING_TURN' | 'ENDED';
+export type ArrivalStatus = 'REALTIME' | 'STATIC' | 'WAITING_DEPARTURE' | 'WAITING_TURN' | 'ENDED' | 'LEFT_DEPOT';
 
 export type SlotArrival = {
   status: ArrivalStatus;
@@ -33,6 +33,7 @@ export const ARRIVAL_STATUS_LABEL: Partial<Record<ArrivalStatus, string>> = {
   WAITING_DEPARTURE: '출발대기',
   WAITING_TURN: '회차대기',
   ENDED: '운행 종료',
+  LEFT_DEPOT: '차고지출발',
 };
 
 export function timedArrivals(leg: LegArrival): TimedSlotArrival[] {

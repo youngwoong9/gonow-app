@@ -334,9 +334,10 @@ export function FirstLegRealtimeSummary({ arrival, lineName }: { arrival: LegArr
               {slot.arrival_time ? (
                 <Text className="text-destructive font-bold">{formatMinutesUntil(slot.arrival_time)}</Text>
               ) : (
-                <Text className="text-[11px] text-mutedForeground font-medium">{ARRIVAL_STATUS_LABEL[slot.status] ?? ''}</Text>
+                <Text className="text-[11px] text-foreground font-medium">{ARRIVAL_STATUS_LABEL[slot.status] ?? ''}</Text>
               )}
-              {slot.stops_remaining != null && <Text className="text-[11px] text-mutedForeground font-medium">{` ${slot.stops_remaining}정류장`}</Text>}
+              {slot.arrival_time && slot.status === 'LEFT_DEPOT' && <Text className="text-[11px] text-foreground font-medium">{` ${ARRIVAL_STATUS_LABEL.LEFT_DEPOT}`}</Text>}
+              {slot.stops_remaining != null && <Text className="text-[11px] text-foreground font-medium">{` ${slot.stops_remaining}정류장`}</Text>}
             </Text>
           </View>
         );
@@ -356,7 +357,7 @@ export function SubwayRealtimeDirectionRows({ arrival, fallbackDest, nextStop }:
       {arrival.arrivals.slice(0, 2).map((slot, i) => {
         if (!slot.arrival_time) {
           return (
-            <Text key={i} className="text-[11px] text-mutedForeground font-medium ml-[66px] mt-[-1px]">
+            <Text key={i} className="text-[11px] text-foreground font-medium ml-[66px] mt-[-1px]">
               {ARRIVAL_STATUS_LABEL[slot.status] ?? ''}
             </Text>
           );
