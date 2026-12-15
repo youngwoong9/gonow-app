@@ -11,8 +11,8 @@ export function toTransportMode(isDriving: boolean): KakaoMapTransportMode {
 }
 
 // 대중교통 딥링크인데 출발지-목적지가 도보나 다름없는 거리면 대중교통 대신 도보(foot)로
-// 연다 — 700m는 새로 정한 값이 아니라 플라스크 walk_fallback()(gps_api/core/transit_route.py의
-// SHORT_DISTANCE_THRESHOLD_M)과 동일한 기준을 그대로 재사용한 것: 그 거리 이하면 ODsay
+// 연다 — 700m는 새로 정한 값이 아니라 서버의 도보 폴백(WalkFallback)
+// 기준을 그대로 재사용한 것: 그 거리 이하면 ODsay
 // 대중교통 검색 자체가 무의미하다고 이미 백엔드가 판단하고 있는 값이라 프론트도 같은
 // 기준으로 판단하는 게 일관적이다. DRIVING(car)은 자차가 있는데 도보를 권할 이유가 없어
 // 대상에서 제외.

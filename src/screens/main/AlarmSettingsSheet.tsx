@@ -192,8 +192,8 @@ export default function AlarmSettingsSheet({ onClose, onSave }: Props) {
               </View>
             </View>
 
-            {/* 자가용 경로 옵션(2026-09-23 도입) — TMap searchOption 매핑은 플라스크
-                tmap_route.py 참고. 대중교통과 달리 "무엇을 최소화할지"가 아니라 "추천"이라는
+            {/* 자가용 경로 옵션(2026-09-23 도입) — TMap searchOption 매핑은 서버(DrivingPriorityType)가 한다.
+                대중교통과 달리 "무엇을 최소화할지"가 아니라 "추천"이라는
                 자체 균형 알고리즘이 하나 더 있어(실측상 최단시간과 거의 겹침, 무료우선만 확실히
                 다른 트레이드오프) 세 옵션 모두 유지한다. */}
             <View className="px-4 mb-5">

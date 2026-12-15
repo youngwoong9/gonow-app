@@ -12,7 +12,7 @@ import { dlog } from '@/src/utils/deviceLogger';
 // restoreReadyAlarms(alarmService.ts)가 READY 이후 상태 알람의 후보를(스위치 OFF 포함) 서버에서 다시 채운다.
 // 디스크에 복사해 두면 서버가 만료시킨 어제 카드가 앱에 남는다.
 //
-// candidates가 없는 응답(BUS/ALL/DRIVING이거나 이번 폴링에 플라스크가 안 불린 경우)이 오면
+// candidates가 없는 응답(BUS/ALL/DRIVING이거나 이번 폴링에 경로를 다시 계산하지 않은 경우)이 오면
 // 기존 값을 그대로 둔다 — "이번엔 후보가 없었다"가 "원래 후보가 없다"를 뜻하지 않는다.
 
 export interface JourneyCandidates {

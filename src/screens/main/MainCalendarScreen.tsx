@@ -461,7 +461,7 @@ export default function MainCalendarScreen() {
     }
 
     // 같은 dateKey(서비스데이) 안에서 정렬용. target_time은 (막차 모드가 자정을 넘긴 경우를
-    // 포함해) 항상 정확한 실제 날짜가 붙어 있으므로(플라스크가 datetime 연산으로 계산, 문자열
+    // 포함해) 항상 정확한 실제 날짜가 붙어 있으므로(서버가 datetime 연산으로 계산, 문자열
     // 조작 아님 — 확인 완료) 실제 타임스탬프로 비교하면 자정 넘긴 항목도 자동으로 맨 뒤에 온다.
     function upcomingSortValue(targetTime: string | null): number {
       if (targetTime == null) return Infinity; // 막차 기준(계산 전) — 이 그룹의 맨 뒤로

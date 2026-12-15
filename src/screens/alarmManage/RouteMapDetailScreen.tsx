@@ -65,7 +65,7 @@ export default function RouteMapDetailScreen() {
   const storeKey = journeyId != null ? `j_${journeyId}` : `a_${appointmentId}`;
   const data = useRouteCandidatesStore((s) => s.getCandidates(storeKey));
   const originName = data?.originName ?? null;
-  // route_id(플라스크가 물리적 경로 기준으로 매긴 식별자, _format_candidates()가 모든
+  // route_id(서버가 물리적 경로 기준으로 매긴 식별자, 모든
   // 후보에 항상 채워 보냄)로 찾는다 — 화면이 뜨는 사이 폴링으로 배열 순서가 바뀌어도 같은
   // 경로를 정확히 추적한다. 목록 화면에서 "동선 보기"를 누른 그 순간엔 항상 존재했던
   // 후보지만, 화면이 뜬 사이 폴링으로 캐시가 교체돼 그 route_id가 더 이상 없을 수 있는

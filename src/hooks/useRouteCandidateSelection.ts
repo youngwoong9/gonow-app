@@ -96,7 +96,7 @@ export function useRouteCandidateSelection({
   const isCandidateCurrent = (candidate: RouteCandidate): boolean => !!candidate.is_representative;
 
   // 카드 탭 → 이번 대표(departure_alarm_time)만 교체. candidate엔 이미 확정된
-  // departure_alarm_time이 있으므로, 플라스크를 다시 부를 필요 없이 그
+  // departure_alarm_time이 있으므로, 경로를 다시 계산할 필요 없이 그
   // 값을 그대로 서버에 반영하고(Journey.departureAlarmTime) 로컬 단계별 알람도 즉시
   // 재등록한다. override 축 자체가 없으므로 모든 카드가 동일하게 동작한다. 그룹(appointment)은
   // candidate 전체를 같이 보낸다 — 서버가 MOVING 진행률 추적용 ProgressTrack을 이 후보로

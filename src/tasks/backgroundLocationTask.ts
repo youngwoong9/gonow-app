@@ -627,7 +627,7 @@ export async function waitAndBeginLocationCall(key: string): Promise<{ began: bo
   return { began: true, waitedMs: Date.now() - start };
 }
 
-// 플라스크 콜드캐시(외부 정부 API 첫 조회) 시 실측 최대 17~18초까지 걸리는 걸 확인했다
+// 서버 콜드캐시(외부 정부 API 첫 조회) 시 실측 최대 17~18초까지 걸리는 걸 확인했다
 // (2026-09-21) — 10초로는 정상 처리 중인 요청도 타임아웃으로 끊어서 재시도가 같은 계산을
 // 중복 요청하게 만들었다. 관측된 최악값보다 여유 있게 25초로 둔다.
 const PATCH_LOCATION_TIMEOUT_MS = 25000;

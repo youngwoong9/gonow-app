@@ -17,8 +17,7 @@ import { ActivityIndicator, Alert, Image, Text, TouchableOpacity, View } from 'r
 // 정렬 옵션 — GoNow TransitPriorityType 3종과 1:1 대응(대중교통 전용, 네이버 지도의
 // "최적경로순"/"빠른도착순"은 도입 안 함). 자가용은 옵션이 3개 고정 카드라
 // 정렬 개념 자체가 없다(RouteCandidatesListScreen 본문의 isDriving 분기 참고).
-// 플라스크 candidate_sort_key()(transit_route.py)와 동일한 5단계 결정론적 비교를
-// 프론트에서 그대로 재현한다 — 선택한 축이 1순위, 나머지 두 축은 기본 순서(시간→환승→도보)
+// 5단계 결정론적 비교를 프론트에서 한다 — 선택한 축이 1순위, 나머지 두 축은 기본 순서(시간→환승→도보)
 // 유지, 4순위 첫 역/정류장까지 도보시간, 5순위 route_id(물리적 경로 고유 식별자). 정렬에
 // 필요한 값이 이미 candidate JSON에 다 있어서 서버 재호출 없이 클라이언트에서 바로 재정렬한다.
 export const SORT_OPTIONS: { key: TransitPriorityType; label: string }[] = [
@@ -38,7 +37,7 @@ const SORT_METRIC_ORDER: Record<TransitPriorityType, NumericCandidateField[]> = 
 };
 
 // 후보 알림 카드 — SUBWAY/BUS/MIXED 혼합 풀에서 후보가 옴. 카드를 탭하면 이미 계산되어
-// 있던 그 후보의 값을 서버에 보내 출발 알람 시각과 대표 표시를 바꾼다 — 플라스크 재호출/재폴링
+// 있던 그 후보의 값을 서버에 보내 출발 알람 시각과 대표 표시를 바꾼다 — 경로 재계산·재폴링
 // 없음(READY 상태에서만 허용, useRouteCandidateSelection의 handleSelect 참고). 이 선택은 "이번엔
 // 이걸 타겠다"는 1회성 의사표시라 다음 실제 재계산(GPS 갱신)에서는 회원 전역 설정 기준으로
 // 대표가 다시 뽑힌다.
@@ -474,7 +473,7 @@ export function isDeadlinePassed(candidate: RouteCandidate, nowTick: number): bo
 }
 
 // SORT_METRIC_ORDER의 1~3순위를 먼저 비교하고, 동점이면 4순위(첫 역/정류장까지 도보시간)
-// → 5순위(route_id)로 내려간다 — 플라스크 candidate_sort_key()와 동일한 5단계.
+// → 5순위(route_id)로 내려간다 — 5단계 비교다.
 export function compareCandidates(a: RouteCandidate, b: RouteCandidate, sortOption: TransitPriorityType): number {
   for (const key of SORT_METRIC_ORDER[sortOption]) {
     const diff = a[key] - b[key];
