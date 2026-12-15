@@ -6,15 +6,14 @@ GoNow는 목적지와 도착 희망 시각만 입력하면 실시간 이동 상�
 
 ## 관련 저장소
 
-GoNow는 3개의 저장소로 구성되어 있습니다.
+GoNow는 2개의 저장소로 구성되어 있습니다.
 
 | 저장소 | 역할 |
 | --- | --- |
 | **GoNow_Fronted** (현재 저장소) | 모바일 앱 (React Native / Expo) |
-| [gonow-spring](https://github.com/26-1-Capstone-2/gonow-spring) | 백엔드 REST API 서버 (Spring Boot) — DB 저장, 인증, 상태 관리 |
-| [CounterClockEngine2](https://github.com/26-1-Capstone-2/CounterClockEngine2) | 계산 서버 (Flask) — 지도 API 호출 및 ETA/출발 알람 시각 계산 |
+| [gonow-spring](https://github.com/26-1-Capstone-2/gonow-spring) | 백엔드 REST API 서버 (Spring Boot) — DB 저장, 인증, 상태 관리, 지도 API 호출 및 ETA/출발 알람 시각 계산 |
 
-세 서버는 `앱 → Spring(저장) → Flask(계산) → Spring(결과 저장) → 앱` 순서로 통신합니다. 좌표 계산이 필요한 요청은 항상 Spring이 Flask를 중계하며, 앱은 Flask와 직접 통신하지 않습니다.
+앱은 Spring 서버와만 통신합니다. 경로·ETA 계산에 필요한 외부 지도 API 호출도 Spring이 직접 합니다.
 
 ## 주요 기능
 
