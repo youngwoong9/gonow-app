@@ -8,6 +8,7 @@ import { dlog } from '@/src/utils/deviceLogger';
 import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
 import { isStaleAnchorExit } from '@/src/utils/geoDistance';
 import {
+  registerGeofenceModes,
   SESSION_READY_KEY,
   ALARM_NAV_INFO_KEY,
   patchLocation,
@@ -176,6 +177,8 @@ async function fallbackAllToPolling(): Promise<void> {
     await fallbackToPolling(parsed.journeyId, parsed.appointmentId, false, isStale);
   }
 }
+
+registerGeofenceModes({ enterReadyGeofenceMode, exitReadyGeofenceMode });
 
 TaskManager.defineTask(READY_GEOFENCE_TASK, async ({ data, error }) => {
   const t0 = Date.now();

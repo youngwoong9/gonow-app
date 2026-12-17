@@ -6,7 +6,7 @@ import { sendDebugNotification } from '@/src/utils/notifications';
 import { dlog } from '@/src/utils/deviceLogger';
 import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
 import { canRearmDestGeofence, DEST_HANDOFF_MIN_DISTANCE_M } from '@/src/utils/geoDistance';
-import { SESSION_READY_KEY, patchLocation, waitAndBeginLocationCall, reflectLocationResponse, completeArrival, setInFlight, restoreForegroundServiceOnGeofenceWake, isPermanentLocationFailure, stopTrackingOnPermanentFailure, resumeKeyPolling, markAsGeofenceRegistrationError, captureTrackingSession } from '@/src/tasks/backgroundLocationTask';
+import { registerGeofenceModes, SESSION_READY_KEY, patchLocation, waitAndBeginLocationCall, reflectLocationResponse, completeArrival, setInFlight, restoreForegroundServiceOnGeofenceWake, isPermanentLocationFailure, stopTrackingOnPermanentFailure, resumeKeyPolling, markAsGeofenceRegistrationError, captureTrackingSession } from '@/src/tasks/backgroundLocationTask';
 import { SessionExpiredError } from '@/src/store/authStore';
 
 export const MOVING_GEOFENCE_TASK = 'MOVING-GEOFENCE-TASK';
@@ -176,6 +176,8 @@ export async function reconcileMovingGeofences(activeKeys: string[]): Promise<vo
     await saveRegionsAndSync(current);
   });
 }
+
+registerGeofenceModes({ enterMovingGeofenceMode, exitMovingGeofenceMode });
 
 TaskManager.defineTask(MOVING_GEOFENCE_TASK, async ({ data, error }) => {
   const t0 = Date.now();

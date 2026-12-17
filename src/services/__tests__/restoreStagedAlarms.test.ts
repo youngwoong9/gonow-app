@@ -1,6 +1,6 @@
 // 알람 복원 때, 앱 밖에서 사라진 알람의 예약 알림과 추적 상태만 정리하는지 검증한다.
 import { alarmService, restoreReadyAlarms } from '@/src/services/alarmService';
-import { hasAlarmNavInfo, saveAlarmNavInfo } from '@/src/tasks/backgroundLocationTask';
+import { registerGeofenceModes, hasAlarmNavInfo, saveAlarmNavInfo } from '@/src/tasks/backgroundLocationTask';
 import { exitReadyGeofenceMode } from '@/src/tasks/readyGeofenceTask';
 import { cancelStagedAlarms, getStagedAlarmKeys } from '@/src/utils/notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -44,6 +44,12 @@ jest.mock('@/modules/foreground-service', () => ({ __esModule: true, default: { 
 jest.mock('@/src/tasks/departingGeofenceTask', () => ({ reconcileDepartingGeofences: jest.fn(async () => {}), exitDepartingGeofenceMode: jest.fn(async () => {}) }));
 jest.mock('@/src/tasks/movingGeofenceTask', () => ({ reconcileMovingGeofences: jest.fn(async () => {}), exitMovingGeofenceMode: jest.fn(async () => {}) }));
 jest.mock('@/src/tasks/readyGeofenceTask', () => ({ reconcileReadyGeofences: jest.fn(async () => {}), exitReadyGeofenceMode: jest.fn(async () => {}) }));
+
+registerGeofenceModes({
+  ...jest.requireMock('@/src/tasks/readyGeofenceTask'),
+  ...jest.requireMock('@/src/tasks/departingGeofenceTask'),
+  ...jest.requireMock('@/src/tasks/movingGeofenceTask'),
+});
 
 const journey = (journeyId: number, status: string, isActive = true) => ({
   alarm_type: 'PERSONAL', journey_id: journeyId, definition_id: journeyId, my_status: status, is_active: isActive,

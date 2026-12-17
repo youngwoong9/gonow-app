@@ -9,9 +9,6 @@ import { emitAlarmLocationUpdate, forgetAlarmState } from '@/src/services/alarmE
 import { useRouteCandidatesStore } from '@/src/store/routeCandidatesStore';
 import type { KakaoMapTransportMode } from '@/src/utils/kakaoMapDeeplink';
 import type { JourneyStatus } from '@/src/api/journeys';
-import { enterDepartingGeofenceMode, exitDepartingGeofenceMode } from '@/src/tasks/departingGeofenceTask';
-import { enterMovingGeofenceMode, exitMovingGeofenceMode } from '@/src/tasks/movingGeofenceTask';
-import { enterReadyGeofenceMode, exitReadyGeofenceMode } from '@/src/tasks/readyGeofenceTask';
 import { dlog } from '@/src/utils/deviceLogger';
 import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
 import { isFarEnoughForDestGeofence } from '@/src/utils/geoDistance';
@@ -912,6 +909,16 @@ export function setAlarmRunnerBridge(bridge: AlarmRunnerBridge): void {
   runnerBridge = bridge;
 }
 
+// 지오펜스 태스크가 이 파일을 import하므로 여기서 직접 import하면 순환이 된다. 각 태스크가 로드될 때 등록한다(index.js).
+export type GeofenceModes =
+  Pick<typeof import('@/src/tasks/departingGeofenceTask'), 'enterDepartingGeofenceMode' | 'exitDepartingGeofenceMode'> &
+  Pick<typeof import('@/src/tasks/movingGeofenceTask'), 'enterMovingGeofenceMode' | 'exitMovingGeofenceMode'> &
+  Pick<typeof import('@/src/tasks/readyGeofenceTask'), 'enterReadyGeofenceMode' | 'exitReadyGeofenceMode'>;
+const geofences = {} as GeofenceModes;
+export function registerGeofenceModes(modes: Partial<GeofenceModes>): void {
+  Object.assign(geofences, modes);
+}
+
 function parseTrackingKey(key: string): { journeyId?: number; appointmentId?: number } {
   if (key.startsWith('j_')) return { journeyId: Number(key.slice(2)) };
   if (key.startsWith('a_')) return { appointmentId: Number(key.slice(2)) };
@@ -958,9 +965,9 @@ async function finishTracking(key: string, journeyId: number | undefined, appoin
   await clearLastCallTime(key).catch(() => {});
   // 폴링이 지오펜스보다 먼저 결론을 낸 경우 남아 있을 수 있는 지오펜스(그룹 MOVING 보조 등)를 해제한다.
   await Promise.all([
-    exitReadyGeofenceMode(key).catch(() => {}),
-    exitDepartingGeofenceMode(key).catch(() => {}),
-    exitMovingGeofenceMode(key).catch(() => {}),
+    geofences.exitReadyGeofenceMode(key).catch(() => {}),
+    geofences.exitDepartingGeofenceMode(key).catch(() => {}),
+    geofences.exitMovingGeofenceMode(key).catch(() => {}),
   ]);
 }
 
@@ -1098,18 +1105,18 @@ async function applyLocationResponse(
       await finishTracking(key, journeyId, appointmentId, 'stopped');
       return 'finished';
     case 'DEPARTING':
-      await exitReadyGeofenceMode(key).catch(() => {});
+      await geofences.exitReadyGeofenceMode(key).catch(() => {});
       if (!farEnough) {
         dlog('DEPARTING', `[폴링] ${label} 폴링 유지(${destLat == null ? '목적지 좌표 없음' : '목적지 근처'})`);
         return 'keep';
       }
       // 이번 호출에 보낸 좌표를 앵커 근사치로 쓴다(근거는 enterDepartingGeofenceMode 주석).
-      await enterDepartingGeofenceMode(key, lat, lng, destLat, destLng, isStale);
+      await geofences.enterDepartingGeofenceMode(key, lat, lng, destLat, destLng, isStale);
       await removeActiveId(journeyId, appointmentId);
       dlog('DEPARTING', `[폴링] ${label} 지오펜스로 전환 — 앵커(${lat.toFixed(6)}, ${lng.toFixed(6)})`);
       return 'handedOff';
     case 'READY':
-      await enterReadyGeofenceMode(key, lat, lng, isStale);
+      await geofences.enterReadyGeofenceMode(key, lat, lng, isStale);
       await removeActiveId(journeyId, appointmentId);
       dlog('READY', `[폴링] ${label} 지오펜스로 전환 — 앵커(${lat.toFixed(6)}, ${lng.toFixed(6)})`);
       return 'handedOff';
@@ -1117,13 +1124,13 @@ async function applyLocationResponse(
       await cancelStagedAlarms(key).catch(() => {});
       if (isGroup) {
         // 그룹은 대시보드 진행률용으로 폴링을 유지하고, 지오펜스는 빠른 도착 감지용 보조다.
-        if (farEnough) await enterMovingGeofenceMode(key, destLat, destLng, isStale);
+        if (farEnough) await geofences.enterMovingGeofenceMode(key, destLat, destLng, isStale);
         dlog('POLLING', `[폴링] MOVING — ${label} 폴링 유지${farEnough ? ', 보조 지오펜스 확인/등록' : '(목적지 근처라 보조 지오펜스 생략)'}`);
         return 'keep';
       }
       // 개인/막차는 MOVING도 목적지 100m ENTER 지오펜스만으로 도착을 감지한다.
       if (farEnough) {
-        await enterMovingGeofenceMode(key, destLat, destLng, isStale);
+        await geofences.enterMovingGeofenceMode(key, destLat, destLng, isStale);
         await removeActiveId(journeyId, appointmentId);
         dlog('MOVING', `[폴링] ${label} 지오펜스로 전환`);
         return 'handedOff';

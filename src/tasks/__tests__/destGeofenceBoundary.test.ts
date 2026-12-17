@@ -1,5 +1,6 @@
 // 목적지 경계의 판정이 OS와 서버 사이에 갈려도 지오펜스 등록이 반복되지 않는지 검증한다.
 import { ACTIVE_APPOINTMENTS_KEY, ACTIVE_JOURNEYS_KEY, BACKGROUND_LOCATION_TASK, SESSION_READY_KEY, pollOnceNow } from '@/src/tasks/backgroundLocationTask';
+import '@/src/tasks/readyGeofenceTask';
 import { DEPARTING_GEOFENCE_TASK, enterDepartingGeofenceMode } from '@/src/tasks/departingGeofenceTask';
 import { MOVING_GEOFENCE_TASK, enterMovingGeofenceMode } from '@/src/tasks/movingGeofenceTask';
 import AsyncStorage from '@react-native-async-storage/async-storage';
