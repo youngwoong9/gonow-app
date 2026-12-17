@@ -434,13 +434,14 @@ function RouteMapDetailContent({ candidate, destination, originName, onBack }: {
   const renderTimelineEdgeContent = (edge: TimelineEdge | null) => {
     if (!edge) return null;
     if (edge.kind === 'walk') {
-      if (edge.durationMin <= 0 && !edge.exitLabel) return null;
+      // 걷는 구간이 없으면 출구 문구도 숨긴다 — "N번 출구까지"만 남으면 문장이 끊겨 보인다.
+      if (edge.durationMin <= 0) return null;
       const exit = edge.exitLabel;
       // distance_meter는 maasRP 기반 도보에만 있다(시간표 기반 지하철 단독 후보는 거리
       // 소스가 없어 null) — 없으면 네이버처럼 거리 없이 분만 보여준다.
-      const walkText = edge.durationMin > 0
-        ? edge.distanceMeter != null ? `도보 ${edge.distanceMeter}m · ${edge.durationMin}분` : `도보 ${edge.durationMin}분`
-        : null;
+      const walkText = edge.distanceMeter != null
+        ? `도보 ${edge.distanceMeter}m · ${edge.durationMin}분`
+        : `도보 ${edge.durationMin}분`;
       return (
         <Text className="text-xs text-mutedForeground font-semibold">
           {exit && (
