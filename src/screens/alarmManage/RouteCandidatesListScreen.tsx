@@ -46,7 +46,7 @@ export default function RouteCandidatesListScreen() {
   useEffect(() => {
     dlog('ROUTE_SHAPE', `[경로없음 분기] noCandidatesReason:${data?.noCandidatesReason} candidates:${data?.candidates.length ?? 'null'}`);
   }, [data?.noCandidatesReason, data?.candidates.length]);
-  // 경로 카드 대안 노선(alt_lines, 2026-11-06) 실기기 검증용 — 플라스크가 leg.lanes
+  // 경로 카드 대안 노선(alt_lines, 2026-11-06) 실기기 검증용 — 서버가 leg.lanes
   // 기반으로 채운 값이 실제로 응답에 실려 오는지, 몇 건이나 되는지 logcat으로 바로
   // 확인하기 위함(화면으로만 보면 "대안이 원래 없어서 안 보이는 건지" "응답 자체가
   // 안 왔는지" 구분이 안 됨). bus_type/bus_lane_color까지 같이 찍어서(2026-11-08) 같은
@@ -269,7 +269,7 @@ export default function RouteCandidatesListScreen() {
                       .map((s) => s.alt_lines!.map((a) => a.name).join('/'))
                       .join(', ');
                     dlog('ROUTE_SHAPE', `[탭] "동선 보기" route_id=${candidate.route_id} transit_type=${candidate.transit_type} 대안노선=${altSummary || '없음'}`);
-                    // route_id(플라스크가 물리적 경로 기준으로 매긴 식별자)로 넘긴다 — 화면이
+                    // route_id(서버가 물리적 경로 기준으로 매긴 식별자)로 넘긴다 — 화면이
                     // 뜨는 사이 폴링으로 목록 순서가 바뀌어도 같은 경로를 정확히 추적한다.
                     router.push({
                       pathname: '/route-map-detail',

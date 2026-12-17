@@ -35,7 +35,7 @@ const TransportBadge = memo(function TransportBadge({ transport, groupColor }: {
   return <FontAwesome5 name="car-side" size={18} color={groupColor} />;
 });
 
-function getStatusText(status: DashboardParticipant['participant_status'], estimatedArrival: string | null): string {
+function getStatusText({ participant_status: status, estimated_arrival: estimatedArrival, arrived_at: arrivedAt }: DashboardParticipant): string {
   switch (status) {
     case 'SCHEDULED':
     case 'READY':
@@ -45,7 +45,7 @@ function getStatusText(status: DashboardParticipant['participant_status'], estim
     case 'MOVING':
       return estimatedArrival ? `${formatEstimatedArrival(estimatedArrival)} 도착 예정` : '계산 중…';
     case 'ARRIVED':
-      return estimatedArrival ? `${formatEstimatedArrival(estimatedArrival)} 도착 완료` : '도착 완료';
+      return arrivedAt ? `${formatEstimatedArrival(arrivedAt)} 도착 완료` : '도착 완료';
     default:
       return '';
   }
@@ -137,7 +137,7 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
         // 진행률/ETA 기능 실기기 테스트용 — 야외에서 USB 없이 걸어다니며 확인할 때,
         // AlarmTestScreen에서 나중에 시간순으로 훑어볼 수 있게 매 새로고침마다 한 줄씩 남긴다.
         d.participants.forEach((p) => {
-          dlog('DASHBOARD', `appointmentId:${appointmentId} ${p.nickname}(${p.is_me ? '나' : '남'}) status:${p.participant_status} progress:${p.progress_percent ?? '-'}% eta:${p.estimated_arrival ?? '-'}`);
+          dlog('DASHBOARD', `appointmentId:${appointmentId} ${p.nickname}(${p.is_me ? '나' : '남'}) status:${p.participant_status} progress:${p.progress_percent ?? '-'}% eta:${p.estimated_arrival ?? '-'} arrived:${p.arrived_at ?? '-'}`);
         });
       }
     } catch {}
@@ -278,7 +278,7 @@ export default function ArrivalDashboardSheet({ onClose, appointmentId }: Props)
                   <TransportBadge transport={p.transport_type} groupColor={alarmTypeMeta.group.color} />
                 </View>
                 <Text className="text-[22px] font-bold text-foreground text-center">
-                  {getStatusText(p.participant_status, p.estimated_arrival)}
+                  {getStatusText(p)}
                 </Text>
                 {/* MOVING일 때만 진행률 표시 — 서버가 동선 투영으로 계산한 값이라 100%여도
                     아직 "도착 완료"는 아닐 수 있다(지오펜스 반경 밖, 독립적인 신호). */}

@@ -1,5 +1,7 @@
 // 도착 정리는 메모리 러너가 없는 상황(헤드리스 지오펜스 태스크)에서도 흔적을 모두 지워야 한다.
 import { ACTIVE_APPOINTMENTS_KEY, ACTIVE_JOURNEYS_KEY, abandonTracking, completeArrival, releaseTracking } from '@/src/tasks/backgroundLocationTask';
+import '@/src/tasks/readyGeofenceTask';
+import '@/src/tasks/departingGeofenceTask';
 import { enterMovingGeofenceMode } from '@/src/tasks/movingGeofenceTask';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 

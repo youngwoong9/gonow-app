@@ -7,4 +7,8 @@
 // 정의되지 않은 태스크로 실행돼 TaskManager가 등록까지 해제한다(실기기 확인, 2026-11-18).
 import '@/src/tasks/bootRecoveryTask';
 import '@/src/tasks/backgroundAlarmTask';
+// backgroundLocationTask는 순환을 피하려 지오펜스 태스크를 import하지 않는다 — 여기서 빠지면 지오펜스 정의와 전환 함수 등록이 누락된다.
+import '@/src/tasks/readyGeofenceTask';
+import '@/src/tasks/departingGeofenceTask';
+import '@/src/tasks/movingGeofenceTask';
 import 'expo-router/entry';

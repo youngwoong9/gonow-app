@@ -8,6 +8,7 @@ import { dlog } from '@/src/utils/deviceLogger';
 import { getAccurateCurrentPosition } from '@/src/utils/gpsFix';
 import { canRearmDestGeofence } from '@/src/utils/geoDistance';
 import {
+  registerGeofenceModes,
   SESSION_READY_KEY,
   ALARM_NAV_INFO_KEY,
   patchLocation,
@@ -224,6 +225,8 @@ export async function reconcileDepartingGeofences(activeKeys: string[]): Promise
     await saveRegionsAndSync(current);
   });
 }
+
+registerGeofenceModes({ enterDepartingGeofenceMode, exitDepartingGeofenceMode });
 
 TaskManager.defineTask(DEPARTING_GEOFENCE_TASK, async ({ data, error }) => {
   const t0 = Date.now();

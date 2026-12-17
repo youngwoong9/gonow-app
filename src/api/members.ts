@@ -10,7 +10,7 @@ export type UpdateHomePayload = {
 
 export type TransitPriorityType = 'MIN_TIME' | 'MIN_TRANSFER' | 'MIN_WALK';
 // 자가용 경로 우선순위(2026-09-23 도입) — RECOMMEND(추천)/MIN_TIME(최소시간)/MIN_TOLL(무료우선).
-// TMap searchOption 매핑은 플라스크(tmap_route.py) 참고.
+// TMap searchOption 매핑은 서버(DrivingPriorityType)가 한다.
 export type DrivingPriorityType = 'RECOMMEND' | 'MIN_TIME' | 'MIN_TOLL';
 export type TransitType = 'ALL' | 'SUBWAY' | 'BUS';
 

@@ -17,7 +17,8 @@ export type ParticipantLocationResponse = {
   data: {
     participant_status: JourneyStatus;
     departure_alarm_time: string;
-    estimated_arrival: string;
+    // MOVING에서만 값이 있다
+    estimated_arrival: string | null;
     preparation_time: number;
     interval: number | null;
     which_station: string | null;
@@ -97,6 +98,8 @@ export type DashboardParticipant = {
   nickname: string;
   transport_type: 'TRANSIT' | 'DRIVING';
   estimated_arrival: string | null;
+  // ARRIVED에서만 값이 있다. 서버가 자동 완료 처리했으면 null
+  arrived_at: string | null;
   participant_status: JourneyStatus;
   is_me: boolean;
   // 동선 진행률(%, 0~100) — MOVING에서만 값이 있고 그 외 상태는 null
@@ -164,7 +167,7 @@ export function createAppointmentsApi() {
         `/api/appointments/${appointmentId}/participants/location`,
         { method: 'PATCH', body: JSON.stringify({ lat, lng }) },
       ),
-    // 후보 알림 카드 탭 → 이번 대표만 교체한다(플라스크 재호출 없음, 다음 재계산은 회원 전역 설정 기준).
+    // 후보 알림 카드 탭 → 이번 대표만 교체한다(경로 재계산 없음, 다음 재계산은 회원 전역 설정 기준).
     // 카드 전체를 보내는 이유: 서버가 MOVING 진행률용 동선(ProgressTrack)도 이 후보로 바꾼다.
     selectParticipantPriority: (appointmentId: number, candidate: RouteCandidate) =>
       request<{ message: string; data: null }>(

@@ -3,33 +3,42 @@ import type { RouteCandidate } from './journeys';
 
 export type ArrivalLeg = NonNullable<RouteCandidate['ride_lane_legs']>[number];
 
+// 칸 하나 = 열차·버스 한 대, 또는 대기·종료 같은 상태 하나. REALTIME/STATIC은 도착 시각이 있고,
+// WAITING_DEPARTURE(출발대기)/WAITING_TURN(회차대기)/ENDED(운행종료)는 시각 없이 상태만 오고, LEFT_DEPOT(차고지출발)은 시각이 함께 온다.
+// 값이 없는 필드는 키가 빠질 수 있다. destination은 지하철 전용, 나머지 노선 정보와
+// stops_remaining은 버스 전용이다. 한 구간을 여러 대체 노선(742/752/040)이 함께 커버할 수 있어
+// line_name/bus_type/bus_lane_color는 leg 대표값이 아니라 칸마다 따로 온다.
+export type ArrivalStatus = 'REALTIME' | 'STATIC' | 'WAITING_DEPARTURE' | 'WAITING_TURN' | 'ENDED' | 'LEFT_DEPOT';
+
+export type SlotArrival = {
+  status: ArrivalStatus;
+  arrival_time?: string | null;
+  destination?: string | null;
+  stops_remaining?: number | null;
+  line_name?: string | null;
+  bus_type?: number | null;
+  bus_lane_color?: string | null;
+};
+
+export type TimedSlotArrival = SlotArrival & { arrival_time: string };
+
+// leg 자체가 null이면 "실시간 정보 없음"(조회 실패 — 노선/정류장 매칭 불가 등)이다.
 export type LegArrival = {
   station_name: string;
   line_name: string;
-  arrival_times: string[];
-  // arrival_times와 동일 길이/순서(지하철 전용, 2026-11-03) — 각 열차의 실제 행선지,
-  // 모르면 그 자리는 null. 버스는 이 개념이 없어 항상 빈 배열.
-  arrival_destinations: (string | null)[];
-  // arrival_times와 동일 길이/순서(버스 전용, 2026-11-06) — 각 버스가 몇 정류장 전인지,
-  // 모르면 그 자리는 null. 지하철은 이 개념이 없어 항상 빈 배열.
-  stops_remaining: (number | null)[];
-  // arrival_times와 동일 길이/순서(버스 전용, 2026-11-06) — 그 행이 어느 노선(버스번호)인지.
-  // 한 구간을 여러 대체 노선이 함께 커버할 수 있어(예: 742/752/040) line_name(leg 대표
-  // 1개)과 달리 행마다 다를 수 있다. 지하철은 이 개념이 없어 항상 빈 배열.
-  arrival_line_names: (string | null)[];
-  // arrival_times와 동일 길이/순서(버스 전용, 2026-11-08) — 그 행 노선의 ODsay
-  // lane.type/busLaneColor. arrival_line_names와 같은 이유로 행마다 다를 수 있어서
-  // (예: 742는 간선, 752는 지선) leg 대표값(ride_lane_legs[].bus_type/bus_lane_color)
-  // 대신 이 값을 써야 한다. 지하철은 이 개념이 없어 항상 빈 배열.
-  arrival_bus_types: (number | null)[];
-  arrival_bus_lane_colors: (string | null)[];
-  // REALTIME/STATIC(지하철)은 arrival_times에 실제 시각이 있음. WAITING/ENDED(버스
-  // 전용, 2026-10-28)는 arrival_times가 항상 빈 배열 — WAITING="출발대기"(소스 호출은
-  // 성공했지만 도착 예정 시각이 아직 계산 안 됨, 운행 종료 아님), ENDED="오늘 운행
-  // 종료"(소스가 명시적으로 확정). leg 자체가 null이면 그 어느 것도 아닌 "실시간
-  // 정보 없음"(조회 자체가 실패 — 노선/정류장 매칭 불가 등).
-  source: 'REALTIME' | 'STATIC' | 'WAITING' | 'ENDED';
+  arrivals: SlotArrival[];
 };
+
+export const ARRIVAL_STATUS_LABEL: Partial<Record<ArrivalStatus, string>> = {
+  WAITING_DEPARTURE: '출발대기',
+  WAITING_TURN: '회차대기',
+  ENDED: '운행 종료',
+  LEFT_DEPOT: '차고지출발',
+};
+
+export function timedArrivals(leg: LegArrival): TimedSlotArrival[] {
+  return leg.arrivals.filter((slot): slot is TimedSlotArrival => !!slot.arrival_time);
+}
 
 export type ArrivalResponse = {
   status: boolean;

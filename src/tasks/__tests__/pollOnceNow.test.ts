@@ -1,5 +1,5 @@
 import ForegroundService from '@/modules/foreground-service';
-import { ACTIVE_JOURNEYS_KEY, hasAnyTrackedAlarm, invalidatePollSession, pollOnceNow, removeAlarmNavInfo, restoreForegroundServiceOnGeofenceWake, saveAlarmNavInfo, setAlarmRunnerBridge } from '@/src/tasks/backgroundLocationTask';
+import { registerGeofenceModes, ACTIVE_JOURNEYS_KEY, hasAnyTrackedAlarm, invalidatePollSession, pollOnceNow, removeAlarmNavInfo, restoreForegroundServiceOnGeofenceWake, saveAlarmNavInfo, setAlarmRunnerBridge } from '@/src/tasks/backgroundLocationTask';
 import { syncStagedAlarms } from '@/src/utils/notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
@@ -33,6 +33,12 @@ jest.mock('@/src/tasks/readyGeofenceTask', () => ({
   enterReadyGeofenceMode: (...args: unknown[]) => (mockEnterReady as jest.Mock)(...args),
   exitReadyGeofenceMode: jest.fn(async () => {}),
 }));
+
+registerGeofenceModes({
+  ...jest.requireMock('@/src/tasks/readyGeofenceTask'),
+  ...jest.requireMock('@/src/tasks/departingGeofenceTask'),
+  ...jest.requireMock('@/src/tasks/movingGeofenceTask'),
+});
 jest.mock('@/src/utils/deviceLogger', () => ({ dlog: jest.fn() }));
 jest.mock('@/src/utils/gpsFix', () => ({ getAccurateCurrentPosition: () => mockPosition() }));
 jest.mock('@/modules/foreground-service', () => ({ __esModule: true, default: { start: jest.fn(), stop: jest.fn(), isRunning: () => false } }));

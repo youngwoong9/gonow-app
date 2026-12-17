@@ -131,7 +131,7 @@ export type RouteCandidate = {
   // 이 후보의 이동수단 — optional인 이유는 위 departure_deadline과 동일(이 필드
   // 추가 이전 캐시엔 없을 수 있음).
   transit_type?: 'SUBWAY' | 'BUS' | 'MIXED' | 'DRIVING';
-  // 플라스크가 뽑은 실제 대표 후보 표시 — "현재 알림" 배지는 이 값을 그대로
+  // 서버가 뽑은 실제 대표 후보 표시 — "현재 알림" 배지는 이 값을 그대로
   // 읽는다. optional인 이유는 위 필드들과 동일(이 필드 추가 이전 캐시엔 없을 수 있음).
   is_representative?: boolean;
   // DRIVING 전용 — arrival_time이 자가용에서는 항상 목표시각 그대로라(도착
@@ -439,7 +439,7 @@ export function createJourneysApi() {
         body: JSON.stringify({ is_active: isActive }),
       }),
 
-    // 후보 알림 카드 탭 → 이번 대표만 교체한다(플라스크 재호출 없음). 막차는 목표 시각이 고른
+    // 후보 알림 카드 탭 → 이번 대표만 교체한다(경로 재계산 없음). 막차는 목표 시각이 고른
     // 경로의 도착 시각이라 arrivalTime도 보낸다. 다음 재계산(GPS 갱신)에서는 이 선택과
     // 무관하게 항상 회원 전역 설정 기준으로 대표가 다시 뽑힌다.
     selectPriority: (journeyId: number, departureAlarmTime: string, arrivalTime: string, routeId?: string | null) =>
