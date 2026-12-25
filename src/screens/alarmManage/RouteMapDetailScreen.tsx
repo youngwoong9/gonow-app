@@ -13,6 +13,7 @@ import {
   formatArrivalClock,
   formatMinutesUntil,
   formatBoardingClock24,
+  shortLineName,
 } from '@/src/components/alarmManage/routeCandidateShared';
 import { formatColonClock } from '@/src/utils/timeFormat';
 import { useMyLocationOverlay, fitCameraToCoords, RouteEndpointMarker, StationMarker } from '@/src/components/alarmManage/routeMapShared';
@@ -483,11 +484,11 @@ function RouteMapDetailContent({ candidate, destination, originName, onBack }: {
                   {/* 네이버지도 참고(2026-11-06) — "급한 정도"를 나타내는 정보(노선번호/N분/
                       정류장)는 왼쪽에 몰아서 한눈에 스캔되게 하고, 절대 시각/행선지처럼
                       부가적인 정보만 오른쪽에 둔다. */}
-                  <View className="flex-row items-center gap-2">
+                  <View className="shrink flex-row items-center gap-2">
                     {edge.leg.mode === 'BUS' && rowBusNo ? (
                       <>
                         <BusTypeBadge busType={rowBusType} busLaneColor={rowBusLaneColor} />
-                        <Text className="text-[13px] font-extrabold text-foreground">{rowBusNo}</Text>
+                        <Text className="shrink text-[13px] font-extrabold text-foreground" numberOfLines={1} ellipsizeMode="tail">{shortLineName(rowBusNo)}</Text>
                       </>
                     ) : null}
                     {t ? (
@@ -501,7 +502,7 @@ function RouteMapDetailContent({ candidate, destination, originName, onBack }: {
                     {stops != null && <Text className="text-[13px] font-medium text-foreground"> {stops}정류장</Text>}
                     {dest && <Text className="text-[13px] font-medium text-foreground"> {dest}행</Text>}
                   </View>
-                  {t && <Text className="text-[15px] font-bold text-foreground">{formatBoardingClock24(t)}</Text>}
+                  {t && <Text className="shrink-0 pl-2 text-[15px] font-bold text-foreground">{formatBoardingClock24(t)}</Text>}
                 </View>
               );
             })}
