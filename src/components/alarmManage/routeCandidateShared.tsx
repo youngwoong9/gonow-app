@@ -76,6 +76,13 @@ export function formatDistanceKm(meters: number): string {
 
 // 실시간 도착정보 카운트다운 표기 — 백엔드가 절대 시각을 주면 프론트가 매초 로컬에서
 // 깎아 보여준다(서버 재호출 없이, useRealtimeArrival의 15초 재동기화와는 별개 틱).
+// 실시간 도착 줄의 노선 이름 — 광주처럼 경유지가 괄호로 길게 붙는 이름은 앞 10글자만 보인다.
+const ARRIVAL_LINE_NAME_MAX = 10;
+export function shortLineName(name: string): string {
+  const chars = Array.from(name);
+  return chars.length > ARRIVAL_LINE_NAME_MAX ? `${chars.slice(0, ARRIVAL_LINE_NAME_MAX).join('')}…` : name;
+}
+
 export function formatMinutesUntil(isoString: string): string {
   // 내림만 쓴다 — 화면에 뜨는 숫자가 실제 남은 시간보다 많아 보이면 지각 위험이 커진다
   // (반올림/올림은 실제보다 최대 29초~59초까지 과대평가될 수 있음). 1분 미만은 내림하면
@@ -328,8 +335,10 @@ export function FirstLegRealtimeSummary({ arrival, lineName }: { arrival: LegArr
         return (
           <View key={i} className="flex-row items-center gap-1 ml-[66px] mt-[-1px]">
             {rowBusNo && <BusTypeBadge busType={slot.bus_type} busLaneColor={slot.bus_lane_color} />}
-            <Text className="text-[11px] text-foreground font-bold" numberOfLines={1}>
-              {rowBusNo ?? lineName ?? ''}{' '}
+            <Text className="shrink text-[11px] text-foreground font-bold" numberOfLines={1} ellipsizeMode="tail">
+              {shortLineName(rowBusNo ?? lineName ?? '')}
+            </Text>
+            <Text className="shrink-0 text-[11px] text-foreground font-bold" numberOfLines={1}>
               {slot.arrival_time ? (
                 <Text className="text-destructive font-bold">{formatMinutesUntil(slot.arrival_time)}</Text>
               ) : (
