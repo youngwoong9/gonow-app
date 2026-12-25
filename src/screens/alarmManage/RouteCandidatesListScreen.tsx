@@ -14,8 +14,8 @@ import {
 import { useThemeColors } from '@/src/hooks/useThemeColors';
 import { dlog } from '@/src/utils/deviceLogger';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -28,6 +28,12 @@ const REALTIME_WINDOW_MS = 60 * 60 * 1000;
 // 바텀시트"로 재정리했다. 대중교통 목록 전용 화면이다 — 자가용 알람은 호출부(각 알람 카드
 // 탭 핸들러)가 애초에 이 화면이 아니라 /route-driving-map으로 바로 보낸다.
 export default function RouteCandidatesListScreen() {
+  const { journeyId, appointmentId } = useLocalSearchParams<{ journeyId?: string; appointmentId?: string }>();
+  // 다른 여정·약속의 후보로 바뀌면 탭·정렬 선택이 처음부터 시작되도록 화면을 통째로 다시 만든다.
+  return <RouteCandidatesList key={journeyId ? `j_${journeyId}` : `a_${appointmentId}`} />;
+}
+
+function RouteCandidatesList() {
   const router = useRouter();
   const colors = useThemeColors();
   const params = useLocalSearchParams<{ journeyId?: string; appointmentId?: string; destination: string; myStatus?: string; displayDate?: string; isLastMode?: string; destLat?: string; destLng?: string }>();
@@ -38,7 +44,7 @@ export default function RouteCandidatesListScreen() {
   const destLat = params.destLat ? Number(params.destLat) : null;
   const destLng = params.destLng ? Number(params.destLng) : null;
 
-  const { storeKey, data, isReadOnly, nowTick, selectingIndex, isCandidateCurrent, handleSelect } = useRouteCandidateSelection({ journeyId, appointmentId, myStatus });
+  const { data, isReadOnly, nowTick, selectingIndex, isCandidateCurrent, handleSelect } = useRouteCandidateSelection({ journeyId, appointmentId, myStatus });
 
   // NO_ROUTE 문구 분기(페리 거부 등) 실기기 테스트용 — noCandidatesReason이 어떻게 바뀌는지
   // logcat만으로 확인하기 위함. 자가용 알람은 이 화면을 아예 거치지 않고 바로
@@ -77,21 +83,15 @@ export default function RouteCandidatesListScreen() {
   // minDeadline 하나만 보는 값이라(위 카드별 흐림 처리와 달리 "N개 각각" 문제가 없음) 폴링이
   // 아니라 정확히 "minDeadline - 1시간" 시점 1회만 깨어나는 타이머를 쓴다 — API 폴링 시작
   // 여부를 좌우하는 비중 있는 트리거라 정밀도가 값어치가 있는 경우.
-  const [isScreenRealtimeMode, setIsScreenRealtimeMode] = useState(false);
+  // 타이머가 깨어난 시각만 state로 두고 모드는 거기서 계산한다. 이미 구간 안이면 지연 0으로 곧바로 깨운다.
+  const [wokeAtMs, setWokeAtMs] = useState(0);
   useEffect(() => {
-    if (minDeadline == null) {
-      setIsScreenRealtimeMode(false);
-      return;
-    }
-    const delay = minDeadline - REALTIME_WINDOW_MS - Date.now();
-    if (delay <= 0) {
-      setIsScreenRealtimeMode(true);
-      return;
-    }
-    setIsScreenRealtimeMode(false);
-    const timer = setTimeout(() => setIsScreenRealtimeMode(true), delay);
+    if (minDeadline == null) return;
+    const delay = Math.max(0, minDeadline - REALTIME_WINDOW_MS - Date.now());
+    const timer = setTimeout(() => setWokeAtMs(Date.now()), delay);
     return () => clearTimeout(timer);
   }, [minDeadline]);
+  const isScreenRealtimeMode = minDeadline != null && wokeAtMs >= minDeadline - REALTIME_WINDOW_MS;
   const wasScreenRealtimeModeRef = useRef(isScreenRealtimeMode);
   useEffect(() => {
     if (wasScreenRealtimeModeRef.current !== isScreenRealtimeMode) {
@@ -128,25 +128,7 @@ export default function RouteCandidatesListScreen() {
     secondsUntilRefresh: firstLegCountdown,
     refreshing: firstLegRefreshing,
     refresh: refreshFirstLegArrivals,
-    restart: restartFirstLegArrivals,
   } = useRealtimeArrival(firstLegs, '목록');
-  // "동선 보기"(상세) 화면은 이제 별도 라우트(/route-map-detail)라서 거기서 돌아올 때
-  // "화면 복귀"(포커스 재획득)로 명확히 감지할 수 있다 — 기존엔 같은 컴포넌트 안의 state
-  // 토글이라 뒤로가기/복귀 시점을 직접 감지해야 했지만, 지금은 useFocusEffect가 그 역할을
-  // 대신한다. 유저가 누른 게 아니라 화면 복귀라서 refresh(manual, 캐시 우회)가 아니라
-  // restart(silent, 기존 15초 캐시 존중)를 쓴다(AppState 포그라운드 복귀와 동일한 이유).
-  const restartFirstLegArrivalsRef = useRef(restartFirstLegArrivals);
-  restartFirstLegArrivalsRef.current = restartFirstLegArrivals;
-  const isFirstFocusRef = useRef(true);
-  useFocusEffect(
-    useCallback(() => {
-      if (isFirstFocusRef.current) {
-        isFirstFocusRef.current = false;
-        return;
-      }
-      restartFirstLegArrivalsRef.current();
-    }, [])
-  );
   const firstLegArrivalByIndex = useMemo(() => {
     const map = new Map<number, LegArrival | null>();
     firstLegCandidateIndices.forEach((candidateIndex, i) => {
@@ -158,9 +140,6 @@ export default function RouteCandidatesListScreen() {
   // 이동수단 탭(전체/버스/지하철/버스+지하철) —
   // 후보 자체가 SUBWAY+BUS+MIXED 혼합 풀이라 candidate.transit_type으로 바로 필터링 가능.
   const [activeTab, setActiveTab] = useState<'ALL' | 'BUS' | 'SUBWAY' | 'MIXED'>('ALL');
-  useEffect(() => {
-    setActiveTab('ALL');
-  }, [storeKey]);
 
   // 정렬 옵션 — 기본값은 회원 전역 설정(MemberSetting.priorityType)이다. 네이버
   // 지도의 "최적경로순"(기본, 종합 기준)에 대응하는 별도 옵션을 만드는 대신, "회원이 평소
@@ -170,21 +149,9 @@ export default function RouteCandidatesListScreen() {
   // 없다 — 매번 getMyProfile()을 호출해서 응답 오기 전엔 틀린 기본값으로 먼저 그렸다가
   // 실제 값으로 다시 정렬되는 깜빡임이 있었는데, 그 원인 자체(매번 새로 조회)를 없앴다.
   const storedPriorityType = useMemberSettingStore((s) => s.transitPriorityType);
-  const [sortOption, setSortOption] = useState<TransitPriorityType>(storedPriorityType ?? 'MIN_TIME');
-  // 유저가 직접 정렬 칩을 탭한 뒤에는 저장소 값이 뒤늦게 바뀌어도(예: 이 화면이 열려있는
-  // 동안 드물게 refresh가 뒤늦게 도착) 그 선택을 덮어쓰면 안 된다.
-  const userPickedSortRef = useRef(false);
-  // storeKey(다른 여정/약속의 후보 화면으로 전환)가 바뀌면 activeTab과 동일하게 유저 선택
-  // 기록을 리셋하고 저장소 기준 기본값으로 되돌린다.
-  useEffect(() => {
-    userPickedSortRef.current = false;
-    setSortOption(storedPriorityType ?? 'MIN_TIME');
-  }, [storeKey]);
-  // 저장소 값이 나중에 바뀌면(드물게 로그인 refresh가 이 화면보다 늦게 끝났거나, 설정 화면에서
-  // 방금 바꾼 경우) 유저가 그 사이 직접 고르지 않았을 때만 반영한다.
-  useEffect(() => {
-    if (!userPickedSortRef.current) setSortOption(storedPriorityType ?? 'MIN_TIME');
-  }, [storedPriorityType]);
+  // 유저가 직접 고른 정렬이 있으면 그것이 우선이라, 저장소 값이 뒤늦게 바뀌어도 덮어쓰지 않는다.
+  const [pickedSort, setPickedSort] = useState<TransitPriorityType | null>(null);
+  const sortOption = pickedSort ?? storedPriorityType ?? 'MIN_TIME';
   // 정상 흐름(로그인 시 refresh)에선 저장소가 이미 채워져 있어 아래가 실행되지 않는다 —
   // 콜드스타트 타이밍 등으로 드물게 비어있는 경우에만 폴백으로 한 번 채운다.
   useEffect(() => {
@@ -237,7 +204,7 @@ export default function RouteCandidatesListScreen() {
               <TouchableOpacity
                 key={opt.key}
                 className={`px-3 py-1.5 rounded-[14px] border ${sortOption === opt.key ? 'border-personal bg-personalTint' : 'border-border'}`}
-                onPress={() => { userPickedSortRef.current = true; setSortOption(opt.key); }}
+                onPress={() => setPickedSort(opt.key)}
               >
                 <Text className={`text-xs font-semibold ${sortOption === opt.key ? 'text-personal' : 'text-mutedForeground'}`}>
                   {opt.label}
