@@ -287,8 +287,8 @@ export function BusLineRows({ segment, showInterval }: { segment: RouteSegment; 
         {groups.map((g, i) => (
           <React.Fragment key={i}>
             <BusTypeBadge busType={g.bus_type} busLaneColor={g.bus_lane_color} />
-            <Text className="text-[11px] text-foreground font-bold" numberOfLines={1}>
-              {g.names.join(', ')}{i < groups.length - 1 ? ',' : ''}
+            <Text className="shrink text-[11px] text-foreground font-bold" numberOfLines={1} ellipsizeMode="tail">
+              {g.names.map(shortLineName).join(', ')}{i < groups.length - 1 ? ',' : ''}
             </Text>
           </React.Fragment>
         ))}
@@ -303,12 +303,12 @@ export function BusLineRows({ segment, showInterval }: { segment: RouteSegment; 
       {rows.map((l, i) => (
         <View key={l.name} className="flex-row items-center gap-1 ml-[66px] mt-[-1px]">
           <BusTypeBadge busType={l.bus_type} busLaneColor={l.bus_lane_color} />
-          <Text className="text-[11px] text-foreground font-bold" numberOfLines={1}>
-            {l.name}
-            <Text className="text-[11px] text-mutedForeground font-medium"> | 배차간격 {l.interval_min}분</Text>
-            {i === rows.length - 1 && extraCount > 0 && (
-              <Text className="text-[11px] text-mutedForeground font-medium"> | 외 {extraCount}대</Text>
-            )}
+          <Text className="shrink text-[11px] text-foreground font-bold" numberOfLines={1} ellipsizeMode="tail">
+            {shortLineName(l.name)}
+          </Text>
+          <Text className="shrink-0 text-[11px] text-mutedForeground font-medium" numberOfLines={1}>
+            {`| 배차간격 ${l.interval_min}분`}
+            {i === rows.length - 1 && extraCount > 0 && ` | 외 ${extraCount}대`}
           </Text>
         </View>
       ))}
